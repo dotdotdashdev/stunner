@@ -9,6 +9,8 @@ import { LightingPass } from './passes/LightingPass';
 import { AmbientOcclusionPass } from './passes/AmbientOcclusionPass';
 import { BloomPass } from './passes/BloomPass';
 import { EmissiveEffectsPass } from './passes/EmissiveEffectsPass';
+import { DepthOfFieldPass } from './passes/DepthOfFieldPass';
+import { MotionBlurPass } from './passes/MotionBlurPass';
 import { ShadowAtlasPass } from './passes/ShadowAtlasPass';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from './shaders/fullscreen-quad.vert.glsl';
 import { GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER } from './shaders/gbuffer-debug-present.frag.glsl';
@@ -57,11 +59,14 @@ export class WebGl2DeferredPipeline {
   private readonly ambientOcclusionPass: AmbientOcclusionPass;
   private readonly bloomPass: BloomPass;
   private readonly emissiveEffectsPass: EmissiveEffectsPass;
+  private readonly depthOfFieldPass: DepthOfFieldPass;
+  private readonly motionBlurPass: MotionBlurPass;
   private readonly presentProgram: WebGLProgram;
   private readonly presentUniforms: PresentUniforms;
   private latestPostTexture: WebGLTexture | null = null;
   private warnedNoFloatSupport = false;
   private readonly camera: Camera;
+  private previousCameraLocation: [number, number, number] | null = null;
   private width = 1;
   private height = 1;
 
@@ -75,6 +80,8 @@ export class WebGl2DeferredPipeline {
     this.ambientOcclusionPass = new AmbientOcclusionPass(gl);
     this.bloomPass = new BloomPass(gl);
     this.emissiveEffectsPass = new EmissiveEffectsPass(gl);
+    this.depthOfFieldPass = new DepthOfFieldPass(gl);
+    this.motionBlurPass = new MotionBlurPass(gl);
     this.presentProgram = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER);
     this.presentUniforms = {
       colorTexture: getUniformLocation(gl, this.presentProgram, 'uColorTexture'),
@@ -91,6 +98,8 @@ export class WebGl2DeferredPipeline {
     this.ambientOcclusionPass.resize(this.width, this.height);
     this.bloomPass.resize(this.width, this.height);
     this.emissiveEffectsPass.resize(this.width, this.height);
+    this.depthOfFieldPass.resize(this.width, this.height);
+    this.motionBlurPass.resize(this.width, this.height);
   }
 
   render(scene: RenderScene | null, config: RendererConfig): RenderPassTimingResult[] {
@@ -116,6 +125,16 @@ export class WebGl2DeferredPipeline {
     });
 
     if (scene) {
+      const cameraLocation = this.camera.getLocation();
+      const cameraDelta: [number, number, number] = this.previousCameraLocation
+        ? [
+          cameraLocation[0] - this.previousCameraLocation[0],
+          cameraLocation[1] - this.previousCameraLocation[1],
+          cameraLocation[2] - this.previousCameraLocation[2],
+        ]
+        : [0, 0, 0];
+      this.previousCameraLocation = [cameraLocation[0], cameraLocation[1], cameraLocation[2]];
+
       const lightingStart = performance.now();
       const albedoMetallicTexture = this.gBufferPass.getAttachment(0);
       const normalRoughnessTexture = this.gBufferPass.getAttachment(1);
@@ -207,9 +226,36 @@ export class WebGl2DeferredPipeline {
         });
       }
 
+      if (config.depthOfField.enabled) {
+        const depthOfFieldStart = performance.now();
+        const depthTexture = this.gBufferPass.getDepthTexture();
+        if (postTexture && depthTexture) {
+          this.depthOfFieldPass.render(config, this.camera, postTexture, depthTexture);
+          postTexture = this.depthOfFieldPass.getCompositedTexture() ?? postTexture;
+        }
+        timings.push({
+          passName: 'webgl2-depth-of-field',
+          cpuTimeMs: performance.now() - depthOfFieldStart,
+        });
+      }
+
+      if (config.motionBlur.enabled) {
+        const motionBlurStart = performance.now();
+        const depthTexture = this.gBufferPass.getDepthTexture();
+        if (postTexture && depthTexture) {
+          this.motionBlurPass.render(config, postTexture, depthTexture, cameraDelta);
+          postTexture = this.motionBlurPass.getCompositedTexture() ?? postTexture;
+        }
+        timings.push({
+          passName: 'webgl2-motion-blur',
+          cpuTimeMs: performance.now() - motionBlurStart,
+        });
+      }
+
       this.latestPostTexture = postTexture;
     } else {
       this.latestPostTexture = null;
+      this.previousCameraLocation = null;
     }
 
     const presentStart = performance.now();
@@ -229,6 +275,8 @@ export class WebGl2DeferredPipeline {
     this.ambientOcclusionPass.dispose();
     this.bloomPass.dispose();
     this.emissiveEffectsPass.dispose();
+    this.depthOfFieldPass.dispose();
+    this.motionBlurPass.dispose();
     this.gl.deleteProgram(this.presentProgram);
     this.resources.dispose();
   }

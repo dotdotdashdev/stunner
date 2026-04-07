@@ -29,6 +29,8 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Phase 4a foundation is active: `AmbientOcclusionPass` runs SSAO + blur + AO composition when `ambientOcclusion.enabled`, and `off` / `deferred-lighting` presentation now prefers the AO-composited lighting output.
 - Phase 4b foundation is active: `BloomPass` runs bright prefilter + iterative separable blur + compose when `bloom.enabled`, sourcing AO-composited lighting when available and presenting bloom-composited output for `off` / `deferred-lighting`.
 - Phase 4c foundation is active: `EmissiveEffectsPass` runs emissive extract + blur + compose when `emissiveEffects.enabled`, with optional light shafts enabled via `emissiveEffects.lightShafts.enabled` and integrated after bloom in deferred presentation.
+- Phase 4e foundation is active: `DepthOfFieldPass` runs CoC prefilter + separable blur + composition when `depthOfField.enabled`, and is integrated after emissive effects in deferred presentation.
+- Phase 4f foundation is active: `MotionBlurPass` runs camera-delta directional blur with depth weighting when `motionBlur.enabled`, and is integrated after depth of field in deferred presentation.
 - Emissive trails now use a temporal accumulation history buffer (ping-pong) driven by `emissiveEffects.trailLength`, instead of single-frame blur-only composition.
 - Light shafts now use projected key-light screen UV derived from camera view-projection and active directional light/config direction, replacing the fixed placeholder UV.
 - SSAO depth relation was corrected to occlude only when neighbor samples are closer than the center sample; this prevents whole-scene darkening in large enclosed scenes (for example Sponza).

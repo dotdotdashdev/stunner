@@ -6,6 +6,8 @@
 
 | Date | Phase | Summary |
 |------|-------|---------|
+| 2026-04-07 | Phase 4f | Added `MotionBlurPass` for WebGL2 with camera-delta directional blur and depth-weighted sampling; integrated into deferred presentation pipeline after depth of field when enabled. |
+| 2026-04-07 | Phase 4e | Added `DepthOfFieldPass` for WebGL2 with CoC prefilter, separable CoC-aware blur, and compositing; integrated into deferred presentation pipeline after emissive effects when enabled. |
 | 2026-04-07 | Phase 4a | Fixed SSAO occlusion sign/weighting so AO darkens only against closer depth samples, preventing near-black final output in scenes like Sponza. |
 | 2026-04-07 | Phase 4 | Corrected WebGL2 `deferred-lighting` debug view routing to show raw lighting target (pre post-stack), with `off` retaining post-processed output chain. |
 | 2026-04-07 | Phase 4c | Refined emissive effects: added temporal accumulation history buffer for visible trails and switched light shafts from fixed UV anchoring to projected key-light screen UV derived from camera/view-projection. |
@@ -268,16 +270,17 @@ Each pass follows the same pattern:
 #### Phase 4e — Depth of Field
 
 **Files:**
-- `renderer/webgl2/passes/DepthOfFieldGlPass.ts`
+- `renderer/webgl2/passes/DepthOfFieldPass.ts`
 - `renderer/webgl2/shaders/dof-prefilter.frag.glsl.ts`
 - `renderer/webgl2/shaders/dof-blur.frag.glsl.ts`
+- `renderer/webgl2/shaders/dof-compose.frag.glsl.ts`
 
-**Approach:** Compute CoC from depth using `config.depthOfField` fields. Separable blur weighted by CoC. Near/far field separation.
+**Approach:** Compute CoC from depth using `config.depthOfField` fields, run separable CoC-aware blur, then composite blurred and source color using CoC mask.
 
 #### Phase 4f — Motion Blur
 
 **Files:**
-- `renderer/webgl2/passes/MotionBlurGlPass.ts`
+- `renderer/webgl2/passes/MotionBlurPass.ts`
 - `renderer/webgl2/shaders/motion-blur.frag.glsl.ts`
 
 **Approach:** Camera-based motion blur using per-frame camera delta (same `deltaPosition`/`deltaForward` calculation as `WebGpuPostGraph`). Directional blur along velocity vector. Respect `intensity`, `shutterAngle`, `sampleCount`.
