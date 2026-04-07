@@ -89,7 +89,9 @@ export class WebGl2DeferredPipeline {
       const emissiveAoTexture = this.gBufferPass.getAttachment(2);
       const worldPositionTexture = this.gBufferPass.getAttachment(3);
       const directionalShadowTexture = this.shadowAtlasPass.getDirectionalDepthTexture();
-      const directionalShadowMatrix = this.shadowAtlasPass.getPrimaryDirectionalMatrix();
+      const directionalCascades = this.shadowAtlasPass.getDirectionalCascades();
+      const directionalShadowMapSize = this.shadowAtlasPass.getDirectionalMapSize();
+      const cameraPosition = this.camera.getLocation();
       if (albedoMetallicTexture && normalRoughnessTexture && emissiveAoTexture && worldPositionTexture) {
         this.lightingPass.render(
           scene,
@@ -99,7 +101,9 @@ export class WebGl2DeferredPipeline {
           emissiveAoTexture,
           worldPositionTexture,
           directionalShadowTexture,
-          directionalShadowMatrix,
+          directionalCascades,
+          directionalShadowMapSize,
+          cameraPosition,
         );
       }
       timings.push({

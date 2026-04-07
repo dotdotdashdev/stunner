@@ -1,6 +1,7 @@
 import type { RendererConfig } from '../../config/RendererConfig';
 import type { RenderLight } from '../../lights/LightTypes';
 import type { RenderScene } from '../../mesh/SceneTypes';
+import type { DirectionalCascadeRender } from './ShadowAtlasPass';
 import { getUniformLocation, linkProgram } from '../WebGl2ShaderLib';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from '../shaders/fullscreen-quad.vert.glsl';
 import { DEFERRED_LIGHTING_FRAGMENT_SHADER } from '../shaders/deferred-lighting.frag.glsl';
@@ -15,11 +16,26 @@ type LightingUniforms = {
   directionalLightColor: WebGLUniformLocation;
   directionalLightIntensity: WebGLUniformLocation;
   ambientStrength: WebGLUniformLocation;
-  directionalShadowMatrix: WebGLUniformLocation;
+  directionalShadowMatrix0: WebGLUniformLocation;
+  directionalShadowMatrix1: WebGLUniformLocation;
+  directionalShadowMatrix2: WebGLUniformLocation;
+  directionalShadowMatrix3: WebGLUniformLocation;
+  directionalCascadeFar: WebGLUniformLocation;
+  directionalCascadeCount: WebGLUniformLocation;
+  directionalShadowTexelSize: WebGLUniformLocation;
+  cameraPosition: WebGLUniformLocation;
   directionalShadowEnabled: WebGLUniformLocation;
   shadowBias: WebGLUniformLocation;
   shadowStrength: WebGLUniformLocation;
+  pcfRadius: WebGLUniformLocation;
 };
+
+const IDENTITY_MATRIX = new Float32Array([
+  1, 0, 0, 0,
+  0, 1, 0, 0,
+  0, 0, 1, 0,
+  0, 0, 0, 1,
+]);
 
 const normalize = (value: [number, number, number]): [number, number, number] => {
   const length = Math.hypot(value[0], value[1], value[2]);
@@ -89,10 +105,18 @@ export class LightingPass {
       directionalLightColor: getUniformLocation(gl, this.program, 'uDirectionalLightColor'),
       directionalLightIntensity: getUniformLocation(gl, this.program, 'uDirectionalLightIntensity'),
       ambientStrength: getUniformLocation(gl, this.program, 'uAmbientStrength'),
-      directionalShadowMatrix: getUniformLocation(gl, this.program, 'uDirectionalShadowMatrix'),
+      directionalShadowMatrix0: getUniformLocation(gl, this.program, 'uDirectionalShadowMatrix0'),
+      directionalShadowMatrix1: getUniformLocation(gl, this.program, 'uDirectionalShadowMatrix1'),
+      directionalShadowMatrix2: getUniformLocation(gl, this.program, 'uDirectionalShadowMatrix2'),
+      directionalShadowMatrix3: getUniformLocation(gl, this.program, 'uDirectionalShadowMatrix3'),
+      directionalCascadeFar: getUniformLocation(gl, this.program, 'uDirectionalCascadeFar'),
+      directionalCascadeCount: getUniformLocation(gl, this.program, 'uDirectionalCascadeCount'),
+      directionalShadowTexelSize: getUniformLocation(gl, this.program, 'uDirectionalShadowTexelSize'),
+      cameraPosition: getUniformLocation(gl, this.program, 'uCameraPosition'),
       directionalShadowEnabled: getUniformLocation(gl, this.program, 'uDirectionalShadowEnabled'),
       shadowBias: getUniformLocation(gl, this.program, 'uShadowBias'),
       shadowStrength: getUniformLocation(gl, this.program, 'uShadowStrength'),
+      pcfRadius: getUniformLocation(gl, this.program, 'uPcfRadius'),
     };
   }
 
@@ -116,7 +140,9 @@ export class LightingPass {
     emissiveAoTexture: WebGLTexture,
     worldPositionTexture: WebGLTexture,
     directionalShadowTexture: WebGLTexture | null,
-    directionalShadowMatrix: Float32Array | null,
+    directionalCascades: DirectionalCascadeRender[],
+    directionalShadowMapSize: { width: number; height: number },
+    cameraPosition: [number, number, number],
   ): void {
     if (!this.framebuffer || !this.colorTexture) {
       return;
@@ -164,17 +190,31 @@ export class LightingPass {
     );
     gl.uniform1f(this.uniforms.directionalLightIntensity, directionalLight.intensity);
     gl.uniform1f(this.uniforms.ambientStrength, Math.max(0, config.globalIllumination.ambientStrength * 0.35));
-    if (directionalShadowMatrix) {
-      gl.uniformMatrix4fv(this.uniforms.directionalShadowMatrix, false, directionalShadowMatrix);
-    } else {
-      gl.uniformMatrix4fv(this.uniforms.directionalShadowMatrix, false, new Float32Array([
-        1, 0, 0, 0,
-        0, 1, 0, 0,
-        0, 0, 1, 0,
-        0, 0, 0, 1,
-      ]));
-    }
-    gl.uniform1f(this.uniforms.directionalShadowEnabled, directionalShadowTexture && directionalShadowMatrix ? 1 : 0);
+    const cascade0 = directionalCascades[0]?.lightViewProjection ?? IDENTITY_MATRIX;
+    const cascade1 = directionalCascades[1]?.lightViewProjection ?? cascade0;
+    const cascade2 = directionalCascades[2]?.lightViewProjection ?? cascade1;
+    const cascade3 = directionalCascades[3]?.lightViewProjection ?? cascade2;
+    gl.uniformMatrix4fv(this.uniforms.directionalShadowMatrix0, false, cascade0);
+    gl.uniformMatrix4fv(this.uniforms.directionalShadowMatrix1, false, cascade1);
+    gl.uniformMatrix4fv(this.uniforms.directionalShadowMatrix2, false, cascade2);
+    gl.uniformMatrix4fv(this.uniforms.directionalShadowMatrix3, false, cascade3);
+
+    const far0 = directionalCascades[0]?.far ?? 1000;
+    const far1 = directionalCascades[1]?.far ?? far0;
+    const far2 = directionalCascades[2]?.far ?? far1;
+    const far3 = directionalCascades[3]?.far ?? far2;
+    gl.uniform4f(this.uniforms.directionalCascadeFar, far0, far1, far2, far3);
+    gl.uniform1f(this.uniforms.directionalCascadeCount, Math.max(1, directionalCascades.length));
+
+    const texelX = directionalShadowMapSize.width > 0 ? 1 / directionalShadowMapSize.width : 0;
+    const texelY = directionalShadowMapSize.height > 0 ? 1 / directionalShadowMapSize.height : 0;
+    gl.uniform2f(this.uniforms.directionalShadowTexelSize, texelX, texelY);
+    gl.uniform3f(this.uniforms.cameraPosition, cameraPosition[0], cameraPosition[1], cameraPosition[2]);
+
+    const pcfRadius = config.shadows.filter === 'pcf-5x5' ? 2 : config.shadows.filter === 'pcf-3x3' ? 1 : 0;
+    gl.uniform1f(this.uniforms.pcfRadius, pcfRadius);
+
+    gl.uniform1f(this.uniforms.directionalShadowEnabled, directionalShadowTexture && directionalCascades.length > 0 ? 1 : 0);
     gl.uniform1f(this.uniforms.shadowBias, Math.max(0.00001, config.shadows.shadowMapBias));
     gl.uniform1f(this.uniforms.shadowStrength, Math.max(0, Math.min(1, config.shadows.shadowMapStrength)));
 

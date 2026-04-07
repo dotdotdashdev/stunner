@@ -20,6 +20,8 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Phase 3 foundation is active: a `LightingPass` shades from G-buffer attachments into a dedicated lighting target.
 - `deferred-lighting` debug view now presents the lighting target, while G-buffer debug views continue to present live attachment/depth outputs.
 - Directional shadow consumption is now integrated for the primary directional map path (first-cascade sampling).
+- Directional shadow consumption now supports cascade selection using camera distance and stacked cascade regions in the directional shadow map.
+- Directional filtering now follows `config.shadows.filter` (`hard`, `pcf-3x3`, `pcf-5x5`) via shader-side PCF radius selection.
 - Full multi-cascade selection and spot/point shadow contribution remain incremental.
 
 ## Design goals

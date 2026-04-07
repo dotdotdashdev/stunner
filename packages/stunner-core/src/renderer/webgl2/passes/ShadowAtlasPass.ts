@@ -24,7 +24,7 @@ type Uniforms = {
   model: WebGLUniformLocation;
 };
 
-type DirectionalCascadeRender = {
+export type DirectionalCascadeRender = {
   index: number;
   near: number;
   far: number;
@@ -205,7 +205,7 @@ export class ShadowAtlasPass {
 
   resize(config: RendererConfig): void {
     const directionalWidth = Math.max(1, config.shadows.directionalResolution);
-    const directionalHeight = Math.max(1, config.shadows.directionalResolution);
+    const directionalHeight = Math.max(1, config.shadows.directionalResolution * config.shadows.cascadeCount);
     if (this.directionalWidth !== directionalWidth || this.directionalHeight !== directionalHeight || !this.directionalDepthTexture) {
       this.directionalWidth = directionalWidth;
       this.directionalHeight = directionalHeight;
@@ -244,6 +244,13 @@ export class ShadowAtlasPass {
 
   getPrimaryDirectionalMatrix(): Float32Array | null {
     return this.directionalCascades[0]?.lightViewProjection ?? null;
+  }
+
+  getDirectionalMapSize(): { width: number; height: number } {
+    return {
+      width: this.directionalWidth,
+      height: this.directionalHeight,
+    };
   }
 
   dispose(): void {
@@ -320,14 +327,22 @@ export class ShadowAtlasPass {
       };
     });
 
-    const primaryCascade = this.directionalCascades[0];
-    if (!primaryCascade) {
+    const cascadeCount = Math.max(1, settings.directional.cascadeCount);
+    const cascadeHeight = Math.max(1, Math.floor(this.directionalHeight / cascadeCount));
+    if (this.directionalCascades.length === 0) {
       return;
     }
-    gl.viewport(0, 0, this.directionalWidth, this.directionalHeight);
-    gl.uniformMatrix4fv(this.uniforms.lightViewProjection, false, primaryCascade.lightViewProjection);
-    this.drawShadowCasters(scene);
-    void settings;
+
+    for (const cascade of this.directionalCascades) {
+      gl.viewport(
+        0,
+        cascade.index * cascadeHeight,
+        this.directionalWidth,
+        cascadeHeight,
+      );
+      gl.uniformMatrix4fv(this.uniforms.lightViewProjection, false, cascade.lightViewProjection);
+      this.drawShadowCasters(scene);
+    }
   }
 
   private renderSpotPointAtlas(scene: RenderScene, config: RendererConfig): void {

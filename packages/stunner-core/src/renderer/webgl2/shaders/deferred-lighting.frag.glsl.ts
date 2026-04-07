@@ -13,10 +13,18 @@ uniform vec3 uDirectionalLightDirection;
 uniform vec3 uDirectionalLightColor;
 uniform float uDirectionalLightIntensity;
 uniform float uAmbientStrength;
-uniform mat4 uDirectionalShadowMatrix;
+uniform mat4 uDirectionalShadowMatrix0;
+uniform mat4 uDirectionalShadowMatrix1;
+uniform mat4 uDirectionalShadowMatrix2;
+uniform mat4 uDirectionalShadowMatrix3;
+uniform vec4 uDirectionalCascadeFar;
+uniform float uDirectionalCascadeCount;
+uniform vec2 uDirectionalShadowTexelSize;
+uniform vec3 uCameraPosition;
 uniform float uDirectionalShadowEnabled;
 uniform float uShadowBias;
 uniform float uShadowStrength;
+uniform float uPcfRadius;
 
 out vec4 outColor;
 
@@ -41,14 +49,49 @@ void main() {
 
   float shadowFactor = 1.0;
   if (uDirectionalShadowEnabled > 0.5 && ndl > 0.0001) {
-    vec4 shadowClip = uDirectionalShadowMatrix * vec4(worldPos, 1.0);
+    float cascadeCount = max(1.0, uDirectionalCascadeCount);
+    float viewDistance = distance(worldPos, uCameraPosition);
+    int cascadeIndex = 0;
+    if (viewDistance > uDirectionalCascadeFar.x && cascadeCount > 1.5) {
+      cascadeIndex = 1;
+    }
+    if (viewDistance > uDirectionalCascadeFar.y && cascadeCount > 2.5) {
+      cascadeIndex = 2;
+    }
+    if (viewDistance > uDirectionalCascadeFar.z && cascadeCount > 3.5) {
+      cascadeIndex = 3;
+    }
+
+    vec4 shadowClip = uDirectionalShadowMatrix0 * vec4(worldPos, 1.0);
+    if (cascadeIndex == 1) {
+      shadowClip = uDirectionalShadowMatrix1 * vec4(worldPos, 1.0);
+    } else if (cascadeIndex == 2) {
+      shadowClip = uDirectionalShadowMatrix2 * vec4(worldPos, 1.0);
+    } else if (cascadeIndex == 3) {
+      shadowClip = uDirectionalShadowMatrix3 * vec4(worldPos, 1.0);
+    }
+
     vec3 shadowNdc = shadowClip.xyz / max(shadowClip.w, 0.00001);
     vec2 shadowUv = shadowNdc.xy * 0.5 + 0.5;
-    float shadowDepth = texture(uDirectionalShadowMap, shadowUv).r;
+    shadowUv.y = (float(cascadeIndex) + shadowUv.y) / cascadeCount;
     bool inBounds = shadowUv.x >= 0.0 && shadowUv.x <= 1.0 && shadowUv.y >= 0.0 && shadowUv.y <= 1.0;
     if (inBounds) {
       float receiverDepth = shadowNdc.z - uShadowBias;
-      float shadowed = receiverDepth > shadowDepth ? 1.0 : 0.0;
+      float radius = clamp(uPcfRadius, 0.0, 2.0);
+      float shadowed = 0.0;
+      float weight = 0.0;
+      for (int y = -2; y <= 2; y += 1) {
+        for (int x = -2; x <= 2; x += 1) {
+          if (abs(float(x)) > radius || abs(float(y)) > radius) {
+            continue;
+          }
+          vec2 offset = vec2(float(x), float(y)) * uDirectionalShadowTexelSize;
+          float sampleDepth = texture(uDirectionalShadowMap, shadowUv + offset).r;
+          shadowed += receiverDepth > sampleDepth ? 1.0 : 0.0;
+          weight += 1.0;
+        }
+      }
+      shadowed = weight > 0.0 ? shadowed / weight : 0.0;
       shadowFactor = mix(1.0, 1.0 - shadowed, clamp(uShadowStrength, 0.0, 1.0));
     }
   }
