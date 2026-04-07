@@ -26,6 +26,7 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Lighting now consumes CPU-built clustered assignment data via WebGL2 data textures (cluster records + light index lists), with a shader safety cap per pixel (`MAX_CLUSTER_LIGHTS_PER_PIXEL = 128`) and runtime cap from `clustered.maxLightsPerCluster`.
 - Spot/point light data and shadow metadata are texture-backed in `LightingPass` (instead of fixed-size uniform arrays), allowing larger backend-configured light budgets while preserving directional and atlas shadow paths.
 - CPU clustered assignment now computes frustum-aware XY tile bounds for local lights using camera FOV/aspect, reducing over-assignment versus the previous all-tiles-per-slice behavior.
+- Phase 4a foundation is active: `AmbientOcclusionPass` runs SSAO + blur + AO composition when `ambientOcclusion.enabled`, and `off` / `deferred-lighting` presentation now prefers the AO-composited lighting output.
 
 ## Design goals
 
