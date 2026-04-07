@@ -312,6 +312,9 @@ export const RendererHud = ({
   autoImportSettingsUrl,
 }: RendererHudProps) => {
   const [debugView, setDebugView] = useState<DebugView>('off');
+  const [displayedActiveBackend, setDisplayedActiveBackend] = useState<RenderBackend>(
+    activeRenderBackend ?? renderBackend,
+  );
   const [panelSettings, setPanelSettings] = useState<PanelSettings>(createDefaultPanelSettings());
   const [sliderBounds, setSliderBounds] = useState<Record<string, SliderBounds>>({
     ...DEFAULT_SLIDER_BOUNDS,
@@ -630,6 +633,10 @@ export const RendererHud = ({
     onRendererConfigChange(rendererConfig);
   }, [onRendererConfigChange, rendererConfig]);
 
+  useEffect(() => {
+    setDisplayedActiveBackend(activeRenderBackend ?? renderBackend);
+  }, [activeRenderBackend, renderBackend]);
+
   return (
     <aside className="settings-hud" aria-label="Renderer settings controls">
       <h1>Stunner Sandbox</h1>
@@ -637,7 +644,7 @@ export const RendererHud = ({
       <dl>
         <div>
           <dt>Active Backend</dt>
-          <dd>{(activeRenderBackend ?? renderBackend).toUpperCase()}</dd>
+          <dd>{displayedActiveBackend.toUpperCase()}</dd>
         </div>
         <div>
           <dt>FPS</dt>
@@ -658,7 +665,11 @@ export const RendererHud = ({
         <select
           id="render-backend"
           value={renderBackend}
-          onChange={(event) => onRenderBackendChange?.(event.target.value as RenderBackend)}
+          onChange={(event) => {
+            const nextBackend = event.target.value as RenderBackend;
+            setDisplayedActiveBackend(nextBackend);
+            onRenderBackendChange?.(nextBackend);
+          }}
         >
           {BACKEND_OPTIONS.map((backend) => (
             <option key={backend} value={backend}>
