@@ -15,6 +15,10 @@ If you are a coding agent, read `packages/stunner-core/documentation/context.md`
 
 Install the packages from this private repository using a Git URL and workspace-aware package manager behavior in your consumer setup.
 
+```
+npm install github:dotdotdashdev/stunner#semver:^0.0.0
+```
+
 ## Notes
 
 - `@stunner/react` depends on `@stunner/core`.
