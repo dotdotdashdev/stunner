@@ -6,6 +6,7 @@
 
 | Date | Phase | Summary |
 |------|-------|---------|
+| 2026-04-07 | Phase 2 | Implemented `ShadowAtlasPass` with directional cascade depth rendering and spot/point depth atlas slot rendering using existing shadow planning/config modules; integrated into `WebGl2DeferredPipeline` timings as `webgl2-shadows`. |
 | 2026-04-07 | Phase 1 | Implemented `GBufferPass` with WebGL2 MRT + depth attachments, scene mesh rendering (including cpuPacked instanced path), and debug presentation that samples real G-buffer/depth outputs for WebGL2 debug views. |
 | 2026-04-07 | Phase 0 | Added backend-specific debug view sets in runtime controls and HUD selection (`WebGPU` vs `WebGL2`), with WebGL2 Phase 0 debug fallback visualization and documentation updates. |
 | 2026-04-07 | Phase 0 | Added `renderer/webgl2/` scaffolding (`WebGl2DeferredPipeline`, `WebGl2ResourceManager`, `WebGl2ShaderLib`) and wired `RendererEngine` to prefer deferred WebGL2 with preview fallback. Added initial WebGL2 capability docs and HUD backend warnings/SSR disable UX. |

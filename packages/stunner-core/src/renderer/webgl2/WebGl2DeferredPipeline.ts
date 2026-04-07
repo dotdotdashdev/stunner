@@ -5,6 +5,7 @@ import type { RenderScene } from '../mesh/SceneTypes';
 import { WebGl2ResourceManager } from './WebGl2ResourceManager';
 import { getUniformLocation, linkProgram } from './WebGl2ShaderLib';
 import { GBufferPass } from './passes/GBufferPass';
+import { ShadowAtlasPass } from './passes/ShadowAtlasPass';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from './shaders/fullscreen-quad.vert.glsl';
 import { GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER } from './shaders/gbuffer-debug-present.frag.glsl';
 
@@ -27,6 +28,7 @@ type PresentUniforms = {
 export class WebGl2DeferredPipeline {
   private readonly gl: WebGL2RenderingContext;
   private readonly resources: WebGl2ResourceManager;
+  private readonly shadowAtlasPass: ShadowAtlasPass;
   private readonly gBufferPass: GBufferPass;
   private readonly presentProgram: WebGLProgram;
   private readonly presentUniforms: PresentUniforms;
@@ -39,6 +41,7 @@ export class WebGl2DeferredPipeline {
     this.gl = gl;
     this.camera = camera;
     this.resources = new WebGl2ResourceManager(gl);
+    this.shadowAtlasPass = new ShadowAtlasPass(gl);
     this.gBufferPass = new GBufferPass(gl);
     this.presentProgram = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER);
     this.presentUniforms = {
@@ -62,6 +65,13 @@ export class WebGl2DeferredPipeline {
       this.warnedNoFloatSupport = true;
     }
 
+    const shadowStart = performance.now();
+    this.shadowAtlasPass.render(scene, config, this.camera);
+    timings.push({
+      passName: 'webgl2-shadows',
+      cpuTimeMs: performance.now() - shadowStart,
+    });
+
     const gBufferStart = performance.now();
     this.gBufferPass.render(scene, config, this.camera);
     timings.push({
@@ -80,6 +90,7 @@ export class WebGl2DeferredPipeline {
   }
 
   dispose(): void {
+    this.shadowAtlasPass.dispose();
     this.gBufferPass.dispose();
     this.gl.deleteProgram(this.presentProgram);
     this.resources.dispose();

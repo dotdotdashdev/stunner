@@ -16,7 +16,9 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - WebGL2 mode initializes `WebGl2DeferredPipeline` first.
 - If deferred rendering fails, engine falls back to `WebGl2PreviewRenderer`, then CPU clear path.
 - Phase 1 foundation is active: a `GBufferPass` renders MRT attachments and depth, and debug presentation samples real G-buffer textures.
+- Phase 2 foundation is active: a `ShadowAtlasPass` renders directional cascade depth maps and spot/point atlas depth slots.
 - Lighting/composite parity passes remain incremental and currently present G-buffer-centric debug output.
+- Shadow maps are generated but not yet consumed by a deferred lighting pass in this incremental stage.
 
 ## Design goals
 
