@@ -111,6 +111,8 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   shadowMapBias: { min: 0, max: 0.02, step: 0.0001 },
   shadowMapSoftness: { min: 0, max: 4, step: 0.01 },
   shadowMapStrength: { min: 0, max: 1, step: 0.01 },
+  keyLightAzimuthDeg: { min: -180, max: 180, step: 1 },
+  keyLightElevationDeg: { min: -89, max: 89, step: 1 },
   pointShadowStrength: { min: 0, max: 2.5, step: 0.01 },
   pointShadowSoftness: { min: 0.1, max: 0.95, step: 0.01 },
   spotShadowStrength: { min: 0, max: 2.5, step: 0.01 },
@@ -153,6 +155,11 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   lightShaftsDecay: { min: 0, max: 4, step: 0.01 },
   lightShaftsSampleCount: { min: 4, max: 96, step: 1 },
   lightShaftsThreshold: { min: 0, max: 4, step: 0.01 },
+  keyLightSourceRadius: { min: 0.01, max: 1, step: 0.01 },
+  keyLightIntensity: { min: 0, max: 20, step: 0.01 },
+  keyLightColorR: { min: 0, max: 1, step: 0.01 },
+  keyLightColorG: { min: 0, max: 1, step: 0.01 },
+  keyLightColorB: { min: 0, max: 1, step: 0.01 },
   lightingFillStrength: { min: 0, max: 2, step: 0.01 },
   lightingAmbientStrength: { min: 0, max: 2, step: 0.01 },
   lightingEnvironmentSpecularStrength: { min: 0, max: 2, step: 0.01 },
@@ -597,6 +604,16 @@ export const RendererHud = ({
         threshold: Math.max(0, panelSettings.lightShafts.threshold),
       },
       lightingTuning: {
+        keyLightEnabled: panelSettings.lightingTuning.keyLightEnabled,
+        keyLightSourceVisible: panelSettings.lightingTuning.keyLightSourceVisible,
+        keyLightSourceEmissive: panelSettings.lightingTuning.keyLightSourceEmissive,
+        keyLightSourceRadius: clamp(panelSettings.lightingTuning.keyLightSourceRadius, 0.01, 1),
+        keyLightIntensity: Math.max(0, panelSettings.lightingTuning.keyLightIntensity),
+        keyLightColor: [
+          clamp(panelSettings.lightingTuning.keyLightColor[0], 0, 1),
+          clamp(panelSettings.lightingTuning.keyLightColor[1], 0, 1),
+          clamp(panelSettings.lightingTuning.keyLightColor[2], 0, 1),
+        ],
         fillLightStrength: Math.max(0, panelSettings.lightingTuning.fillLightStrength),
         ambientStrength: Math.max(0, panelSettings.lightingTuning.ambientStrength),
         environmentSpecularStrength: Math.max(0, panelSettings.lightingTuning.environmentSpecularStrength),
@@ -944,6 +961,65 @@ export const RendererHud = ({
       <details className="hud-disclosure">
         <summary>Global Illumination</summary>
         <div className="disclosure-content">
+          <details className="hud-sub-disclosure">
+            <summary>Key Light</summary>
+            <div className="sub-disclosure-content">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={panelSettings.lightingTuning.keyLightEnabled}
+                  onChange={(event) => updatePanelSettings((current) => ({
+                    ...current,
+                    lightingTuning: {
+                      ...current.lightingTuning,
+                      keyLightEnabled: event.target.checked,
+                    },
+                  }))}
+                />
+                <span>Enabled</span>
+              </label>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={panelSettings.lightingTuning.keyLightSourceVisible}
+                  onChange={(event) => updatePanelSettings((current) => ({
+                    ...current,
+                    lightingTuning: {
+                      ...current.lightingTuning,
+                      keyLightSourceVisible: event.target.checked,
+                    },
+                  }))}
+                />
+                <span>Source visible</span>
+              </label>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={panelSettings.lightingTuning.keyLightSourceEmissive}
+                  onChange={(event) => updatePanelSettings((current) => ({
+                    ...current,
+                    lightingTuning: {
+                      ...current.lightingTuning,
+                      keyLightSourceEmissive: event.target.checked,
+                    },
+                  }))}
+                />
+                <span>Render Source as Emissive</span>
+              </label>
+              <SliderControl id="key-light-source-radius" label="Source Radius" value={panelSettings.lightingTuning.keyLightSourceRadius} bounds={sliderBounds.keyLightSourceRadius} onBoundsChange={(side, value) => setBoundsValue('keyLightSourceRadius', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, keyLightSourceRadius: clamp(value, 0.01, 1) } }))} />
+              <SliderControl id="key-light-azimuth" label="Azimuth" value={panelSettings.shadows.keyLightAzimuthDeg} bounds={sliderBounds.keyLightAzimuthDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightAzimuthDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, shadows: { ...current.shadows, keyLightAzimuthDeg: clamp(value, -180, 180) } }))} />
+              <SliderControl id="key-light-elevation" label="Elevation" value={panelSettings.shadows.keyLightElevationDeg} bounds={sliderBounds.keyLightElevationDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightElevationDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, shadows: { ...current.shadows, keyLightElevationDeg: clamp(value, -89, 89) } }))} />
+              <SliderControl id="key-light-intensity" label="Intensity" value={panelSettings.lightingTuning.keyLightIntensity} bounds={sliderBounds.keyLightIntensity} onBoundsChange={(side, value) => setBoundsValue('keyLightIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, keyLightIntensity: Math.max(0, value) } }))} />
+              <details className="hud-sub-disclosure">
+                <summary>Color</summary>
+                <div className="sub-disclosure-content">
+                  <SliderControl id="key-light-color-r" label="R" value={panelSettings.lightingTuning.keyLightColor[0]} bounds={sliderBounds.keyLightColorR} onBoundsChange={(side, value) => setBoundsValue('keyLightColorR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, keyLightColor: [clamp(value, 0, 1), current.lightingTuning.keyLightColor[1], current.lightingTuning.keyLightColor[2]] } }))} />
+                  <SliderControl id="key-light-color-g" label="G" value={panelSettings.lightingTuning.keyLightColor[1]} bounds={sliderBounds.keyLightColorG} onBoundsChange={(side, value) => setBoundsValue('keyLightColorG', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, keyLightColor: [current.lightingTuning.keyLightColor[0], clamp(value, 0, 1), current.lightingTuning.keyLightColor[2]] } }))} />
+                  <SliderControl id="key-light-color-b" label="B" value={panelSettings.lightingTuning.keyLightColor[2]} bounds={sliderBounds.keyLightColorB} onBoundsChange={(side, value) => setBoundsValue('keyLightColorB', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, keyLightColor: [current.lightingTuning.keyLightColor[0], current.lightingTuning.keyLightColor[1], clamp(value, 0, 1)] } }))} />
+                </div>
+              </details>
+            </div>
+          </details>
           <SliderControl id="lighting-fill-strength" label="Fill Light Strength" value={panelSettings.lightingTuning.fillLightStrength} bounds={sliderBounds.lightingFillStrength} onBoundsChange={(side, value) => setBoundsValue('lightingFillStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, fillLightStrength: Math.max(0, value) } }))} />
           <SliderControl id="lighting-ambient-strength" label="Ambient Strength" value={panelSettings.lightingTuning.ambientStrength} bounds={sliderBounds.lightingAmbientStrength} onBoundsChange={(side, value) => setBoundsValue('lightingAmbientStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, ambientStrength: Math.max(0, value) } }))} />
           <SliderControl id="lighting-env-spec-strength" label="Env Specular Strength" value={panelSettings.lightingTuning.environmentSpecularStrength} bounds={sliderBounds.lightingEnvironmentSpecularStrength} onBoundsChange={(side, value) => setBoundsValue('lightingEnvironmentSpecularStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, environmentSpecularStrength: Math.max(0, value) } }))} />

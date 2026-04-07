@@ -34,6 +34,7 @@ type UniformLocations = {
   materialRoughness: WebGLUniformLocation;
   materialMetallic: WebGLUniformLocation;
   directionalLightDir: WebGLUniformLocation;
+  directionalLightColor: WebGLUniformLocation;
   directionalLightIntensity: WebGLUniformLocation;
   ambientStrength: WebGLUniformLocation;
 };
@@ -162,6 +163,7 @@ uniform float uMaterialRoughness;
 uniform float uMaterialMetallic;
 uniform vec3 uCameraPosition;
 uniform vec3 uDirectionalLightDir;
+uniform vec3 uDirectionalLightColor;
 uniform float uDirectionalLightIntensity;
 uniform float uAmbientStrength;
 
@@ -207,10 +209,10 @@ void main() {
   vec3 halfDir = normalize(lightDir + viewDir);
   float ndh = max(dot(normal, halfDir), 0.0);
   float shininess = mix(4.0, 128.0, 1.0 - roughness);
-  float specular = pow(ndh, shininess) * (0.04 + metallic * 0.96) * uDirectionalLightIntensity;
+  vec3 specular = vec3(pow(ndh, shininess) * (0.04 + metallic * 0.96) * uDirectionalLightIntensity) * uDirectionalLightColor;
   vec3 diffuseColor = effectiveBaseColor.rgb * (1.0 - metallic * 0.85);
 
-  vec3 lit = diffuseColor * (uAmbientStrength + lambert * uDirectionalLightIntensity) + vec3(specular);
+  vec3 lit = diffuseColor * uAmbientStrength + diffuseColor * lambert * uDirectionalLightIntensity * uDirectionalLightColor + specular;
   vec3 finalRgb = lit + uEmissive;
   outColor = vec4(finalRgb, effectiveBaseColor.a);
 }
@@ -252,6 +254,7 @@ export class WebGl2PreviewRenderer {
     const materialRoughness = this.gl.getUniformLocation(this.program, 'uMaterialRoughness');
     const materialMetallic = this.gl.getUniformLocation(this.program, 'uMaterialMetallic');
     const directionalLightDir = this.gl.getUniformLocation(this.program, 'uDirectionalLightDir');
+    const directionalLightColor = this.gl.getUniformLocation(this.program, 'uDirectionalLightColor');
     const directionalLightIntensity = this.gl.getUniformLocation(this.program, 'uDirectionalLightIntensity');
     const ambientStrength = this.gl.getUniformLocation(this.program, 'uAmbientStrength');
 
@@ -277,6 +280,7 @@ export class WebGl2PreviewRenderer {
       !materialRoughness ||
       !materialMetallic ||
       !directionalLightDir ||
+      !directionalLightColor ||
       !directionalLightIntensity ||
       !ambientStrength
     ) {
@@ -305,6 +309,7 @@ export class WebGl2PreviewRenderer {
       materialRoughness,
       materialMetallic,
       directionalLightDir,
+      directionalLightColor,
       directionalLightIntensity,
       ambientStrength,
     };
@@ -375,6 +380,12 @@ export class WebGl2PreviewRenderer {
       directionalLight.direction[0],
       directionalLight.direction[1],
       directionalLight.direction[2],
+    );
+    this.gl.uniform3f(
+      this.uniforms.directionalLightColor,
+      directionalLight.color[0],
+      directionalLight.color[1],
+      directionalLight.color[2],
     );
     const cameraLocation = this.camera.getLocation();
     this.gl.uniform3f(
@@ -456,6 +467,7 @@ export class WebGl2PreviewRenderer {
     config: RendererConfig,
   ): {
     direction: [number, number, number];
+    color: [number, number, number];
     intensity: number;
   } {
     const configuredDirection = scene.keyLightDirection
@@ -467,14 +479,22 @@ export class WebGl2PreviewRenderer {
       ? normalizeVec3(sceneDirectional.direction)
       : configuredDirection;
 
-    const directionalEnabled = scene.directionalLightingEnabled ?? true;
-    const intensityMultiplier = directionalEnabled ? (scene.directionalLightingIntensity ?? 1) : 0;
+    const directionalEnabled = (scene.directionalLightingEnabled ?? true) && config.lightingTuning.keyLightEnabled;
+    const intensityMultiplier = directionalEnabled
+      ? (scene.directionalLightingIntensity ?? 1) * Math.max(0, config.lightingTuning.keyLightIntensity)
+      : 0;
     const sceneLightIntensity = sceneDirectional && sceneDirectional.type === 'directional'
       ? sceneDirectional.intensity
       : 1;
+    const keyLightColor = config.lightingTuning.keyLightColor;
 
     return {
       direction: lightDirection,
+      color: [
+        Math.max(0, Math.min(1, keyLightColor[0])),
+        Math.max(0, Math.min(1, keyLightColor[1])),
+        Math.max(0, Math.min(1, keyLightColor[2])),
+      ],
       intensity: Math.max(0, sceneLightIntensity * intensityMultiplier),
     };
   }

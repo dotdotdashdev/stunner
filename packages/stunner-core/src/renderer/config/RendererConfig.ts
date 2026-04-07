@@ -120,6 +120,12 @@ export type EnvironmentConfig = {
   horizonFogColor: [number, number, number];
 };
 export type LightingTuningConfig = {
+  keyLightEnabled: boolean;
+  keyLightSourceVisible: boolean;
+  keyLightSourceEmissive: boolean;
+  keyLightSourceRadius: number;
+  keyLightIntensity: number;
+  keyLightColor: [number, number, number];
   fillLightStrength: number;
   ambientStrength: number;
   environmentSpecularStrength: number;
@@ -308,6 +314,12 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     lightingTuning: {
+      keyLightEnabled: true,
+      keyLightSourceVisible: true,
+      keyLightSourceEmissive: true,
+      keyLightSourceRadius: 1,
+      keyLightIntensity: 1,
+      keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
       ambientStrength: 1,
       environmentSpecularStrength: 1,
@@ -367,6 +379,12 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     lightingTuning: {
+      keyLightEnabled: true,
+      keyLightSourceVisible: true,
+      keyLightSourceEmissive: true,
+      keyLightSourceRadius: 1,
+      keyLightIntensity: 1,
+      keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
       ambientStrength: 1,
       environmentSpecularStrength: 1,
@@ -426,6 +444,12 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     lightingTuning: {
+      keyLightEnabled: true,
+      keyLightSourceVisible: true,
+      keyLightSourceEmissive: true,
+      keyLightSourceRadius: 1,
+      keyLightIntensity: 1,
+      keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
       ambientStrength: 1,
       environmentSpecularStrength: 1,
@@ -485,6 +509,12 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     lightingTuning: {
+      keyLightEnabled: true,
+      keyLightSourceVisible: true,
+      keyLightSourceEmissive: true,
+      keyLightSourceRadius: 1,
+      keyLightIntensity: 1,
+      keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
       ambientStrength: 1,
       environmentSpecularStrength: 1,
