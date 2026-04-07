@@ -39,6 +39,8 @@ type GpuContext = {
 
 export type RendererEngineOptions = {
   webGpuOnly?: boolean;
+  webGl2Only?: boolean;
+  preferredBackend?: RenderBackend;
   webGpuShaderOverrides?: WebGpuPostGraphShaderOverrides;
   frameHooks?: RendererFrameHooks;
   webGpuStages?: WebGpuStage[];
@@ -151,12 +153,36 @@ export class RendererEngine {
     this.backend = null;
   }
   private async initializeBackend(): Promise<boolean> {
+    if (this.options.webGpuOnly && this.options.webGl2Only) {
+      throw new Error('RendererEngine options conflict: webGpuOnly and webGl2Only cannot both be true.');
+    }
+
     if (this.options.webGpuOnly) {
       return this.initializeWebGpu();
     }
+
+    if (this.options.webGl2Only) {
+      return this.initializeWebGl2();
+    }
+
+    if (this.options.preferredBackend === 'webgl2') {
+      if (this.initializeWebGl2()) {
+        return true;
+      }
+      return this.initializeWebGpu();
+    }
+
+    if (this.options.preferredBackend === 'webgpu') {
+      if (await this.initializeWebGpu()) {
+        return true;
+      }
+      return this.initializeWebGl2();
+    }
+
     if (await this.initializeWebGpu()) {
       return true;
     }
+
     return this.initializeWebGl2();
   }
   private async initializeWebGpu(): Promise<boolean> {
