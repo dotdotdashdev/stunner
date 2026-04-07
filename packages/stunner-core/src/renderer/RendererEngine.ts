@@ -2,6 +2,7 @@ import { createRendererConfig, type RendererConfig } from './config/RendererConf
 import { Camera } from '../camera/Camera';
 import { RendererMetricsStore, type FrameMetrics } from './metrics/RendererMetrics';
 import { PostProcessingGraph } from './post/PostProcessingGraph';
+import { WebGl2PreviewRenderer } from './webgl/WebGl2PreviewRenderer';
 import {
   WebGpuPostGraph,
   type WebGpuPostGraphShaderOverrides,
@@ -65,6 +66,7 @@ export class RendererEngine {
   private scene: RenderScene | null = null;
   private cpuPostGraph: PostProcessingGraph | null = null;
   private webGpuPostGraph: WebGpuPostGraph | null = null;
+  private webGl2PreviewRenderer: WebGl2PreviewRenderer | null = null;
   private lastTimestamp = 0;
   private readonly options: RendererEngineOptions;
   private readonly frameHooks: RendererFrameHooks;
@@ -124,6 +126,11 @@ export class RendererEngine {
     console.info(
       `[RendererEngine] Started with ${this.backend.toUpperCase()} (${this.canvas.width}x${this.canvas.height}).`,
     );
+    if (this.backend === 'webgl2') {
+      console.warn(
+        '[RendererEngine] WebGL2 is running the preview raster path with reduced feature parity compared to WebGPU.',
+      );
+    }
 
     this.running = true;
     this.startTime = performance.now();
@@ -150,9 +157,11 @@ export class RendererEngine {
         this.webGpuPostGraph.setScene(this.scene);
       }
       this.cpuPostGraph = null;
+      this.webGl2PreviewRenderer = null;
     } else {
       this.cpuPostGraph = new PostProcessingGraph(null);
       this.webGpuPostGraph = null;
+      this.webGl2PreviewRenderer = this.gl ? new WebGl2PreviewRenderer(this.gl, this.camera) : null;
     }
     this.animationFrameId = requestAnimationFrame(this.loop);
     return this.backend;
@@ -172,6 +181,8 @@ export class RendererEngine {
     this.gl = null;
     this.cpuPostGraph = null;
     this.webGpuPostGraph = null;
+    this.webGl2PreviewRenderer?.dispose();
+    this.webGl2PreviewRenderer = null;
     this.backend = null;
   }
   private async initializeBackend(): Promise<boolean> {
@@ -359,6 +370,14 @@ export class RendererEngine {
       return this.webGpuPostGraph.render(this.config, timeSeconds, deltaTimeMs, this.frameIndex);
     }
     if (this.backend === 'webgl2' && this.gl && this.cpuPostGraph) {
+      if (this.webGl2PreviewRenderer) {
+        try {
+          return this.webGl2PreviewRenderer.render(this.scene, this.config);
+        } catch (error: unknown) {
+          console.warn('[RendererEngine] WebGL2 scene renderer failed; falling back to CPU clear path.', error);
+        }
+      }
+
       const pipeline = this.cpuPostGraph.execute(this.config, this.frameIndex, deltaTimeMs, {
         lights: this.scene?.lights ?? [],
         timeSeconds,
