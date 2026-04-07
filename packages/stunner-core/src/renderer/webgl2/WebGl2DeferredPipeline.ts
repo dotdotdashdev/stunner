@@ -97,6 +97,8 @@ export class WebGl2DeferredPipeline {
       const cameraViewMatrix = this.camera.getViewMatrix();
       const cameraNear = this.camera.getNear();
       const cameraFar = this.camera.getFar();
+      const cameraFovYRadians = this.camera.getFovYRadians();
+      const cameraAspectRatio = this.camera.getAspectRatio();
       if (albedoMetallicTexture && normalRoughnessTexture && emissiveAoTexture && worldPositionTexture) {
         this.lightingPass.render(
           scene,
@@ -112,6 +114,8 @@ export class WebGl2DeferredPipeline {
           cameraViewMatrix,
           cameraNear,
           cameraFar,
+          cameraFovYRadians,
+          cameraAspectRatio,
           pointSpotShadowTexture,
           pointSpotEntries,
         );

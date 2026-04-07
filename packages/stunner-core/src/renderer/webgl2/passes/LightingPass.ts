@@ -219,6 +219,8 @@ export class LightingPass {
     cameraViewMatrix: Float32Array,
     cameraNear: number,
     cameraFar: number,
+    cameraFovYRadians: number,
+    cameraAspectRatio: number,
     pointSpotShadowTexture: WebGLTexture | null,
     pointSpotEntries: SpotPointShadowRenderEntry[],
   ): void {
@@ -341,6 +343,8 @@ export class LightingPass {
       Math.min(MAX_CLUSTER_LIGHTS_PER_PIXEL, Math.floor(config.clustered.maxLightsPerCluster)),
     );
     const clusterGrid = createClusterGridInfo(this.width, this.height, config.clustered);
+    const tanHalfFovY = Math.tan(this.clampRadians(0.5 * cameraFovYRadians));
+    const tanHalfFovX = tanHalfFovY * Math.max(0.0001, cameraAspectRatio);
     const viewSpaceLights = this.toViewSpaceLights(clusteredLights, cameraViewMatrix);
     const assignment = assignLightsToClusters({
       grid: clusterGrid,
@@ -348,6 +352,8 @@ export class LightingPass {
       farPlane: cameraFar,
       zPolicy: 'hybrid-log',
       lights: viewSpaceLights,
+      tanHalfFovX,
+      tanHalfFovY,
     });
     const cappedAssignment = this.capClusterLists(assignment, maxClusterLightsPerPixel);
     this.uploadClusterTextures(cappedAssignment.offsets, cappedAssignment.counts, cappedAssignment.lightIndices);
@@ -477,6 +483,10 @@ export class LightingPass {
     const y = matrix[1] * point[0] + matrix[5] * point[1] + matrix[9] * point[2] + matrix[13];
     const z = matrix[2] * point[0] + matrix[6] * point[1] + matrix[10] * point[2] + matrix[14];
     return [x, y, z];
+  }
+
+  private clampRadians(value: number): number {
+    return Math.max(0.01, Math.min(Math.PI - 0.01, value));
   }
 
   private capClusterLists(
