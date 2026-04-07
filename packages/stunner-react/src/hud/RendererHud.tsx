@@ -188,6 +188,10 @@ type SliderControlProps = {
   onExport?: () => void;
 };
 
+type ExportableSliderControlProps = SliderControlProps & {
+  onExportSlider: (id: string) => void | Promise<void>;
+};
+
 const ExportIconButton = ({ onClick, title }: { onClick: () => void; title: string }) => {
   return (
     <button
@@ -235,6 +239,22 @@ const SliderControl = ({
   onExport,
 }: SliderControlProps) => {
   const clampedValue = clamp(value, bounds.min, bounds.max);
+  const [draftValue, setDraftValue] = useState<string>(() => String(clampedValue));
+  const numberInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (document.activeElement !== numberInputRef.current) {
+      setDraftValue(String(clampedValue));
+    }
+  }, [clampedValue]);
+
+  const commitDraftValue = useCallback(() => {
+    const parsed = Number(draftValue);
+    if (Number.isFinite(parsed)) {
+      onValueChange(parsed);
+    }
+  }, [draftValue, onValueChange]);
+
   void onBoundsChange;
   return (
     <div className="slider-control">
@@ -252,15 +272,30 @@ const SliderControl = ({
         onChange={(event) => onValueChange(sliderValueFromEvent(event.target.value, clampedValue))}
       />
       <input
+        ref={numberInputRef}
         type="number"
-        value={clampedValue}
+        value={draftValue}
         min={bounds.min}
         max={bounds.max}
         step={bounds.step}
-        onChange={(event) => onValueChange(sliderValueFromEvent(event.target.value, clampedValue))}
+        onChange={(event) => setDraftValue(event.target.value)}
+        onBlur={commitDraftValue}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.currentTarget.blur();
+          }
+          if (event.key === 'Escape') {
+            setDraftValue(String(clampedValue));
+            event.currentTarget.blur();
+          }
+        }}
       />
     </div>
   );
+};
+
+const ExportableSliderControl = ({ onExportSlider, ...props }: ExportableSliderControlProps) => {
+  return <SliderControl {...props} onExport={() => { void onExportSlider(props.id); }} />;
 };
 
 const formatVec3 = (value: [number, number, number]): string => {
@@ -729,10 +764,6 @@ export const RendererHud = ({
     setDisplayedActiveBackend(activeRenderBackend ?? renderBackend);
   }, [activeRenderBackend, renderBackend]);
 
-  const ExportableSliderControl = (props: SliderControlProps) => {
-    return <SliderControl {...props} onExport={() => { void exportSliderById(props.id); }} />;
-  };
-
   const exportDisclosure = useCallback(async (label: string) => {
     switch (label) {
       case 'Ambient Occlusion':
@@ -913,7 +944,7 @@ export const RendererHud = ({
             />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl
+          <ExportableSliderControl onExportSlider={exportSliderById}
             id="ao-quality"
             label={`Quality: ${panelSettings.ambientOcclusion.quality}`}
             value={AO_QUALITIES.indexOf(panelSettings.ambientOcclusion.quality)}
@@ -930,9 +961,9 @@ export const RendererHud = ({
               }));
             }}
           />
-          <ExportableSliderControl id="ao-samples" label="Sample Count" value={panelSettings.ambientOcclusion.sampleCount} bounds={sliderBounds.aoSampleCount} onBoundsChange={(side, value) => setBoundsValue('aoSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, ambientOcclusion: { ...current.ambientOcclusion, sampleCount: Math.max(1, Math.round(value)) } }))} />
-          <ExportableSliderControl id="ao-radius" label="Radius" value={panelSettings.ambientOcclusion.radius} bounds={sliderBounds.aoRadius} onBoundsChange={(side, value) => setBoundsValue('aoRadius', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, ambientOcclusion: { ...current.ambientOcclusion, radius: Math.max(0.001, value) } }))} />
-          <ExportableSliderControl id="ao-intensity" label="Intensity" value={panelSettings.ambientOcclusion.intensity} bounds={sliderBounds.aoIntensity} onBoundsChange={(side, value) => setBoundsValue('aoIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, ambientOcclusion: { ...current.ambientOcclusion, intensity: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="ao-samples" label="Sample Count" value={panelSettings.ambientOcclusion.sampleCount} bounds={sliderBounds.aoSampleCount} onBoundsChange={(side, value) => setBoundsValue('aoSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, ambientOcclusion: { ...current.ambientOcclusion, sampleCount: Math.max(1, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="ao-radius" label="Radius" value={panelSettings.ambientOcclusion.radius} bounds={sliderBounds.aoRadius} onBoundsChange={(side, value) => setBoundsValue('aoRadius', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, ambientOcclusion: { ...current.ambientOcclusion, radius: Math.max(0.001, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="ao-intensity" label="Intensity" value={panelSettings.ambientOcclusion.intensity} bounds={sliderBounds.aoIntensity} onBoundsChange={(side, value) => setBoundsValue('aoIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, ambientOcclusion: { ...current.ambientOcclusion, intensity: Math.max(0, value) } }))} />
         </div>
       </details>
 
@@ -943,10 +974,10 @@ export const RendererHud = ({
             <input type="checkbox" checked={panelSettings.bloom.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl id="bloom-threshold" label="Threshold" value={panelSettings.bloom.threshold} bounds={sliderBounds.bloomThreshold} onBoundsChange={(side, value) => setBoundsValue('bloomThreshold', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, threshold: value } }))} />
-          <ExportableSliderControl id="bloom-knee" label="Knee" value={panelSettings.bloom.knee} bounds={sliderBounds.bloomKnee} onBoundsChange={(side, value) => setBoundsValue('bloomKnee', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, knee: value } }))} />
-          <ExportableSliderControl id="bloom-intensity" label="Intensity" value={panelSettings.bloom.intensity} bounds={sliderBounds.bloomIntensity} onBoundsChange={(side, value) => setBoundsValue('bloomIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, intensity: Math.max(0, value) } }))} />
-          <ExportableSliderControl id="bloom-mips" label="Mip Count" value={panelSettings.bloom.mipCount} bounds={sliderBounds.bloomMipCount} onBoundsChange={(side, value) => setBoundsValue('bloomMipCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, mipCount: Math.max(1, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-threshold" label="Threshold" value={panelSettings.bloom.threshold} bounds={sliderBounds.bloomThreshold} onBoundsChange={(side, value) => setBoundsValue('bloomThreshold', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, threshold: value } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-knee" label="Knee" value={panelSettings.bloom.knee} bounds={sliderBounds.bloomKnee} onBoundsChange={(side, value) => setBoundsValue('bloomKnee', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, knee: value } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-intensity" label="Intensity" value={panelSettings.bloom.intensity} bounds={sliderBounds.bloomIntensity} onBoundsChange={(side, value) => setBoundsValue('bloomIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, intensity: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-mips" label="Mip Count" value={panelSettings.bloom.mipCount} bounds={sliderBounds.bloomMipCount} onBoundsChange={(side, value) => setBoundsValue('bloomMipCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, mipCount: Math.max(1, Math.round(value)) } }))} />
         </div>
       </details>
 
@@ -957,10 +988,10 @@ export const RendererHud = ({
             <input type="checkbox" checked={panelSettings.clustered.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl id="clustered-tile-size-x" label="Tile Size X" value={panelSettings.clustered.tileSizeX} bounds={sliderBounds.clusteredTileSizeX} onBoundsChange={(side, value) => setBoundsValue('clusteredTileSizeX', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, tileSizeX: Math.max(1, Math.round(value)) } }))} />
-          <ExportableSliderControl id="clustered-tile-size-y" label="Tile Size Y" value={panelSettings.clustered.tileSizeY} bounds={sliderBounds.clusteredTileSizeY} onBoundsChange={(side, value) => setBoundsValue('clusteredTileSizeY', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, tileSizeY: Math.max(1, Math.round(value)) } }))} />
-          <ExportableSliderControl id="clustered-z-slices" label="Z Slices" value={panelSettings.clustered.zSlices} bounds={sliderBounds.clusteredZSlices} onBoundsChange={(side, value) => setBoundsValue('clusteredZSlices', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, zSlices: Math.max(1, Math.round(value)) } }))} />
-          <ExportableSliderControl id="clustered-max-lights" label="Max Lights Per Cluster" value={panelSettings.clustered.maxLightsPerCluster} bounds={sliderBounds.clusteredMaxLightsPerCluster} onBoundsChange={(side, value) => setBoundsValue('clusteredMaxLightsPerCluster', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, maxLightsPerCluster: Math.max(1, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="clustered-tile-size-x" label="Tile Size X" value={panelSettings.clustered.tileSizeX} bounds={sliderBounds.clusteredTileSizeX} onBoundsChange={(side, value) => setBoundsValue('clusteredTileSizeX', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, tileSizeX: Math.max(1, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="clustered-tile-size-y" label="Tile Size Y" value={panelSettings.clustered.tileSizeY} bounds={sliderBounds.clusteredTileSizeY} onBoundsChange={(side, value) => setBoundsValue('clusteredTileSizeY', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, tileSizeY: Math.max(1, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="clustered-z-slices" label="Z Slices" value={panelSettings.clustered.zSlices} bounds={sliderBounds.clusteredZSlices} onBoundsChange={(side, value) => setBoundsValue('clusteredZSlices', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, zSlices: Math.max(1, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="clustered-max-lights" label="Max Lights Per Cluster" value={panelSettings.clustered.maxLightsPerCluster} bounds={sliderBounds.clusteredMaxLightsPerCluster} onBoundsChange={(side, value) => setBoundsValue('clusteredMaxLightsPerCluster', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, maxLightsPerCluster: Math.max(1, Math.round(value)) } }))} />
         </div>
       </details>
 
@@ -971,10 +1002,10 @@ export const RendererHud = ({
             <input type="checkbox" checked={panelSettings.depthOfField.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl id="dof-focus-distance" label="Focus Distance" value={panelSettings.depthOfField.focusDistance} bounds={sliderBounds.dofFocusDistance} onBoundsChange={(side, value) => setBoundsValue('dofFocusDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, focusDistance: Math.max(0.001, value) } }))} />
-          <ExportableSliderControl id="dof-focus-range" label="Focus Range" value={panelSettings.depthOfField.focusRange} bounds={sliderBounds.dofFocusRange} onBoundsChange={(side, value) => setBoundsValue('dofFocusRange', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, focusRange: Math.max(0.001, value) } }))} />
-          <ExportableSliderControl id="dof-aperture" label="Aperture" value={panelSettings.depthOfField.aperture} bounds={sliderBounds.dofAperture} onBoundsChange={(side, value) => setBoundsValue('dofAperture', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, aperture: Math.max(0, value) } }))} />
-          <ExportableSliderControl id="dof-max-coc" label="Max CoC" value={panelSettings.depthOfField.maxCoC} bounds={sliderBounds.dofMaxCoC} onBoundsChange={(side, value) => setBoundsValue('dofMaxCoC', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, maxCoC: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="dof-focus-distance" label="Focus Distance" value={panelSettings.depthOfField.focusDistance} bounds={sliderBounds.dofFocusDistance} onBoundsChange={(side, value) => setBoundsValue('dofFocusDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, focusDistance: Math.max(0.001, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="dof-focus-range" label="Focus Range" value={panelSettings.depthOfField.focusRange} bounds={sliderBounds.dofFocusRange} onBoundsChange={(side, value) => setBoundsValue('dofFocusRange', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, focusRange: Math.max(0.001, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="dof-aperture" label="Aperture" value={panelSettings.depthOfField.aperture} bounds={sliderBounds.dofAperture} onBoundsChange={(side, value) => setBoundsValue('dofAperture', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, aperture: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="dof-max-coc" label="Max CoC" value={panelSettings.depthOfField.maxCoC} bounds={sliderBounds.dofMaxCoC} onBoundsChange={(side, value) => setBoundsValue('dofMaxCoC', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, maxCoC: Math.max(0, value) } }))} />
         </div>
       </details>
 
@@ -985,9 +1016,9 @@ export const RendererHud = ({
             <input type="checkbox" checked={panelSettings.emissiveEffects.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl id="emissive-effects-trail-length" label="Trail Length" value={panelSettings.emissiveEffects.trailLength} bounds={sliderBounds.emissiveEffectsTrailLength} onBoundsChange={(side, value) => setBoundsValue('emissiveEffectsTrailLength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, trailLength: clamp(value, 0, 0.9995) } }))} />
-          <ExportableSliderControl id="emissive-effects-blur" label="Blur" value={panelSettings.emissiveEffects.blur} bounds={sliderBounds.emissiveEffectsBlur} onBoundsChange={(side, value) => setBoundsValue('emissiveEffectsBlur', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, blur: clamp(value, 0, 4) } }))} />
-          <ExportableSliderControl id="emissive-effects-boost" label="Boost" value={panelSettings.emissiveEffects.boost} bounds={sliderBounds.emissiveEffectsBoost} onBoundsChange={(side, value) => setBoundsValue('emissiveEffectsBoost', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, boost: clamp(value, 0, 30) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="emissive-effects-trail-length" label="Trail Length" value={panelSettings.emissiveEffects.trailLength} bounds={sliderBounds.emissiveEffectsTrailLength} onBoundsChange={(side, value) => setBoundsValue('emissiveEffectsTrailLength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, trailLength: clamp(value, 0, 0.9995) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="emissive-effects-blur" label="Blur" value={panelSettings.emissiveEffects.blur} bounds={sliderBounds.emissiveEffectsBlur} onBoundsChange={(side, value) => setBoundsValue('emissiveEffectsBlur', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, blur: clamp(value, 0, 4) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="emissive-effects-boost" label="Boost" value={panelSettings.emissiveEffects.boost} bounds={sliderBounds.emissiveEffectsBoost} onBoundsChange={(side, value) => setBoundsValue('emissiveEffectsBoost', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, boost: clamp(value, 0, 30) } }))} />
           <details className="hud-sub-disclosure">
             <DisclosureSummary label="Light Shafts" onExport={() => { void exportDisclosure('Light Shafts'); }} />
             <div className="sub-disclosure-content">
@@ -995,10 +1026,10 @@ export const RendererHud = ({
                 <input type="checkbox" checked={panelSettings.emissiveEffects.lightShafts.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, enabled: event.target.checked } } }))} />
                 <span>Enabled</span>
               </label>
-              <ExportableSliderControl id="light-shafts-intensity" label="Intensity" value={panelSettings.emissiveEffects.lightShafts.intensity} bounds={sliderBounds.lightShaftsIntensity} onBoundsChange={(side, value) => setBoundsValue('lightShaftsIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, intensity: Math.max(0, value) } } }))} />
-              <ExportableSliderControl id="light-shafts-decay" label="Decay" value={panelSettings.emissiveEffects.lightShafts.decay} bounds={sliderBounds.lightShaftsDecay} onBoundsChange={(side, value) => setBoundsValue('lightShaftsDecay', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, decay: Math.max(0, value) } } }))} />
-              <ExportableSliderControl id="light-shafts-samples" label="Radial Samples" value={panelSettings.emissiveEffects.lightShafts.sampleCount} bounds={sliderBounds.lightShaftsSampleCount} onBoundsChange={(side, value) => setBoundsValue('lightShaftsSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, sampleCount: Math.max(1, Math.round(value)) } } }))} />
-              <ExportableSliderControl id="light-shafts-threshold" label="Source Threshold" value={panelSettings.emissiveEffects.lightShafts.threshold} bounds={sliderBounds.lightShaftsThreshold} onBoundsChange={(side, value) => setBoundsValue('lightShaftsThreshold', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, threshold: Math.max(0, value) } } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-intensity" label="Intensity" value={panelSettings.emissiveEffects.lightShafts.intensity} bounds={sliderBounds.lightShaftsIntensity} onBoundsChange={(side, value) => setBoundsValue('lightShaftsIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, intensity: Math.max(0, value) } } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-decay" label="Decay" value={panelSettings.emissiveEffects.lightShafts.decay} bounds={sliderBounds.lightShaftsDecay} onBoundsChange={(side, value) => setBoundsValue('lightShaftsDecay', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, decay: Math.max(0, value) } } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-samples" label="Radial Samples" value={panelSettings.emissiveEffects.lightShafts.sampleCount} bounds={sliderBounds.lightShaftsSampleCount} onBoundsChange={(side, value) => setBoundsValue('lightShaftsSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, sampleCount: Math.max(1, Math.round(value)) } } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-threshold" label="Source Threshold" value={panelSettings.emissiveEffects.lightShafts.threshold} bounds={sliderBounds.lightShaftsThreshold} onBoundsChange={(side, value) => setBoundsValue('lightShaftsThreshold', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, threshold: Math.max(0, value) } } }))} />
             </div>
           </details>
         </div>
@@ -1010,7 +1041,7 @@ export const RendererHud = ({
           <details className="hud-sub-disclosure">
             <DisclosureSummary label="Horizon Shape" onExport={() => { void exportDisclosure('Horizon Shape'); }} />
             <div className="sub-disclosure-content">
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="env-horizon-blend-start"
                 label="Horizon Blend Start"
                 value={panelSettings.environment.horizonBlendStart}
@@ -1024,7 +1055,7 @@ export const RendererHud = ({
                   },
                 }))}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="env-horizon-blend-end"
                 label="Horizon Blend End"
                 value={panelSettings.environment.horizonBlendEnd}
@@ -1038,7 +1069,7 @@ export const RendererHud = ({
                   },
                 }))}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="env-horizon-fog"
                 label="Horizon Fog Influence"
                 value={panelSettings.environment.horizonFogInfluence}
@@ -1052,7 +1083,7 @@ export const RendererHud = ({
                   },
                 }))}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="env-ground-lift"
                 label="Ground Lift"
                 value={panelSettings.environment.groundLift}
@@ -1072,27 +1103,27 @@ export const RendererHud = ({
           <details className="hud-sub-disclosure">
             <DisclosureSummary label="Sky Above Horizon" onExport={() => { void exportDisclosure('Sky Above Horizon'); }} />
             <div className="sub-disclosure-content">
-              <ExportableSliderControl id="env-sky-above-r" label="R" value={panelSettings.environment.skyColorAboveHorizon[0]} bounds={sliderBounds.envSkyAboveR} onBoundsChange={(side, value) => setBoundsValue('envSkyAboveR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorAboveHorizon: [clamp(value, 0, 1), current.environment.skyColorAboveHorizon[1], current.environment.skyColorAboveHorizon[2]] } }))} />
-              <ExportableSliderControl id="env-sky-above-g" label="G" value={panelSettings.environment.skyColorAboveHorizon[1]} bounds={sliderBounds.envSkyAboveG} onBoundsChange={(side, value) => setBoundsValue('envSkyAboveG', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorAboveHorizon: [current.environment.skyColorAboveHorizon[0], clamp(value, 0, 1), current.environment.skyColorAboveHorizon[2]] } }))} />
-              <ExportableSliderControl id="env-sky-above-b" label="B" value={panelSettings.environment.skyColorAboveHorizon[2]} bounds={sliderBounds.envSkyAboveB} onBoundsChange={(side, value) => setBoundsValue('envSkyAboveB', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorAboveHorizon: [current.environment.skyColorAboveHorizon[0], current.environment.skyColorAboveHorizon[1], clamp(value, 0, 1)] } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="env-sky-above-r" label="R" value={panelSettings.environment.skyColorAboveHorizon[0]} bounds={sliderBounds.envSkyAboveR} onBoundsChange={(side, value) => setBoundsValue('envSkyAboveR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorAboveHorizon: [clamp(value, 0, 1), current.environment.skyColorAboveHorizon[1], current.environment.skyColorAboveHorizon[2]] } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="env-sky-above-g" label="G" value={panelSettings.environment.skyColorAboveHorizon[1]} bounds={sliderBounds.envSkyAboveG} onBoundsChange={(side, value) => setBoundsValue('envSkyAboveG', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorAboveHorizon: [current.environment.skyColorAboveHorizon[0], clamp(value, 0, 1), current.environment.skyColorAboveHorizon[2]] } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="env-sky-above-b" label="B" value={panelSettings.environment.skyColorAboveHorizon[2]} bounds={sliderBounds.envSkyAboveB} onBoundsChange={(side, value) => setBoundsValue('envSkyAboveB', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorAboveHorizon: [current.environment.skyColorAboveHorizon[0], current.environment.skyColorAboveHorizon[1], clamp(value, 0, 1)] } }))} />
             </div>
           </details>
 
           <details className="hud-sub-disclosure">
             <DisclosureSummary label="Sky Below Horizon" onExport={() => { void exportDisclosure('Sky Below Horizon'); }} />
             <div className="sub-disclosure-content">
-              <ExportableSliderControl id="env-sky-below-r" label="R" value={panelSettings.environment.skyColorBelowHorizon[0]} bounds={sliderBounds.envSkyBelowR} onBoundsChange={(side, value) => setBoundsValue('envSkyBelowR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorBelowHorizon: [clamp(value, 0, 1), current.environment.skyColorBelowHorizon[1], current.environment.skyColorBelowHorizon[2]] } }))} />
-              <ExportableSliderControl id="env-sky-below-g" label="G" value={panelSettings.environment.skyColorBelowHorizon[1]} bounds={sliderBounds.envSkyBelowG} onBoundsChange={(side, value) => setBoundsValue('envSkyBelowG', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorBelowHorizon: [current.environment.skyColorBelowHorizon[0], clamp(value, 0, 1), current.environment.skyColorBelowHorizon[2]] } }))} />
-              <ExportableSliderControl id="env-sky-below-b" label="B" value={panelSettings.environment.skyColorBelowHorizon[2]} bounds={sliderBounds.envSkyBelowB} onBoundsChange={(side, value) => setBoundsValue('envSkyBelowB', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorBelowHorizon: [current.environment.skyColorBelowHorizon[0], current.environment.skyColorBelowHorizon[1], clamp(value, 0, 1)] } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="env-sky-below-r" label="R" value={panelSettings.environment.skyColorBelowHorizon[0]} bounds={sliderBounds.envSkyBelowR} onBoundsChange={(side, value) => setBoundsValue('envSkyBelowR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorBelowHorizon: [clamp(value, 0, 1), current.environment.skyColorBelowHorizon[1], current.environment.skyColorBelowHorizon[2]] } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="env-sky-below-g" label="G" value={panelSettings.environment.skyColorBelowHorizon[1]} bounds={sliderBounds.envSkyBelowG} onBoundsChange={(side, value) => setBoundsValue('envSkyBelowG', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorBelowHorizon: [current.environment.skyColorBelowHorizon[0], clamp(value, 0, 1), current.environment.skyColorBelowHorizon[2]] } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="env-sky-below-b" label="B" value={panelSettings.environment.skyColorBelowHorizon[2]} bounds={sliderBounds.envSkyBelowB} onBoundsChange={(side, value) => setBoundsValue('envSkyBelowB', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, skyColorBelowHorizon: [current.environment.skyColorBelowHorizon[0], current.environment.skyColorBelowHorizon[1], clamp(value, 0, 1)] } }))} />
             </div>
           </details>
 
           <details className="hud-sub-disclosure">
             <DisclosureSummary label="Horizon Fog Color" onExport={() => { void exportDisclosure('Horizon Fog Color'); }} />
             <div className="sub-disclosure-content">
-              <ExportableSliderControl id="env-fog-r" label="R" value={panelSettings.environment.horizonFogColor[0]} bounds={sliderBounds.envFogR} onBoundsChange={(side, value) => setBoundsValue('envFogR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, horizonFogColor: [clamp(value, 0, 1), current.environment.horizonFogColor[1], current.environment.horizonFogColor[2]] } }))} />
-              <ExportableSliderControl id="env-fog-g" label="G" value={panelSettings.environment.horizonFogColor[1]} bounds={sliderBounds.envFogG} onBoundsChange={(side, value) => setBoundsValue('envFogG', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, horizonFogColor: [current.environment.horizonFogColor[0], clamp(value, 0, 1), current.environment.horizonFogColor[2]] } }))} />
-              <ExportableSliderControl id="env-fog-b" label="B" value={panelSettings.environment.horizonFogColor[2]} bounds={sliderBounds.envFogB} onBoundsChange={(side, value) => setBoundsValue('envFogB', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, horizonFogColor: [current.environment.horizonFogColor[0], current.environment.horizonFogColor[1], clamp(value, 0, 1)] } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="env-fog-r" label="R" value={panelSettings.environment.horizonFogColor[0]} bounds={sliderBounds.envFogR} onBoundsChange={(side, value) => setBoundsValue('envFogR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, horizonFogColor: [clamp(value, 0, 1), current.environment.horizonFogColor[1], current.environment.horizonFogColor[2]] } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="env-fog-g" label="G" value={panelSettings.environment.horizonFogColor[1]} bounds={sliderBounds.envFogG} onBoundsChange={(side, value) => setBoundsValue('envFogG', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, horizonFogColor: [current.environment.horizonFogColor[0], clamp(value, 0, 1), current.environment.horizonFogColor[2]] } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="env-fog-b" label="B" value={panelSettings.environment.horizonFogColor[2]} bounds={sliderBounds.envFogB} onBoundsChange={(side, value) => setBoundsValue('envFogB', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, environment: { ...current.environment, horizonFogColor: [current.environment.horizonFogColor[0], current.environment.horizonFogColor[1], clamp(value, 0, 1)] } }))} />
             </div>
           </details>
         </div>
@@ -1105,13 +1136,13 @@ export const RendererHud = ({
             <input type="checkbox" checked={panelSettings.fog.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl id="fog-color-r" label="Color R" value={panelSettings.fog.color[0]} bounds={sliderBounds.fogColorR} onBoundsChange={(side, value) => setBoundsValue('fogColorR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, color: [clamp(value, 0, 1), current.fog.color[1], current.fog.color[2]] } }))} />
-          <ExportableSliderControl id="fog-color-g" label="Color G" value={panelSettings.fog.color[1]} bounds={sliderBounds.fogColorG} onBoundsChange={(side, value) => setBoundsValue('fogColorG', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, color: [current.fog.color[0], clamp(value, 0, 1), current.fog.color[2]] } }))} />
-          <ExportableSliderControl id="fog-color-b" label="Color B" value={panelSettings.fog.color[2]} bounds={sliderBounds.fogColorB} onBoundsChange={(side, value) => setBoundsValue('fogColorB', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, color: [current.fog.color[0], current.fog.color[1], clamp(value, 0, 1)] } }))} />
-          <ExportableSliderControl id="fog-start" label="Start Distance" value={panelSettings.fog.startDistance} bounds={sliderBounds.fogStartDistance} onBoundsChange={(side, value) => setBoundsValue('fogStartDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, startDistance: Math.min(value, current.fog.endDistance - 0.1) } }))} />
-          <ExportableSliderControl id="fog-end" label="End Distance" value={panelSettings.fog.endDistance} bounds={sliderBounds.fogEndDistance} onBoundsChange={(side, value) => setBoundsValue('fogEndDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, endDistance: Math.max(value, current.fog.startDistance + 0.1) } }))} />
-          <ExportableSliderControl id="fog-density" label="Density" value={panelSettings.fog.density} bounds={sliderBounds.fogDensity} onBoundsChange={(side, value) => setBoundsValue('fogDensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, density: Math.max(0, value) } }))} />
-          <ExportableSliderControl id="fog-height-falloff" label="Height Falloff" value={panelSettings.fog.heightFalloff} bounds={sliderBounds.fogHeightFalloff} onBoundsChange={(side, value) => setBoundsValue('fogHeightFalloff', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, heightFalloff: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="fog-color-r" label="Color R" value={panelSettings.fog.color[0]} bounds={sliderBounds.fogColorR} onBoundsChange={(side, value) => setBoundsValue('fogColorR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, color: [clamp(value, 0, 1), current.fog.color[1], current.fog.color[2]] } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="fog-color-g" label="Color G" value={panelSettings.fog.color[1]} bounds={sliderBounds.fogColorG} onBoundsChange={(side, value) => setBoundsValue('fogColorG', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, color: [current.fog.color[0], clamp(value, 0, 1), current.fog.color[2]] } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="fog-color-b" label="Color B" value={panelSettings.fog.color[2]} bounds={sliderBounds.fogColorB} onBoundsChange={(side, value) => setBoundsValue('fogColorB', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, color: [current.fog.color[0], current.fog.color[1], clamp(value, 0, 1)] } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="fog-start" label="Start Distance" value={panelSettings.fog.startDistance} bounds={sliderBounds.fogStartDistance} onBoundsChange={(side, value) => setBoundsValue('fogStartDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, startDistance: Math.min(value, current.fog.endDistance - 0.1) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="fog-end" label="End Distance" value={panelSettings.fog.endDistance} bounds={sliderBounds.fogEndDistance} onBoundsChange={(side, value) => setBoundsValue('fogEndDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, endDistance: Math.max(value, current.fog.startDistance + 0.1) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="fog-density" label="Density" value={panelSettings.fog.density} bounds={sliderBounds.fogDensity} onBoundsChange={(side, value) => setBoundsValue('fogDensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, density: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="fog-height-falloff" label="Height Falloff" value={panelSettings.fog.heightFalloff} bounds={sliderBounds.fogHeightFalloff} onBoundsChange={(side, value) => setBoundsValue('fogHeightFalloff', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, heightFalloff: Math.max(0, value) } }))} />
         </div>
       </details>
 
@@ -1122,17 +1153,17 @@ export const RendererHud = ({
             <input type="checkbox" checked={panelSettings.visibility.frustumCullingEnabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, visibility: { ...current.visibility, frustumCullingEnabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl id="frustum-padding" label="Padding" value={panelSettings.visibility.frustumCullingPadding} bounds={sliderBounds.frustumPadding} onBoundsChange={(side, value) => setBoundsValue('frustumPadding', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, visibility: { ...current.visibility, frustumCullingPadding: Math.max(1, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="frustum-padding" label="Padding" value={panelSettings.visibility.frustumCullingPadding} bounds={sliderBounds.frustumPadding} onBoundsChange={(side, value) => setBoundsValue('frustumPadding', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, visibility: { ...current.visibility, frustumCullingPadding: Math.max(1, value) } }))} />
         </div>
       </details>
 
       <details className="hud-disclosure">
         <DisclosureSummary label="Global Illumination" onExport={() => { void exportDisclosure('Global Illumination'); }} />
         <div className="disclosure-content">
-          <ExportableSliderControl id="lighting-fill-strength" label="Fill Light Strength" value={panelSettings.globalIllumination.fillLightStrength} bounds={sliderBounds.lightingFillStrength} onBoundsChange={(side, value) => setBoundsValue('lightingFillStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, fillLightStrength: Math.max(0, value) } }))} />
-          <ExportableSliderControl id="lighting-ambient-strength" label="Ambient Strength" value={panelSettings.globalIllumination.ambientStrength} bounds={sliderBounds.lightingAmbientStrength} onBoundsChange={(side, value) => setBoundsValue('lightingAmbientStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, ambientStrength: Math.max(0, value) } }))} />
-          <ExportableSliderControl id="lighting-env-spec-strength" label="Env Specular Strength" value={panelSettings.globalIllumination.environmentSpecularStrength} bounds={sliderBounds.lightingEnvironmentSpecularStrength} onBoundsChange={(side, value) => setBoundsValue('lightingEnvironmentSpecularStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, environmentSpecularStrength: Math.max(0, value) } }))} />
-          <ExportableSliderControl id="lighting-shadow-min" label="Shadow Min Visibility" value={panelSettings.globalIllumination.shadowMinVisibility} bounds={sliderBounds.lightingShadowMinVisibility} onBoundsChange={(side, value) => setBoundsValue('lightingShadowMinVisibility', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, shadowMinVisibility: clamp(value, 0, 1) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="lighting-fill-strength" label="Fill Light Strength" value={panelSettings.globalIllumination.fillLightStrength} bounds={sliderBounds.lightingFillStrength} onBoundsChange={(side, value) => setBoundsValue('lightingFillStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, fillLightStrength: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="lighting-ambient-strength" label="Ambient Strength" value={panelSettings.globalIllumination.ambientStrength} bounds={sliderBounds.lightingAmbientStrength} onBoundsChange={(side, value) => setBoundsValue('lightingAmbientStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, ambientStrength: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="lighting-env-spec-strength" label="Env Specular Strength" value={panelSettings.globalIllumination.environmentSpecularStrength} bounds={sliderBounds.lightingEnvironmentSpecularStrength} onBoundsChange={(side, value) => setBoundsValue('lightingEnvironmentSpecularStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, environmentSpecularStrength: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="lighting-shadow-min" label="Shadow Min Visibility" value={panelSettings.globalIllumination.shadowMinVisibility} bounds={sliderBounds.lightingShadowMinVisibility} onBoundsChange={(side, value) => setBoundsValue('lightingShadowMinVisibility', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, shadowMinVisibility: clamp(value, 0, 1) } }))} />
           <details className="hud-sub-disclosure">
             <DisclosureSummary label="Key Light" onExport={() => { void exportDisclosure('Key Light'); }} />
             <div className="sub-disclosure-content">
@@ -1178,16 +1209,16 @@ export const RendererHud = ({
                 />
                 <span>Render Source as Emissive</span>
               </label>
-              <ExportableSliderControl id="key-light-source-radius" label="Source Radius" value={panelSettings.globalIllumination.keyLightSourceRadius} bounds={sliderBounds.keyLightSourceRadius} onBoundsChange={(side, value) => setBoundsValue('keyLightSourceRadius', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightSourceRadius: clamp(value, 0.01, 1) } }))} />
-              <ExportableSliderControl id="key-light-azimuth" label="Azimuth" value={panelSettings.shadows.keyLightAzimuthDeg} bounds={sliderBounds.keyLightAzimuthDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightAzimuthDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, shadows: { ...current.shadows, keyLightAzimuthDeg: clamp(value, -180, 180) } }))} />
-              <ExportableSliderControl id="key-light-elevation" label="Elevation" value={panelSettings.shadows.keyLightElevationDeg} bounds={sliderBounds.keyLightElevationDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightElevationDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, shadows: { ...current.shadows, keyLightElevationDeg: clamp(value, -89, 89) } }))} />
-              <ExportableSliderControl id="key-light-intensity" label="Intensity" value={panelSettings.globalIllumination.keyLightIntensity} bounds={sliderBounds.keyLightIntensity} onBoundsChange={(side, value) => setBoundsValue('keyLightIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightIntensity: Math.max(0, value) } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-source-radius" label="Source Radius" value={panelSettings.globalIllumination.keyLightSourceRadius} bounds={sliderBounds.keyLightSourceRadius} onBoundsChange={(side, value) => setBoundsValue('keyLightSourceRadius', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightSourceRadius: clamp(value, 0.01, 1) } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-azimuth" label="Azimuth" value={panelSettings.shadows.keyLightAzimuthDeg} bounds={sliderBounds.keyLightAzimuthDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightAzimuthDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, shadows: { ...current.shadows, keyLightAzimuthDeg: clamp(value, -180, 180) } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-elevation" label="Elevation" value={panelSettings.shadows.keyLightElevationDeg} bounds={sliderBounds.keyLightElevationDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightElevationDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, shadows: { ...current.shadows, keyLightElevationDeg: clamp(value, -89, 89) } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-intensity" label="Intensity" value={panelSettings.globalIllumination.keyLightIntensity} bounds={sliderBounds.keyLightIntensity} onBoundsChange={(side, value) => setBoundsValue('keyLightIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightIntensity: Math.max(0, value) } }))} />
               <details className="hud-sub-disclosure">
                 <DisclosureSummary label="Color" onExport={() => { void exportDisclosure('Color'); }} />
                 <div className="sub-disclosure-content">
-                  <ExportableSliderControl id="key-light-color-r" label="R" value={panelSettings.globalIllumination.keyLightColor[0]} bounds={sliderBounds.keyLightColorR} onBoundsChange={(side, value) => setBoundsValue('keyLightColorR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightColor: [clamp(value, 0, 1), current.globalIllumination.keyLightColor[1], current.globalIllumination.keyLightColor[2]] } }))} />
-                  <ExportableSliderControl id="key-light-color-g" label="G" value={panelSettings.globalIllumination.keyLightColor[1]} bounds={sliderBounds.keyLightColorG} onBoundsChange={(side, value) => setBoundsValue('keyLightColorG', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightColor: [current.globalIllumination.keyLightColor[0], clamp(value, 0, 1), current.globalIllumination.keyLightColor[2]] } }))} />
-                  <ExportableSliderControl id="key-light-color-b" label="B" value={panelSettings.globalIllumination.keyLightColor[2]} bounds={sliderBounds.keyLightColorB} onBoundsChange={(side, value) => setBoundsValue('keyLightColorB', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightColor: [current.globalIllumination.keyLightColor[0], current.globalIllumination.keyLightColor[1], clamp(value, 0, 1)] } }))} />
+                  <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-color-r" label="R" value={panelSettings.globalIllumination.keyLightColor[0]} bounds={sliderBounds.keyLightColorR} onBoundsChange={(side, value) => setBoundsValue('keyLightColorR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightColor: [clamp(value, 0, 1), current.globalIllumination.keyLightColor[1], current.globalIllumination.keyLightColor[2]] } }))} />
+                  <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-color-g" label="G" value={panelSettings.globalIllumination.keyLightColor[1]} bounds={sliderBounds.keyLightColorG} onBoundsChange={(side, value) => setBoundsValue('keyLightColorG', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightColor: [current.globalIllumination.keyLightColor[0], clamp(value, 0, 1), current.globalIllumination.keyLightColor[2]] } }))} />
+                  <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-color-b" label="B" value={panelSettings.globalIllumination.keyLightColor[2]} bounds={sliderBounds.keyLightColorB} onBoundsChange={(side, value) => setBoundsValue('keyLightColorB', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightColor: [current.globalIllumination.keyLightColor[0], current.globalIllumination.keyLightColor[1], clamp(value, 0, 1)] } }))} />
                 </div>
               </details>
             </div>
@@ -1202,25 +1233,25 @@ export const RendererHud = ({
             <input type="checkbox" checked={panelSettings.colorGrading.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl id="grading-tonemapper" label={`Tonemapper: ${panelSettings.colorGrading.tonemapper}`} value={TONEMAPPERS.indexOf(panelSettings.colorGrading.tonemapper)} bounds={sliderBounds.gradingTonemapperIndex} onBoundsChange={(side, value) => setBoundsValue('gradingTonemapperIndex', side, value)} onValueChange={(value) => {
+          <ExportableSliderControl onExportSlider={exportSliderById} id="grading-tonemapper" label={`Tonemapper: ${panelSettings.colorGrading.tonemapper}`} value={TONEMAPPERS.indexOf(panelSettings.colorGrading.tonemapper)} bounds={sliderBounds.gradingTonemapperIndex} onBoundsChange={(side, value) => setBoundsValue('gradingTonemapperIndex', side, value)} onValueChange={(value) => {
             const index = clampInt(value, 0, TONEMAPPERS.length - 1);
             updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, tonemapper: TONEMAPPERS[index] } }));
           }} />
-          <ExportableSliderControl id="grading-exposure" label="Exposure" value={panelSettings.colorGrading.exposure} bounds={sliderBounds.gradingExposure} onBoundsChange={(side, value) => setBoundsValue('gradingExposure', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, exposure: value } }))} />
-          <ExportableSliderControl id="grading-contrast" label="Contrast" value={panelSettings.colorGrading.contrast} bounds={sliderBounds.gradingContrast} onBoundsChange={(side, value) => setBoundsValue('gradingContrast', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, contrast: Math.max(0, value) } }))} />
-          <ExportableSliderControl id="grading-saturation" label="Saturation" value={panelSettings.colorGrading.saturation} bounds={sliderBounds.gradingSaturation} onBoundsChange={(side, value) => setBoundsValue('gradingSaturation', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, saturation: Math.max(0, value) } }))} />
-          <ExportableSliderControl id="grading-temperature" label="Temperature" value={panelSettings.colorGrading.temperature} bounds={sliderBounds.gradingTemperature} onBoundsChange={(side, value) => setBoundsValue('gradingTemperature', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, temperature: value } }))} />
-          <ExportableSliderControl id="grading-tint" label="Tint" value={panelSettings.colorGrading.tint} bounds={sliderBounds.gradingTint} onBoundsChange={(side, value) => setBoundsValue('gradingTint', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, tint: value } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="grading-exposure" label="Exposure" value={panelSettings.colorGrading.exposure} bounds={sliderBounds.gradingExposure} onBoundsChange={(side, value) => setBoundsValue('gradingExposure', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, exposure: value } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="grading-contrast" label="Contrast" value={panelSettings.colorGrading.contrast} bounds={sliderBounds.gradingContrast} onBoundsChange={(side, value) => setBoundsValue('gradingContrast', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, contrast: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="grading-saturation" label="Saturation" value={panelSettings.colorGrading.saturation} bounds={sliderBounds.gradingSaturation} onBoundsChange={(side, value) => setBoundsValue('gradingSaturation', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, saturation: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="grading-temperature" label="Temperature" value={panelSettings.colorGrading.temperature} bounds={sliderBounds.gradingTemperature} onBoundsChange={(side, value) => setBoundsValue('gradingTemperature', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, temperature: value } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="grading-tint" label="Tint" value={panelSettings.colorGrading.tint} bounds={sliderBounds.gradingTint} onBoundsChange={(side, value) => setBoundsValue('gradingTint', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, tint: value } }))} />
         </div>
       </details>
 
       <details className="hud-disclosure">
         <DisclosureSummary label="Lights" onExport={() => { void exportDisclosure('Lights'); }} />
         <div className="disclosure-content">
-          <ExportableSliderControl id="lights-max-point" label="Max Point Lights" value={panelSettings.lights.maxPointLights} bounds={sliderBounds.lightsMaxPointLights} onBoundsChange={(side, value) => setBoundsValue('lightsMaxPointLights', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lights: { ...current.lights, maxPointLights: Math.max(1, Math.round(value)) } }))} />
-          <ExportableSliderControl id="lights-max-spot" label="Max Spot Lights" value={panelSettings.lights.maxSpotLights} bounds={sliderBounds.lightsMaxSpotLights} onBoundsChange={(side, value) => setBoundsValue('lightsMaxSpotLights', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lights: { ...current.lights, maxSpotLights: Math.max(0, Math.round(value)) } }))} />
-          <ExportableSliderControl id="lights-max-directional" label="Max Directional Lights" value={panelSettings.lights.maxDirectionalLights} bounds={sliderBounds.lightsMaxDirectionalLights} onBoundsChange={(side, value) => setBoundsValue('lightsMaxDirectionalLights', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lights: { ...current.lights, maxDirectionalLights: Math.max(0, Math.round(value)) } }))} />
-          <ExportableSliderControl id="lights-max-area" label="Max Area Lights" value={panelSettings.lights.maxAreaLights} bounds={sliderBounds.lightsMaxAreaLights} onBoundsChange={(side, value) => setBoundsValue('lightsMaxAreaLights', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lights: { ...current.lights, maxAreaLights: Math.max(0, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="lights-max-point" label="Max Point Lights" value={panelSettings.lights.maxPointLights} bounds={sliderBounds.lightsMaxPointLights} onBoundsChange={(side, value) => setBoundsValue('lightsMaxPointLights', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lights: { ...current.lights, maxPointLights: Math.max(1, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="lights-max-spot" label="Max Spot Lights" value={panelSettings.lights.maxSpotLights} bounds={sliderBounds.lightsMaxSpotLights} onBoundsChange={(side, value) => setBoundsValue('lightsMaxSpotLights', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lights: { ...current.lights, maxSpotLights: Math.max(0, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="lights-max-directional" label="Max Directional Lights" value={panelSettings.lights.maxDirectionalLights} bounds={sliderBounds.lightsMaxDirectionalLights} onBoundsChange={(side, value) => setBoundsValue('lightsMaxDirectionalLights', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lights: { ...current.lights, maxDirectionalLights: Math.max(0, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="lights-max-area" label="Max Area Lights" value={panelSettings.lights.maxAreaLights} bounds={sliderBounds.lightsMaxAreaLights} onBoundsChange={(side, value) => setBoundsValue('lightsMaxAreaLights', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lights: { ...current.lights, maxAreaLights: Math.max(0, Math.round(value)) } }))} />
         </div>
       </details>
 
@@ -1231,9 +1262,9 @@ export const RendererHud = ({
             <input type="checkbox" checked={panelSettings.motionBlur.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl id="motion-blur-intensity" label="Intensity" value={panelSettings.motionBlur.intensity} bounds={sliderBounds.motionBlurIntensity} onBoundsChange={(side, value) => setBoundsValue('motionBlurIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, intensity: Math.max(0, value) } }))} />
-          <ExportableSliderControl id="motion-blur-shutter" label="Shutter Angle" value={panelSettings.motionBlur.shutterAngle} bounds={sliderBounds.motionBlurShutterAngle} onBoundsChange={(side, value) => setBoundsValue('motionBlurShutterAngle', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, shutterAngle: Math.max(0, value) } }))} />
-          <ExportableSliderControl id="motion-blur-samples" label="Sample Count" value={panelSettings.motionBlur.sampleCount} bounds={sliderBounds.motionBlurSampleCount} onBoundsChange={(side, value) => setBoundsValue('motionBlurSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, sampleCount: Math.max(1, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="motion-blur-intensity" label="Intensity" value={panelSettings.motionBlur.intensity} bounds={sliderBounds.motionBlurIntensity} onBoundsChange={(side, value) => setBoundsValue('motionBlurIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, intensity: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="motion-blur-shutter" label="Shutter Angle" value={panelSettings.motionBlur.shutterAngle} bounds={sliderBounds.motionBlurShutterAngle} onBoundsChange={(side, value) => setBoundsValue('motionBlurShutterAngle', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, shutterAngle: Math.max(0, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="motion-blur-samples" label="Sample Count" value={panelSettings.motionBlur.sampleCount} bounds={sliderBounds.motionBlurSampleCount} onBoundsChange={(side, value) => setBoundsValue('motionBlurSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, sampleCount: Math.max(1, Math.round(value)) } }))} />
         </div>
       </details>
 
@@ -1244,17 +1275,17 @@ export const RendererHud = ({
             <input type="checkbox" checked={panelSettings.screenSpaceReflections.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, enabled: event.target.checked, experimentalEnabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl id="ssr-quality" label={`Quality: ${panelSettings.screenSpaceReflections.quality}`} value={SSR_QUALITIES.indexOf(panelSettings.screenSpaceReflections.quality)} bounds={sliderBounds.ssrQualityIndex} onBoundsChange={(side, value) => setBoundsValue('ssrQualityIndex', side, value)} onValueChange={(value) => {
+          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-quality" label={`Quality: ${panelSettings.screenSpaceReflections.quality}`} value={SSR_QUALITIES.indexOf(panelSettings.screenSpaceReflections.quality)} bounds={sliderBounds.ssrQualityIndex} onBoundsChange={(side, value) => setBoundsValue('ssrQualityIndex', side, value)} onValueChange={(value) => {
             const index = clampInt(value, 0, SSR_QUALITIES.length - 1);
             updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, quality: SSR_QUALITIES[index] } }));
           }} />
-          <ExportableSliderControl id="ssr-stage" label="Stage" value={panelSettings.screenSpaceReflections.stage} bounds={sliderBounds.ssrStage} onBoundsChange={(side, value) => setBoundsValue('ssrStage', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stage: clampInt(value, 0, 2) as ScreenSpaceReflectionsConfig['stage'] } }))} />
-          <ExportableSliderControl id="ssr-steps" label="Max Steps" value={panelSettings.screenSpaceReflections.maxSteps} bounds={sliderBounds.ssrMaxSteps} onBoundsChange={(side, value) => setBoundsValue('ssrMaxSteps', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxSteps: Math.max(1, Math.round(value)) } }))} />
-          <ExportableSliderControl id="ssr-distance" label="Max Distance" value={panelSettings.screenSpaceReflections.maxDistance} bounds={sliderBounds.ssrMaxDistance} onBoundsChange={(side, value) => setBoundsValue('ssrMaxDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxDistance: Math.max(0.001, value) } }))} />
-          <ExportableSliderControl id="ssr-thickness" label="Thickness" value={panelSettings.screenSpaceReflections.thickness} bounds={sliderBounds.ssrThickness} onBoundsChange={(side, value) => setBoundsValue('ssrThickness', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, thickness: Math.max(0.0001, value) } }))} />
-          <ExportableSliderControl id="ssr-stride" label="Stride" value={panelSettings.screenSpaceReflections.stride} bounds={sliderBounds.ssrStride} onBoundsChange={(side, value) => setBoundsValue('ssrStride', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stride: Math.max(0.0001, value) } }))} />
-          <ExportableSliderControl id="ssr-resolve" label="Resolve" value={panelSettings.screenSpaceReflections.resolve} bounds={sliderBounds.ssrResolve} onBoundsChange={(side, value) => setBoundsValue('ssrResolve', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, resolve: clamp(value, 0, 1) } }))} />
-          <ExportableSliderControl id="ssr-roughness" label="Roughness Cutoff" value={panelSettings.screenSpaceReflections.roughnessCutoff} bounds={sliderBounds.ssrRoughnessCutoff} onBoundsChange={(side, value) => setBoundsValue('ssrRoughnessCutoff', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, roughnessCutoff: clamp(value, 0, 1) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stage" label="Stage" value={panelSettings.screenSpaceReflections.stage} bounds={sliderBounds.ssrStage} onBoundsChange={(side, value) => setBoundsValue('ssrStage', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stage: clampInt(value, 0, 2) as ScreenSpaceReflectionsConfig['stage'] } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-steps" label="Max Steps" value={panelSettings.screenSpaceReflections.maxSteps} bounds={sliderBounds.ssrMaxSteps} onBoundsChange={(side, value) => setBoundsValue('ssrMaxSteps', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxSteps: Math.max(1, Math.round(value)) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-distance" label="Max Distance" value={panelSettings.screenSpaceReflections.maxDistance} bounds={sliderBounds.ssrMaxDistance} onBoundsChange={(side, value) => setBoundsValue('ssrMaxDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxDistance: Math.max(0.001, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-thickness" label="Thickness" value={panelSettings.screenSpaceReflections.thickness} bounds={sliderBounds.ssrThickness} onBoundsChange={(side, value) => setBoundsValue('ssrThickness', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, thickness: Math.max(0.0001, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stride" label="Stride" value={panelSettings.screenSpaceReflections.stride} bounds={sliderBounds.ssrStride} onBoundsChange={(side, value) => setBoundsValue('ssrStride', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stride: Math.max(0.0001, value) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-resolve" label="Resolve" value={panelSettings.screenSpaceReflections.resolve} bounds={sliderBounds.ssrResolve} onBoundsChange={(side, value) => setBoundsValue('ssrResolve', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, resolve: clamp(value, 0, 1) } }))} />
+          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-roughness" label="Roughness Cutoff" value={panelSettings.screenSpaceReflections.roughnessCutoff} bounds={sliderBounds.ssrRoughnessCutoff} onBoundsChange={(side, value) => setBoundsValue('ssrRoughnessCutoff', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, roughnessCutoff: clamp(value, 0, 1) } }))} />
         </div>
       </details>
 
@@ -1278,7 +1309,7 @@ export const RendererHud = ({
           <details className="hud-sub-disclosure">
             <DisclosureSummary label="Shared" onExport={() => { void exportDisclosure('Shared'); }} />
             <div className="sub-disclosure-content">
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="shadow-filter"
                 label={`Filter: ${panelSettings.shadows.filter}`}
                 value={SHADOW_FILTERS.indexOf(panelSettings.shadows.filter)}
@@ -1295,7 +1326,7 @@ export const RendererHud = ({
                   }));
                 }}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="shadow-atlas"
                 label={`Atlas Size: ${panelSettings.shadows.atlasSize}`}
                 value={SHADOW_ATLAS_SIZES.indexOf(panelSettings.shadows.atlasSize)}
@@ -1312,7 +1343,7 @@ export const RendererHud = ({
                   }));
                 }}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="shadow-map-bias"
                 label="Shadow Map Bias"
                 value={panelSettings.shadows.shadowMapBias}
@@ -1352,7 +1383,7 @@ export const RendererHud = ({
                   ))}
                 </select>
               </div>
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="shadow-cascades"
                 label={`Cascade Count: ${panelSettings.shadows.cascadeCount}`}
                 value={panelSettings.shadows.cascadeCount}
@@ -1369,7 +1400,7 @@ export const RendererHud = ({
                   }));
                 }}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="shadow-directional-resolution"
                 label={`Directional Resolution: ${panelSettings.shadows.directionalResolution}`}
                 value={SHADOW_DIRECTIONAL_RESOLUTIONS.indexOf(panelSettings.shadows.directionalResolution)}
@@ -1386,7 +1417,7 @@ export const RendererHud = ({
                   }));
                 }}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="shadow-map-softness"
                 label="Directional Softness"
                 value={panelSettings.shadows.shadowMapSoftness}
@@ -1400,7 +1431,7 @@ export const RendererHud = ({
                   },
                 }))}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="shadow-map-strength"
                 label="Directional Strength"
                 value={panelSettings.shadows.shadowMapStrength}
@@ -1440,7 +1471,7 @@ export const RendererHud = ({
                   ))}
                 </select>
               </div>
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="shadow-point-resolution"
                 label={`Resolution: ${panelSettings.shadows.pointResolution}`}
                 value={SHADOW_POINT_RESOLUTIONS.indexOf(panelSettings.shadows.pointResolution)}
@@ -1457,7 +1488,7 @@ export const RendererHud = ({
                   }));
                 }}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="point-shadow-strength"
                 label="Strength"
                 value={panelSettings.shadows.pointShadowStrength}
@@ -1471,7 +1502,7 @@ export const RendererHud = ({
                   },
                 }))}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="point-shadow-softness"
                 label="Softness"
                 value={panelSettings.shadows.pointShadowSoftness}
@@ -1511,7 +1542,7 @@ export const RendererHud = ({
                   ))}
                 </select>
               </div>
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="shadow-spot-resolution"
                 label={`Resolution: ${panelSettings.shadows.spotResolution}`}
                 value={SHADOW_SPOT_RESOLUTIONS.indexOf(panelSettings.shadows.spotResolution)}
@@ -1528,7 +1559,7 @@ export const RendererHud = ({
                   }));
                 }}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="spot-shadow-strength"
                 label="Strength"
                 value={panelSettings.shadows.spotShadowStrength}
@@ -1542,7 +1573,7 @@ export const RendererHud = ({
                   },
                 }))}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="spot-shadow-softness"
                 label="Softness"
                 value={panelSettings.shadows.spotShadowSoftness}
@@ -1582,7 +1613,7 @@ export const RendererHud = ({
                   ))}
                 </select>
               </div>
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="area-shadow-strength"
                 label="Strength"
                 value={panelSettings.shadows.areaShadowStrength}
@@ -1596,7 +1627,7 @@ export const RendererHud = ({
                   },
                 }))}
               />
-              <ExportableSliderControl
+              <ExportableSliderControl onExportSlider={exportSliderById}
                 id="area-shadow-softness"
                 label="Softness"
                 value={panelSettings.shadows.areaShadowSoftness}
