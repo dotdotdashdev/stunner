@@ -120,7 +120,7 @@ export type EnvironmentConfig = {
   skyColorBelowHorizon: [number, number, number];
   horizonFogColor: [number, number, number];
 };
-export type LightingTuningConfig = {
+export type GlobalIlluminationConfig = {
   keyLightEnabled: boolean;
   keyLightSourceVisible: boolean;
   keyLightSourceEmissive: boolean;
@@ -150,7 +150,7 @@ export type RendererConfig = {
   screenSpaceReflections: ScreenSpaceReflectionsConfig;
   fog: FogConfig;
   environment: EnvironmentConfig;
-  lightingTuning: LightingTuningConfig;
+  globalIllumination: GlobalIlluminationConfig;
   visibility: VisibilityConfig;
 };
 type DeepPartial<T> = {
@@ -311,7 +311,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
-    lightingTuning: {
+    globalIllumination: {
       keyLightEnabled: true,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
@@ -375,7 +375,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
-    lightingTuning: {
+    globalIllumination: {
       keyLightEnabled: true,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
@@ -439,7 +439,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
-    lightingTuning: {
+    globalIllumination: {
       keyLightEnabled: true,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
@@ -503,7 +503,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
-    lightingTuning: {
+    globalIllumination: {
       keyLightEnabled: true,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,

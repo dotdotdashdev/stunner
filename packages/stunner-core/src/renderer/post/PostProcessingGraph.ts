@@ -514,7 +514,7 @@ export class PostProcessingGraph {
         }
 
         const environment = context.config.environment;
-        const lighting = context.config.lightingTuning;
+        const lighting = context.config.globalIllumination;
         const horizonRange = Math.max(0.001, environment.horizonBlendEnd - environment.horizonBlendStart);
         const forwardY = this.state.input.cameraForward[1] + environment.groundLift;
         const horizonMix = clamp01((forwardY - environment.horizonBlendStart) / horizonRange);

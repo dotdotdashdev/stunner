@@ -371,7 +371,7 @@ export class WebGl2PreviewRenderer {
 
     const drawStart = performance.now();
     const directionalLight = this.resolveDirectionalLight(scene, config);
-    const ambientStrength = Math.max(0, config.lightingTuning.ambientStrength * 0.35);
+    const ambientStrength = Math.max(0, config.globalIllumination.ambientStrength * 0.35);
 
     this.gl.useProgram(this.program);
     this.gl.uniformMatrix4fv(this.uniforms.viewProjection, false, this.camera.getViewProjectionMatrix());
@@ -479,14 +479,14 @@ export class WebGl2PreviewRenderer {
       ? normalizeVec3(sceneDirectional.direction)
       : configuredDirection;
 
-    const directionalEnabled = (scene.directionalLightingEnabled ?? true) && config.lightingTuning.keyLightEnabled;
+    const directionalEnabled = (scene.directionalLightingEnabled ?? true) && config.globalIllumination.keyLightEnabled;
     const intensityMultiplier = directionalEnabled
-      ? (scene.directionalLightingIntensity ?? 1) * Math.max(0, config.lightingTuning.keyLightIntensity)
+      ? (scene.directionalLightingIntensity ?? 1) * Math.max(0, config.globalIllumination.keyLightIntensity)
       : 0;
     const sceneLightIntensity = sceneDirectional && sceneDirectional.type === 'directional'
       ? sceneDirectional.intensity
       : 1;
-    const keyLightColor = config.lightingTuning.keyLightColor;
+    const keyLightColor = config.globalIllumination.keyLightColor;
 
     return {
       direction: lightDirection,

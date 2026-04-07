@@ -204,7 +204,7 @@ struct FrameUniforms {
   skyColorAboveHorizon: vec3f, _pad8: f32,
   skyColorBelowHorizon: vec3f, _pad9: f32,
   skyHorizonFogColor: vec3f, _pad10: f32,
-  lightingTuning: vec4f,
+  globalIllumination: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 `;
@@ -608,10 +608,10 @@ struct SceneOut {
   let directionalLightingScale = max(0.0, frame.directionalLightingEnabled);
   let kd = normalize(frame.keyLightDir);
   let fd = normalize(vec3f(0.2,0.7,0.35));
-  let fillStrength = max(0.0, frame.lightingTuning.x);
-  let ambientStrength = max(0.0, frame.lightingTuning.y);
-  let envSpecStrength = max(0.0, frame.lightingTuning.z);
-  let shadowMinVisibility = clamp(frame.lightingTuning.w, 0.0, 1.0);
+  let fillStrength = max(0.0, frame.globalIllumination.x);
+  let ambientStrength = max(0.0, frame.globalIllumination.y);
+  let envSpecStrength = max(0.0, frame.globalIllumination.z);
+  let shadowMinVisibility = clamp(frame.globalIllumination.w, 0.0, 1.0);
   var rad = vec3f(0);
   rad += evalPBR(alb, met, rou, N, V, kd, frame.keyLightColor * directionalLightingScale, anisotropyDirection, anisotropyStrength);
   rad += evalPBR(alb, met, rou, N, V, fd, vec3f(0.35,0.38,0.45) * directionalLightingScale * fillStrength, anisotropyDirection, anisotropyStrength);
@@ -1313,10 +1313,10 @@ struct SceneOut {
   let directionalLightingScale = max(0.0, frame.directionalLightingEnabled);
   let kd = normalize(frame.keyLightDir);
   let fd = normalize(vec3f(0.2,0.7,0.35));
-  let fillStrength = max(0.0, frame.lightingTuning.x);
-  let ambientStrength = max(0.0, frame.lightingTuning.y);
-  let envSpecStrength = max(0.0, frame.lightingTuning.z);
-  let shadowMinVisibility = clamp(frame.lightingTuning.w, 0.0, 1.0);
+  let fillStrength = max(0.0, frame.globalIllumination.x);
+  let ambientStrength = max(0.0, frame.globalIllumination.y);
+  let envSpecStrength = max(0.0, frame.globalIllumination.z);
+  let shadowMinVisibility = clamp(frame.globalIllumination.w, 0.0, 1.0);
   var rad = vec3f(0);
   rad += evalPBR(alb, met, rou, N, V, kd, frame.keyLightColor * directionalLightingScale, anisotropyDirection, anisotropyStrength);
   rad += evalPBR(alb, met, rou, N, V, fd, vec3f(0.35,0.38,0.45) * directionalLightingScale * fillStrength, anisotropyDirection, anisotropyStrength);
@@ -2830,27 +2830,27 @@ export class WebGpuPostGraph {
       ] as const;
     })();
     const sceneKeyLight = this.sceneKeyLightDirection ?? keyLight;
-    const keyLightEnabled = config.lightingTuning.keyLightEnabled && this.sceneDirectionalLightingEnabled;
+    const keyLightEnabled = config.globalIllumination.keyLightEnabled && this.sceneDirectionalLightingEnabled;
     const directionalLightingIntensity = keyLightEnabled
-      ? this.sceneDirectionalLightingIntensity * Math.max(0, config.lightingTuning.keyLightIntensity)
+      ? this.sceneDirectionalLightingIntensity * Math.max(0, config.globalIllumination.keyLightIntensity)
       : 0;
     const keyLightColor: [number, number, number] = [
-      sanitizeScalar(config.lightingTuning.keyLightColor[0], 1.0, 0, 1),
-      sanitizeScalar(config.lightingTuning.keyLightColor[1], 0.98, 0, 1),
-      sanitizeScalar(config.lightingTuning.keyLightColor[2], 0.95, 0, 1),
+      sanitizeScalar(config.globalIllumination.keyLightColor[0], 1.0, 0, 1),
+      sanitizeScalar(config.globalIllumination.keyLightColor[1], 0.98, 0, 1),
+      sanitizeScalar(config.globalIllumination.keyLightColor[2], 0.95, 0, 1),
     ];
-    const keyLightSourceVisible = config.lightingTuning.keyLightSourceVisible ? 1 : 0;
-    const keyLightSourceEmissive = config.lightingTuning.keyLightSourceEmissive ? 1 : 0;
+    const keyLightSourceVisible = config.globalIllumination.keyLightSourceVisible ? 1 : 0;
+    const keyLightSourceEmissive = config.globalIllumination.keyLightSourceEmissive ? 1 : 0;
     const keyLightSourceSize = sanitizeScalar(
-      this.sceneKeyLightSourceSize * config.lightingTuning.keyLightSourceRadius,
+      this.sceneKeyLightSourceSize * config.globalIllumination.keyLightSourceRadius,
       1,
       0.01,
       1,
     );
-    const fillLightStrength = Math.max(0, config.lightingTuning.fillLightStrength);
-    const ambientStrength = Math.max(0, config.lightingTuning.ambientStrength);
-    const environmentSpecularStrength = Math.max(0, config.lightingTuning.environmentSpecularStrength);
-    const shadowMinVisibility = Math.max(0, Math.min(1, config.lightingTuning.shadowMinVisibility));
+    const fillLightStrength = Math.max(0, config.globalIllumination.fillLightStrength);
+    const ambientStrength = Math.max(0, config.globalIllumination.ambientStrength);
+    const environmentSpecularStrength = Math.max(0, config.globalIllumination.environmentSpecularStrength);
+    const shadowMinVisibility = Math.max(0, Math.min(1, config.globalIllumination.shadowMinVisibility));
 
     const shafts = config.emissiveEffects.lightShafts;
     const shaftsEnabled = config.emissiveEffects.enabled && shafts.enabled ? 1 : 0;

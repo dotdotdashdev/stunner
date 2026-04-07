@@ -35,7 +35,7 @@ Preset behavior note:
 - `screenSpaceReflections`
 - `fog`
 - `environment`
-- `lightingTuning`
+- `globalIllumination`
 - `visibility`
 
 ## Shadow config notes
