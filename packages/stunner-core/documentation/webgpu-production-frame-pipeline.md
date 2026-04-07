@@ -10,8 +10,8 @@ Agent target: understand the active WebGPU render and post stack implementation.
 
 1. Scene prepass writes scene targets (color/normal/material/depth).
 2. Optional external stages execute at configured injection points.
-3. Post stack runs AO, bloom, DoF, motion blur, SSR stages (config-gated).
-4. Composite pass writes final color to canvas view.
+3. Post stack runs AO, bloom, DoF, motion blur, light shafts, SSR, and emissive accumulation stages (config-gated where applicable).
+4. Composite/color-grading pass writes final color to canvas view, applying grading, fog/environment shaping, and debug-view routing.
 
 ## Scene pass detail
 

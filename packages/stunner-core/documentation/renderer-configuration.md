@@ -15,6 +15,11 @@ Agent target: configure renderer behavior through typed presets and overrides.
 - `ultra`
 - `custom` (used for user-defined state)
 
+Preset behavior note:
+
+- `createRendererConfig('custom', overrides)` starts from the `high` baseline, then applies overrides.
+- `custom` is not part of the automatic failover ladder (`low` -> `medium` -> `high` -> `ultra`).
+
 ## Major config groups
 
 - `clustered`
@@ -22,11 +27,15 @@ Agent target: configure renderer behavior through typed presets and overrides.
 - `shadows`
 - `ambientOcclusion`
 - `bloom`
+- `emissiveEffects`
 - `depthOfField`
 - `colorGrading`
 - `motionBlur`
+- `lightShafts`
 - `screenSpaceReflections`
 - `fog`
+- `environment`
+- `lightingTuning`
 - `visibility`
 
 ## Shadow config notes

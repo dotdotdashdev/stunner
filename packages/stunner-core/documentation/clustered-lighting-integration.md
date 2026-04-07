@@ -19,6 +19,7 @@ Driven by `clustered.debugView`:
 - `clusters`
 - `lights`
 - `shadows`
+- `emissive`
 
 ## Agent guidance
 

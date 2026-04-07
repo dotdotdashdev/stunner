@@ -17,6 +17,7 @@ Agent target: build runtime renderer config variants from preset + debug mode + 
 - `clusters`
 - `lights`
 - `shadows`
+- `emissive`
 
 ## Agent guidance
 
@@ -34,7 +35,7 @@ Agent target: build runtime renderer config variants from preset + debug mode + 
     - technique, softness, strength
 - Settings JSON import/export remains supported for all shadow fields.
 - Legacy JSON with `panelSettings.shadows.technique` is mapped to all per-type techniques during import.
-- Example HUD (`src/App.tsx`) exposes pointLights-specific controls including:
+- Example HUD (`stunner-demo/src/App.tsx`) exposes pointLights-specific controls including:
   - point light count
   - point light speed
   - toggle to enable/disable shadow casting for all dynamic point lights

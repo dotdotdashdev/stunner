@@ -8,7 +8,7 @@ Agent target: use these classes to drive camera pose in `CanvasStage`.
 - `packages/stunner-core/src/camera/KeyboardController.ts`
 - `packages/stunner-core/src/camera/MouseController.ts`
 - `packages/stunner-core/src/camera/TouchController.ts`
-- Wiring entry (demo-owned): `src/demo/CanvasStage.tsx`
+- Wiring entry (demo-owned): `stunner-demo/src/components/CanvasStage.tsx`
 
 ## Camera responsibilities
 
