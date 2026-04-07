@@ -1,0 +1,13 @@
+{
+  "name": "stunner",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "lint": "echo \"No root lint configured yet\"",
+    "build": "echo \"Package source-only repo; integrate your preferred build pipeline\""
+  }
+}
