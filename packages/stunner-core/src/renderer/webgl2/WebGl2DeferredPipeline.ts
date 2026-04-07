@@ -7,6 +7,7 @@ import { getUniformLocation, linkProgram } from './WebGl2ShaderLib';
 import { GBufferPass } from './passes/GBufferPass';
 import { LightingPass } from './passes/LightingPass';
 import { AmbientOcclusionPass } from './passes/AmbientOcclusionPass';
+import { BloomPass } from './passes/BloomPass';
 import { ShadowAtlasPass } from './passes/ShadowAtlasPass';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from './shaders/fullscreen-quad.vert.glsl';
 import { GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER } from './shaders/gbuffer-debug-present.frag.glsl';
@@ -33,6 +34,7 @@ export class WebGl2DeferredPipeline {
   private readonly gBufferPass: GBufferPass;
   private readonly lightingPass: LightingPass;
   private readonly ambientOcclusionPass: AmbientOcclusionPass;
+  private readonly bloomPass: BloomPass;
   private readonly presentProgram: WebGLProgram;
   private readonly presentUniforms: PresentUniforms;
   private warnedNoFloatSupport = false;
@@ -48,6 +50,7 @@ export class WebGl2DeferredPipeline {
     this.gBufferPass = new GBufferPass(gl);
     this.lightingPass = new LightingPass(gl);
     this.ambientOcclusionPass = new AmbientOcclusionPass(gl);
+    this.bloomPass = new BloomPass(gl);
     this.presentProgram = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER);
     this.presentUniforms = {
       colorTexture: getUniformLocation(gl, this.presentProgram, 'uColorTexture'),
@@ -62,6 +65,7 @@ export class WebGl2DeferredPipeline {
     this.gBufferPass.resize(this.width, this.height);
     this.lightingPass.resize(this.width, this.height);
     this.ambientOcclusionPass.resize(this.width, this.height);
+    this.bloomPass.resize(this.width, this.height);
   }
 
   render(scene: RenderScene | null, config: RendererConfig): RenderPassTimingResult[] {
@@ -147,6 +151,18 @@ export class WebGl2DeferredPipeline {
           cpuTimeMs: performance.now() - aoStart,
         });
       }
+
+      if (config.bloom.enabled) {
+        const bloomStart = performance.now();
+        const bloomSource = this.ambientOcclusionPass.getCompositedTexture() ?? this.lightingPass.getColorTexture();
+        if (bloomSource) {
+          this.bloomPass.render(config, bloomSource);
+        }
+        timings.push({
+          passName: 'webgl2-bloom',
+          cpuTimeMs: performance.now() - bloomStart,
+        });
+      }
     }
 
     const presentStart = performance.now();
@@ -164,6 +180,7 @@ export class WebGl2DeferredPipeline {
     this.gBufferPass.dispose();
     this.lightingPass.dispose();
     this.ambientOcclusionPass.dispose();
+    this.bloomPass.dispose();
     this.gl.deleteProgram(this.presentProgram);
     this.resources.dispose();
   }
@@ -184,9 +201,13 @@ export class WebGl2DeferredPipeline {
     }
 
     const mode = WEBGL2_DEBUG_MODES[config.clustered.debugView] ?? { attachment: 0 as const, depth: false };
-    const deferredColorTexture = config.ambientOcclusion.enabled
-      ? (this.ambientOcclusionPass.getCompositedTexture() ?? this.lightingPass.getColorTexture())
-      : this.lightingPass.getColorTexture();
+    const aoTexture = config.ambientOcclusion.enabled
+      ? this.ambientOcclusionPass.getCompositedTexture()
+      : null;
+    const bloomTexture = config.bloom.enabled
+      ? this.bloomPass.getCompositedTexture()
+      : null;
+    const deferredColorTexture = bloomTexture ?? aoTexture ?? this.lightingPass.getColorTexture();
     const selectedColorTexture = config.clustered.debugView === 'off' || config.clustered.debugView === 'deferred-lighting'
       ? deferredColorTexture
       : this.gBufferPass.getAttachment(mode.attachment);

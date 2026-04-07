@@ -6,6 +6,7 @@
 
 | Date | Phase | Summary |
 |------|-------|---------|
+| 2026-04-07 | Phase 4b | Added `BloomPass` for WebGL2 with threshold/knee prefilter, iterative separable blur, and composition; integrated into deferred presentation pipeline after AO when enabled. |
 | 2026-04-07 | Phase 4a | Added `AmbientOcclusionPass` for WebGL2 with SSAO evaluate + blur + composition stages, gated by `ambientOcclusion.enabled`, and integrated AO-composited output into deferred presentation for `off`/`deferred-lighting` views. |
 | 2026-04-07 | Phase 3 | Improved clustered light assignment quality by adding frustum-aware XY tile bounds for local lights (point/spot) driven by camera FOV/aspect inputs, reducing per-cluster over-assignment. |
 | 2026-04-07 | Phase 3 | Replaced fixed spot/point uniform loops with clustered texture-driven lighting data: CPU cluster assignment uploads per-cluster offsets/counts and light index lists, and shader reads texture-backed light/shadow metadata. |
