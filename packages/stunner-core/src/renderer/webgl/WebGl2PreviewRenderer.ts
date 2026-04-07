@@ -15,15 +15,30 @@ type CachedGeometry = {
 type UniformLocations = {
   viewProjection: WebGLUniformLocation;
   model: WebGLUniformLocation;
+  cameraPosition: WebGLUniformLocation;
   baseColor: WebGLUniformLocation;
   emissive: WebGLUniformLocation;
   uvScaleOffset: WebGLUniformLocation;
   useBaseColorTexture: WebGLUniformLocation;
   baseColorTexture: WebGLUniformLocation;
+  useNormalTexture: WebGLUniformLocation;
+  normalTexture: WebGLUniformLocation;
+  useOrmTexture: WebGLUniformLocation;
+  ormTexture: WebGLUniformLocation;
+  useRmTexture: WebGLUniformLocation;
+  rmTexture: WebGLUniformLocation;
+  useRoughnessTexture: WebGLUniformLocation;
+  roughnessTexture: WebGLUniformLocation;
+  useMetallicTexture: WebGLUniformLocation;
+  metallicTexture: WebGLUniformLocation;
+  materialRoughness: WebGLUniformLocation;
+  materialMetallic: WebGLUniformLocation;
   directionalLightDir: WebGLUniformLocation;
   directionalLightIntensity: WebGLUniformLocation;
   ambientStrength: WebGLUniformLocation;
 };
+
+type TextureSlot = 'baseColor' | 'normal' | 'orm' | 'rm' | 'roughness' | 'metallic';
 
 type CachedTexture = {
   texture: WebGLTexture;
@@ -99,6 +114,7 @@ const VERTEX_SHADER = `#version 300 es
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec4 aTangent;
 
 uniform mat4 uViewProjection;
 uniform mat4 uModel;
@@ -107,6 +123,7 @@ uniform vec4 uUvScaleOffset;
 out vec3 vWorldNormal;
 out vec3 vWorldPos;
 out vec2 vUv;
+out vec4 vWorldTangent;
 
 void main() {
   vec4 worldPos = uModel * vec4(aPosition, 1.0);
@@ -114,6 +131,7 @@ void main() {
   vWorldNormal = normalize(normalMatrix * aNormal);
   vWorldPos = worldPos.xyz;
   vUv = aUv * uUvScaleOffset.xy + uUvScaleOffset.zw;
+  vWorldTangent = vec4(normalize(normalMatrix * aTangent.xyz), aTangent.w);
   gl_Position = uViewProjection * worldPos;
 }
 `;
@@ -124,11 +142,25 @@ precision highp float;
 in vec3 vWorldNormal;
 in vec3 vWorldPos;
 in vec2 vUv;
+in vec4 vWorldTangent;
 
 uniform vec4 uBaseColor;
 uniform vec3 uEmissive;
 uniform float uUseBaseColorTexture;
 uniform sampler2D uBaseColorTexture;
+uniform float uUseNormalTexture;
+uniform sampler2D uNormalTexture;
+uniform float uUseOrmTexture;
+uniform sampler2D uOrmTexture;
+uniform float uUseRmTexture;
+uniform sampler2D uRmTexture;
+uniform float uUseRoughnessTexture;
+uniform sampler2D uRoughnessTexture;
+uniform float uUseMetallicTexture;
+uniform sampler2D uMetallicTexture;
+uniform float uMaterialRoughness;
+uniform float uMaterialMetallic;
+uniform vec3 uCameraPosition;
 uniform vec3 uDirectionalLightDir;
 uniform float uDirectionalLightIntensity;
 uniform float uAmbientStrength;
@@ -136,14 +168,49 @@ uniform float uAmbientStrength;
 out vec4 outColor;
 
 void main() {
-  vec3 normal = normalize(vWorldNormal);
+  vec3 geometricNormal = normalize(vWorldNormal);
+  vec3 tangent = normalize(vWorldTangent.xyz);
+  vec3 bitangent = normalize(cross(geometricNormal, tangent)) * vWorldTangent.w;
+  mat3 tbn = mat3(tangent, bitangent, geometricNormal);
+
+  vec3 sampledNormal = texture(uNormalTexture, vUv).xyz * 2.0 - 1.0;
+  vec3 mappedNormal = normalize(tbn * sampledNormal);
+  vec3 normal = normalize(mix(geometricNormal, mappedNormal, step(0.5, uUseNormalTexture)));
+
   vec3 lightDir = normalize(-uDirectionalLightDir);
   float lambert = max(dot(normal, lightDir), 0.0);
 
   vec4 sampled = texture(uBaseColorTexture, vUv);
   vec4 effectiveBaseColor = mix(uBaseColor, uBaseColor * sampled, step(0.5, uUseBaseColorTexture));
 
-  vec3 lit = effectiveBaseColor.rgb * (uAmbientStrength + lambert * uDirectionalLightIntensity);
+  float roughness = clamp(uMaterialRoughness, 0.04, 1.0);
+  float metallic = clamp(uMaterialMetallic, 0.0, 1.0);
+
+  vec4 ormSample = texture(uOrmTexture, vUv);
+  roughness = mix(roughness, roughness * ormSample.g, step(0.5, uUseOrmTexture));
+  metallic = mix(metallic, metallic * ormSample.b, step(0.5, uUseOrmTexture));
+
+  vec4 rmSample = texture(uRmTexture, vUv);
+  roughness = mix(roughness, roughness * rmSample.r, step(0.5, uUseRmTexture));
+  metallic = mix(metallic, metallic * rmSample.g, step(0.5, uUseRmTexture));
+
+  float roughnessSample = texture(uRoughnessTexture, vUv).r;
+  roughness = mix(roughness, roughness * roughnessSample, step(0.5, uUseRoughnessTexture));
+
+  float metallicSample = texture(uMetallicTexture, vUv).r;
+  metallic = mix(metallic, metallic * metallicSample, step(0.5, uUseMetallicTexture));
+
+  roughness = clamp(roughness, 0.04, 1.0);
+  metallic = clamp(metallic, 0.0, 1.0);
+
+  vec3 viewDir = normalize(uCameraPosition - vWorldPos);
+  vec3 halfDir = normalize(lightDir + viewDir);
+  float ndh = max(dot(normal, halfDir), 0.0);
+  float shininess = mix(4.0, 128.0, 1.0 - roughness);
+  float specular = pow(ndh, shininess) * (0.04 + metallic * 0.96) * uDirectionalLightIntensity;
+  vec3 diffuseColor = effectiveBaseColor.rgb * (1.0 - metallic * 0.85);
+
+  vec3 lit = diffuseColor * (uAmbientStrength + lambert * uDirectionalLightIntensity) + vec3(specular);
   vec3 finalRgb = lit + uEmissive;
   outColor = vec4(finalRgb, effectiveBaseColor.a);
 }
@@ -166,11 +233,24 @@ export class WebGl2PreviewRenderer {
 
     const viewProjection = this.gl.getUniformLocation(this.program, 'uViewProjection');
     const model = this.gl.getUniformLocation(this.program, 'uModel');
+    const cameraPosition = this.gl.getUniformLocation(this.program, 'uCameraPosition');
     const baseColor = this.gl.getUniformLocation(this.program, 'uBaseColor');
     const emissive = this.gl.getUniformLocation(this.program, 'uEmissive');
     const uvScaleOffset = this.gl.getUniformLocation(this.program, 'uUvScaleOffset');
     const useBaseColorTexture = this.gl.getUniformLocation(this.program, 'uUseBaseColorTexture');
     const baseColorTexture = this.gl.getUniformLocation(this.program, 'uBaseColorTexture');
+    const useNormalTexture = this.gl.getUniformLocation(this.program, 'uUseNormalTexture');
+    const normalTexture = this.gl.getUniformLocation(this.program, 'uNormalTexture');
+    const useOrmTexture = this.gl.getUniformLocation(this.program, 'uUseOrmTexture');
+    const ormTexture = this.gl.getUniformLocation(this.program, 'uOrmTexture');
+    const useRmTexture = this.gl.getUniformLocation(this.program, 'uUseRmTexture');
+    const rmTexture = this.gl.getUniformLocation(this.program, 'uRmTexture');
+    const useRoughnessTexture = this.gl.getUniformLocation(this.program, 'uUseRoughnessTexture');
+    const roughnessTexture = this.gl.getUniformLocation(this.program, 'uRoughnessTexture');
+    const useMetallicTexture = this.gl.getUniformLocation(this.program, 'uUseMetallicTexture');
+    const metallicTexture = this.gl.getUniformLocation(this.program, 'uMetallicTexture');
+    const materialRoughness = this.gl.getUniformLocation(this.program, 'uMaterialRoughness');
+    const materialMetallic = this.gl.getUniformLocation(this.program, 'uMaterialMetallic');
     const directionalLightDir = this.gl.getUniformLocation(this.program, 'uDirectionalLightDir');
     const directionalLightIntensity = this.gl.getUniformLocation(this.program, 'uDirectionalLightIntensity');
     const ambientStrength = this.gl.getUniformLocation(this.program, 'uAmbientStrength');
@@ -178,11 +258,24 @@ export class WebGl2PreviewRenderer {
     if (
       !viewProjection ||
       !model ||
+      !cameraPosition ||
       !baseColor ||
       !emissive ||
       !uvScaleOffset ||
       !useBaseColorTexture ||
       !baseColorTexture ||
+      !useNormalTexture ||
+      !normalTexture ||
+      !useOrmTexture ||
+      !ormTexture ||
+      !useRmTexture ||
+      !rmTexture ||
+      !useRoughnessTexture ||
+      !roughnessTexture ||
+      !useMetallicTexture ||
+      !metallicTexture ||
+      !materialRoughness ||
+      !materialMetallic ||
       !directionalLightDir ||
       !directionalLightIntensity ||
       !ambientStrength
@@ -193,11 +286,24 @@ export class WebGl2PreviewRenderer {
     this.uniforms = {
       viewProjection,
       model,
+      cameraPosition,
       baseColor,
       emissive,
       uvScaleOffset,
       useBaseColorTexture,
       baseColorTexture,
+      useNormalTexture,
+      normalTexture,
+      useOrmTexture,
+      ormTexture,
+      useRmTexture,
+      rmTexture,
+      useRoughnessTexture,
+      roughnessTexture,
+      useMetallicTexture,
+      metallicTexture,
+      materialRoughness,
+      materialMetallic,
       directionalLightDir,
       directionalLightIntensity,
       ambientStrength,
@@ -270,9 +376,21 @@ export class WebGl2PreviewRenderer {
       directionalLight.direction[1],
       directionalLight.direction[2],
     );
+    const cameraLocation = this.camera.getLocation();
+    this.gl.uniform3f(
+      this.uniforms.cameraPosition,
+      cameraLocation[0],
+      cameraLocation[1],
+      cameraLocation[2],
+    );
     this.gl.uniform1f(this.uniforms.directionalLightIntensity, directionalLight.intensity);
     this.gl.uniform1f(this.uniforms.ambientStrength, ambientStrength);
     this.gl.uniform1i(this.uniforms.baseColorTexture, 0);
+    this.gl.uniform1i(this.uniforms.normalTexture, 1);
+    this.gl.uniform1i(this.uniforms.ormTexture, 2);
+    this.gl.uniform1i(this.uniforms.rmTexture, 3);
+    this.gl.uniform1i(this.uniforms.roughnessTexture, 4);
+    this.gl.uniform1i(this.uniforms.metallicTexture, 5);
 
     const opaqueMeshes = scene.meshes.filter((mesh) => !mesh.material.transparent);
     const transparentMeshes = scene.meshes.filter((mesh) => mesh.material.transparent);
@@ -388,6 +506,8 @@ export class WebGl2PreviewRenderer {
     this.gl.vertexAttribPointer(1, 3, this.gl.FLOAT, false, 48, 12);
     this.gl.enableVertexAttribArray(2);
     this.gl.vertexAttribPointer(2, 2, this.gl.FLOAT, false, 48, 24);
+    this.gl.enableVertexAttribArray(3);
+    this.gl.vertexAttribPointer(3, 4, this.gl.FLOAT, false, 48, 32);
 
     this.gl.bindBuffer(this.gl.ELEMENT_ARRAY_BUFFER, cached.indexBuffer);
 
@@ -414,11 +534,50 @@ export class WebGl2PreviewRenderer {
     );
 
     const textureUrl = this.resolveBaseColorTextureUrl(scene, material);
-    const texture = textureUrl ? this.getOrCreateTexture(textureUrl) : this.fallbackWhiteTexture;
-    const useTexture = textureUrl ? 1 : 0;
+    const baseColorTexture = textureUrl ? this.getOrCreateTexture(textureUrl) : this.fallbackWhiteTexture;
+    const useBaseColorTexture = textureUrl ? 1 : 0;
+
+    const normalTextureUrl = this.resolveNormalTextureUrl(scene, material);
+    const normalTexture = normalTextureUrl ? this.getOrCreateTexture(normalTextureUrl) : this.fallbackWhiteTexture;
+    const useNormalTexture = normalTextureUrl ? 1 : 0;
+
+    const ormTextureUrl = this.resolveTextureUrl(scene, material, 'orm');
+    const ormTexture = ormTextureUrl ? this.getOrCreateTexture(ormTextureUrl) : this.fallbackWhiteTexture;
+    const useOrmTexture = ormTextureUrl ? 1 : 0;
+
+    const rmTextureUrl = this.resolveTextureUrl(scene, material, 'rm');
+    const rmTexture = rmTextureUrl ? this.getOrCreateTexture(rmTextureUrl) : this.fallbackWhiteTexture;
+    const useRmTexture = rmTextureUrl ? 1 : 0;
+
+    const roughnessTextureUrl = this.resolveTextureUrl(scene, material, 'roughness');
+    const roughnessTexture = roughnessTextureUrl ? this.getOrCreateTexture(roughnessTextureUrl) : this.fallbackWhiteTexture;
+    const useRoughnessTexture = roughnessTextureUrl ? 1 : 0;
+
+    const metallicTextureUrl = this.resolveTextureUrl(scene, material, 'metallic');
+    const metallicTexture = metallicTextureUrl ? this.getOrCreateTexture(metallicTextureUrl) : this.fallbackWhiteTexture;
+    const useMetallicTexture = metallicTextureUrl ? 1 : 0;
+
     this.gl.activeTexture(this.gl.TEXTURE0);
-    this.gl.bindTexture(this.gl.TEXTURE_2D, texture);
-    this.gl.uniform1f(this.uniforms.useBaseColorTexture, useTexture);
+    this.gl.bindTexture(this.gl.TEXTURE_2D, baseColorTexture);
+    this.gl.uniform1f(this.uniforms.useBaseColorTexture, useBaseColorTexture);
+    this.gl.activeTexture(this.gl.TEXTURE1);
+    this.gl.bindTexture(this.gl.TEXTURE_2D, normalTexture);
+    this.gl.uniform1f(this.uniforms.useNormalTexture, useNormalTexture);
+    this.gl.activeTexture(this.gl.TEXTURE2);
+    this.gl.bindTexture(this.gl.TEXTURE_2D, ormTexture);
+    this.gl.uniform1f(this.uniforms.useOrmTexture, useOrmTexture);
+    this.gl.activeTexture(this.gl.TEXTURE3);
+    this.gl.bindTexture(this.gl.TEXTURE_2D, rmTexture);
+    this.gl.uniform1f(this.uniforms.useRmTexture, useRmTexture);
+    this.gl.activeTexture(this.gl.TEXTURE4);
+    this.gl.bindTexture(this.gl.TEXTURE_2D, roughnessTexture);
+    this.gl.uniform1f(this.uniforms.useRoughnessTexture, useRoughnessTexture);
+    this.gl.activeTexture(this.gl.TEXTURE5);
+    this.gl.bindTexture(this.gl.TEXTURE_2D, metallicTexture);
+    this.gl.uniform1f(this.uniforms.useMetallicTexture, useMetallicTexture);
+
+    this.gl.uniform1f(this.uniforms.materialRoughness, material.roughness);
+    this.gl.uniform1f(this.uniforms.materialMetallic, material.metallic);
 
     if (material.twoSided) {
       this.gl.disable(this.gl.CULL_FACE);
@@ -440,11 +599,19 @@ export class WebGl2PreviewRenderer {
   }
 
   private resolveBaseColorTextureUrl(scene: RenderScene, material: PbrMaterial): string | null {
-    const textureId = material.textureIds?.baseColor;
+    return this.resolveTextureUrl(scene, material, 'baseColor');
+  }
+
+  private resolveNormalTextureUrl(scene: RenderScene, material: PbrMaterial): string | null {
+    return this.resolveTextureUrl(scene, material, 'normal');
+  }
+
+  private resolveTextureUrl(scene: RenderScene, material: PbrMaterial, slot: TextureSlot): string | null {
+    const textureId = material.textureIds?.[slot];
     if (textureId && scene.textureLibrary?.[textureId]) {
       return scene.textureLibrary[textureId];
     }
-    const direct = material.textures.baseColor;
+    const direct = material.textures[slot];
     if (direct) {
       return direct;
     }
