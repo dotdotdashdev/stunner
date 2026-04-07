@@ -3,3 +3,5 @@ dist/
 .DS_Store
 *.tsbuildinfo
 *.bak
+package-lock.json
+yarn.lock
