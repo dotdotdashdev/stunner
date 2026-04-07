@@ -23,7 +23,8 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Directional shadow consumption now supports cascade selection using camera distance and stacked cascade regions in the directional shadow map.
 - Directional filtering now follows `config.shadows.filter` (`hard`, `pcf-3x3`, `pcf-5x5`) via shader-side PCF radius selection.
 - Spot and point light contributions now sample the spot/point atlas depth map through per-slot metadata exported by `ShadowAtlasPass`.
-- Current shader-path uniform budgets cap shadowed light loops to a bounded set (`MAX_SPOT_LIGHTS = 8`, `MAX_POINT_LIGHTS = 4`) for stability while broader clustered-light integration remains incremental.
+- Lighting now consumes CPU-built clustered assignment data via WebGL2 data textures (cluster records + light index lists), with a shader safety cap per pixel (`MAX_CLUSTER_LIGHTS_PER_PIXEL = 128`) and runtime cap from `clustered.maxLightsPerCluster`.
+- Spot/point light data and shadow metadata are texture-backed in `LightingPass` (instead of fixed-size uniform arrays), allowing larger backend-configured light budgets while preserving directional and atlas shadow paths.
 
 ## Design goals
 

@@ -6,6 +6,7 @@
 
 | Date | Phase | Summary |
 |------|-------|---------|
+| 2026-04-07 | Phase 3 | Replaced fixed spot/point uniform loops with clustered texture-driven lighting data: CPU cluster assignment uploads per-cluster offsets/counts and light index lists, and shader reads texture-backed light/shadow metadata. |
 | 2026-04-07 | Phase 3 | Added spot and point light deferred shading with atlas shadow sampling by exporting per-slot matrices/UV rects from `ShadowAtlasPass` and consuming them in `LightingPass`. |
 | 2026-04-07 | Phase 3 | Added directional cascade selection in deferred lighting and shadow filter integration (`hard`, `pcf-3x3`, `pcf-5x5`) through PCF sampling. |
 | 2026-04-07 | Phase 3 | Integrated primary directional shadow map sampling into `LightingPass` using world-position G-buffer data and shadow matrix from `ShadowAtlasPass`.

@@ -1,6 +1,8 @@
 import type { RendererConfig } from '../../config/RendererConfig';
 import type { RenderLight } from '../../lights/LightTypes';
 import type { RenderScene } from '../../mesh/SceneTypes';
+import { assignLightsToClusters } from '../../cluster/ClusterAssignment';
+import { createClusterGridInfo } from '../../cluster/ClusterGrid';
 import type { DirectionalCascadeRender, SpotPointShadowRenderEntry } from './ShadowAtlasPass';
 import { getUniformLocation, linkProgram } from '../WebGl2ShaderLib';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from '../shaders/fullscreen-quad.vert.glsl';
@@ -28,22 +30,26 @@ type LightingUniforms = {
   shadowBias: WebGLUniformLocation;
   shadowStrength: WebGLUniformLocation;
   pcfRadius: WebGLUniformLocation;
-  spotLightCount: WebGLUniformLocation;
-  spotLightPositionRange: WebGLUniformLocation;
-  spotLightDirectionOuterCos: WebGLUniformLocation;
-  spotLightColorIntensity: WebGLUniformLocation;
-  spotLightInnerCos: WebGLUniformLocation;
-  spotLightShadowEnabled: WebGLUniformLocation;
-  spotLightShadowMatrix: WebGLUniformLocation;
-  spotLightShadowRect: WebGLUniformLocation;
-  pointLightCount: WebGLUniformLocation;
-  pointLightPositionRange: WebGLUniformLocation;
-  pointLightColorIntensity: WebGLUniformLocation;
-  pointLightShadowEnabled: WebGLUniformLocation;
-  pointLightShadowMatrix: WebGLUniformLocation;
-  pointLightShadowRect: WebGLUniformLocation;
   pointSpotShadowAtlas: WebGLUniformLocation;
   pointSpotShadowTexelSize: WebGLUniformLocation;
+  clusterRecords: WebGLUniformLocation;
+  clusterRecordsSize: WebGLUniformLocation;
+  clusterLightIndices: WebGLUniformLocation;
+  clusterLightIndicesSize: WebGLUniformLocation;
+  clusterGrid: WebGLUniformLocation;
+  clusterDepth: WebGLUniformLocation;
+  clusterMaxLightsPerPixel: WebGLUniformLocation;
+  cameraViewMatrix: WebGLUniformLocation;
+  clusteredLightCount: WebGLUniformLocation;
+  lightPositionRange: WebGLUniformLocation;
+  lightColorType: WebGLUniformLocation;
+  lightDirectionOuterCos: WebGLUniformLocation;
+  lightExtra: WebGLUniformLocation;
+  lightTextureSize: WebGLUniformLocation;
+  shadowMatrixTexture: WebGLUniformLocation;
+  shadowMatrixTextureSize: WebGLUniformLocation;
+  shadowRectTexture: WebGLUniformLocation;
+  shadowRectTextureSize: WebGLUniformLocation;
 };
 
 const IDENTITY_MATRIX = new Float32Array([
@@ -53,8 +59,21 @@ const IDENTITY_MATRIX = new Float32Array([
   0, 0, 0, 1,
 ]);
 
-const MAX_SPOT_LIGHTS = 8;
-const MAX_POINT_LIGHTS = 4;
+const MAX_CLUSTER_LIGHTS_PER_PIXEL = 128;
+
+type ClusteredLightType = 'point' | 'spot';
+
+type ClusteredLight = {
+  type: ClusteredLightType;
+  id: number;
+  position: [number, number, number];
+  direction: [number, number, number];
+  color: [number, number, number];
+  intensity: number;
+  range: number;
+  innerConeCos: number;
+  outerConeCos: number;
+};
 
 const normalize = (value: [number, number, number]): [number, number, number] => {
   const length = Math.hypot(value[0], value[1], value[2]);
@@ -108,6 +127,20 @@ export class LightingPass {
 
   private framebuffer: WebGLFramebuffer | null = null;
   private colorTexture: WebGLTexture | null = null;
+  private clusterRecordTexture: WebGLTexture | null = null;
+  private clusterIndexTexture: WebGLTexture | null = null;
+  private lightPositionRangeTexture: WebGLTexture | null = null;
+  private lightColorTypeTexture: WebGLTexture | null = null;
+  private lightDirectionOuterCosTexture: WebGLTexture | null = null;
+  private lightExtraTexture: WebGLTexture | null = null;
+  private shadowMatrixTexture: WebGLTexture | null = null;
+  private shadowRectTexture: WebGLTexture | null = null;
+  private clusterRecordTextureSize: [number, number] = [1, 1];
+  private clusterIndexTextureSize: [number, number] = [1, 1];
+  private lightTextureSize: [number, number] = [1, 1];
+  private shadowMatrixTextureSize: [number, number] = [1, 1];
+  private shadowRectTextureSize: [number, number] = [1, 1];
+  private maxTextureSize = 4096;
   private width = 1;
   private height = 1;
 
@@ -136,23 +169,28 @@ export class LightingPass {
       shadowBias: getUniformLocation(gl, this.program, 'uShadowBias'),
       shadowStrength: getUniformLocation(gl, this.program, 'uShadowStrength'),
       pcfRadius: getUniformLocation(gl, this.program, 'uPcfRadius'),
-      spotLightCount: getUniformLocation(gl, this.program, 'uSpotLightCount'),
-      spotLightPositionRange: getUniformLocation(gl, this.program, 'uSpotLightPositionRange[0]'),
-      spotLightDirectionOuterCos: getUniformLocation(gl, this.program, 'uSpotLightDirectionOuterCos[0]'),
-      spotLightColorIntensity: getUniformLocation(gl, this.program, 'uSpotLightColorIntensity[0]'),
-      spotLightInnerCos: getUniformLocation(gl, this.program, 'uSpotLightInnerCos[0]'),
-      spotLightShadowEnabled: getUniformLocation(gl, this.program, 'uSpotLightShadowEnabled[0]'),
-      spotLightShadowMatrix: getUniformLocation(gl, this.program, 'uSpotLightShadowMatrix[0]'),
-      spotLightShadowRect: getUniformLocation(gl, this.program, 'uSpotLightShadowRect[0]'),
-      pointLightCount: getUniformLocation(gl, this.program, 'uPointLightCount'),
-      pointLightPositionRange: getUniformLocation(gl, this.program, 'uPointLightPositionRange[0]'),
-      pointLightColorIntensity: getUniformLocation(gl, this.program, 'uPointLightColorIntensity[0]'),
-      pointLightShadowEnabled: getUniformLocation(gl, this.program, 'uPointLightShadowEnabled[0]'),
-      pointLightShadowMatrix: getUniformLocation(gl, this.program, 'uPointLightShadowMatrix[0]'),
-      pointLightShadowRect: getUniformLocation(gl, this.program, 'uPointLightShadowRect[0]'),
       pointSpotShadowAtlas: getUniformLocation(gl, this.program, 'uPointSpotShadowAtlas'),
       pointSpotShadowTexelSize: getUniformLocation(gl, this.program, 'uPointSpotShadowTexelSize'),
+      clusterRecords: getUniformLocation(gl, this.program, 'uClusterRecords'),
+      clusterRecordsSize: getUniformLocation(gl, this.program, 'uClusterRecordsSize'),
+      clusterLightIndices: getUniformLocation(gl, this.program, 'uClusterLightIndices'),
+      clusterLightIndicesSize: getUniformLocation(gl, this.program, 'uClusterLightIndicesSize'),
+      clusterGrid: getUniformLocation(gl, this.program, 'uClusterGrid'),
+      clusterDepth: getUniformLocation(gl, this.program, 'uClusterDepth'),
+      clusterMaxLightsPerPixel: getUniformLocation(gl, this.program, 'uClusterMaxLightsPerPixel'),
+      cameraViewMatrix: getUniformLocation(gl, this.program, 'uCameraViewMatrix'),
+      clusteredLightCount: getUniformLocation(gl, this.program, 'uClusteredLightCount'),
+      lightPositionRange: getUniformLocation(gl, this.program, 'uLightPositionRange'),
+      lightColorType: getUniformLocation(gl, this.program, 'uLightColorType'),
+      lightDirectionOuterCos: getUniformLocation(gl, this.program, 'uLightDirectionOuterCos'),
+      lightExtra: getUniformLocation(gl, this.program, 'uLightExtra'),
+      lightTextureSize: getUniformLocation(gl, this.program, 'uLightTextureSize'),
+      shadowMatrixTexture: getUniformLocation(gl, this.program, 'uShadowMatrixTexture'),
+      shadowMatrixTextureSize: getUniformLocation(gl, this.program, 'uShadowMatrixTextureSize'),
+      shadowRectTexture: getUniformLocation(gl, this.program, 'uShadowRectTexture'),
+      shadowRectTextureSize: getUniformLocation(gl, this.program, 'uShadowRectTextureSize'),
     };
+    this.maxTextureSize = Math.max(1, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
   }
 
   resize(width: number, height: number): void {
@@ -178,6 +216,9 @@ export class LightingPass {
     directionalCascades: DirectionalCascadeRender[],
     directionalShadowMapSize: { width: number; height: number },
     cameraPosition: [number, number, number],
+    cameraViewMatrix: Float32Array,
+    cameraNear: number,
+    cameraFar: number,
     pointSpotShadowTexture: WebGLTexture | null,
     pointSpotEntries: SpotPointShadowRenderEntry[],
   ): void {
@@ -215,6 +256,30 @@ export class LightingPass {
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D, pointSpotShadowTexture);
     gl.uniform1i(this.uniforms.pointSpotShadowAtlas, 5);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, this.clusterRecordTexture);
+    gl.uniform1i(this.uniforms.clusterRecords, 6);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, this.clusterIndexTexture);
+    gl.uniform1i(this.uniforms.clusterLightIndices, 7);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_2D, this.lightPositionRangeTexture);
+    gl.uniform1i(this.uniforms.lightPositionRange, 8);
+    gl.activeTexture(gl.TEXTURE9);
+    gl.bindTexture(gl.TEXTURE_2D, this.lightColorTypeTexture);
+    gl.uniform1i(this.uniforms.lightColorType, 9);
+    gl.activeTexture(gl.TEXTURE10);
+    gl.bindTexture(gl.TEXTURE_2D, this.lightDirectionOuterCosTexture);
+    gl.uniform1i(this.uniforms.lightDirectionOuterCos, 10);
+    gl.activeTexture(gl.TEXTURE11);
+    gl.bindTexture(gl.TEXTURE_2D, this.lightExtraTexture);
+    gl.uniform1i(this.uniforms.lightExtra, 11);
+    gl.activeTexture(gl.TEXTURE12);
+    gl.bindTexture(gl.TEXTURE_2D, this.shadowMatrixTexture);
+    gl.uniform1i(this.uniforms.shadowMatrixTexture, 12);
+    gl.activeTexture(gl.TEXTURE13);
+    gl.bindTexture(gl.TEXTURE_2D, this.shadowRectTexture);
+    gl.uniform1i(this.uniforms.shadowRectTexture, 13);
 
     gl.uniform3f(
       this.uniforms.directionalLightDirection,
@@ -256,6 +321,7 @@ export class LightingPass {
     const atlasTexelX = config.shadows.atlasSize > 0 ? 1 / config.shadows.atlasSize : 0;
     const atlasTexelY = config.shadows.atlasSize > 0 ? 1 / config.shadows.atlasSize : 0;
     gl.uniform2f(this.uniforms.pointSpotShadowTexelSize, atlasTexelX, atlasTexelY);
+    gl.uniformMatrix4fv(this.uniforms.cameraViewMatrix, false, cameraViewMatrix);
 
     gl.uniform1f(this.uniforms.directionalShadowEnabled, directionalShadowTexture && directionalCascades.length > 0 ? 1 : 0);
     gl.uniform1f(this.uniforms.shadowBias, Math.max(0.00001, config.shadows.shadowMapBias));
@@ -268,93 +334,42 @@ export class LightingPass {
       entryByLight.set(entry.lightId, list);
     }
 
-    const spotLights = scene.lights.filter((light) => light.type === 'spot').slice(0, MAX_SPOT_LIGHTS);
-    const spotPosRange = new Float32Array(MAX_SPOT_LIGHTS * 4);
-    const spotDirOuter = new Float32Array(MAX_SPOT_LIGHTS * 4);
-    const spotColorIntensity = new Float32Array(MAX_SPOT_LIGHTS * 4);
-    const spotInnerCos = new Float32Array(MAX_SPOT_LIGHTS);
-    const spotShadowEnabled = new Float32Array(MAX_SPOT_LIGHTS);
-    const spotShadowRect = new Float32Array(MAX_SPOT_LIGHTS * 4);
-    const spotShadowMatrices = new Float32Array(MAX_SPOT_LIGHTS * 16);
-    for (let index = 0; index < spotLights.length; index += 1) {
-      const light = spotLights[index];
-      const base = index * 4;
-      spotPosRange[base + 0] = light.position[0];
-      spotPosRange[base + 1] = light.position[1];
-      spotPosRange[base + 2] = light.position[2];
-      spotPosRange[base + 3] = light.range;
-      spotDirOuter[base + 0] = light.direction[0];
-      spotDirOuter[base + 1] = light.direction[1];
-      spotDirOuter[base + 2] = light.direction[2];
-      spotDirOuter[base + 3] = light.outerConeCos;
-      spotColorIntensity[base + 0] = light.color[0];
-      spotColorIntensity[base + 1] = light.color[1];
-      spotColorIntensity[base + 2] = light.color[2];
-      spotColorIntensity[base + 3] = light.intensity;
-      spotInnerCos[index] = light.innerConeCos;
+    const clusteredLights = this.buildClusteredLights(scene, config);
+    const clusteredLightCount = clusteredLights.length;
+    const maxClusterLightsPerPixel = Math.max(
+      1,
+      Math.min(MAX_CLUSTER_LIGHTS_PER_PIXEL, Math.floor(config.clustered.maxLightsPerCluster)),
+    );
+    const clusterGrid = createClusterGridInfo(this.width, this.height, config.clustered);
+    const viewSpaceLights = this.toViewSpaceLights(clusteredLights, cameraViewMatrix);
+    const assignment = assignLightsToClusters({
+      grid: clusterGrid,
+      nearPlane: cameraNear,
+      farPlane: cameraFar,
+      zPolicy: 'hybrid-log',
+      lights: viewSpaceLights,
+    });
+    const cappedAssignment = this.capClusterLists(assignment, maxClusterLightsPerPixel);
+    this.uploadClusterTextures(cappedAssignment.offsets, cappedAssignment.counts, cappedAssignment.lightIndices);
 
-      const lightEntries = entryByLight.get(light.id) ?? [];
-      const spotEntry = lightEntries.find((entry) => entry.projection === 'spot');
-      if (spotEntry) {
-        spotShadowEnabled[index] = 1;
-        spotShadowRect.set(spotEntry.uvRect, base);
-        spotShadowMatrices.set(spotEntry.lightViewProjection, index * 16);
-      } else {
-        spotShadowEnabled[index] = 0;
-        spotShadowRect.set([0, 0, 0, 0], base);
-        spotShadowMatrices.set(IDENTITY_MATRIX, index * 16);
-      }
-    }
-    gl.uniform1i(this.uniforms.spotLightCount, spotLights.length);
-    gl.uniform4fv(this.uniforms.spotLightPositionRange, spotPosRange);
-    gl.uniform4fv(this.uniforms.spotLightDirectionOuterCos, spotDirOuter);
-    gl.uniform4fv(this.uniforms.spotLightColorIntensity, spotColorIntensity);
-    gl.uniform1fv(this.uniforms.spotLightInnerCos, spotInnerCos);
-    gl.uniform1fv(this.uniforms.spotLightShadowEnabled, spotShadowEnabled);
-    gl.uniform4fv(this.uniforms.spotLightShadowRect, spotShadowRect);
-    gl.uniformMatrix4fv(this.uniforms.spotLightShadowMatrix, false, spotShadowMatrices);
+    const lightPayload = this.buildClusterLightPayload(clusteredLights, entryByLight);
+    this.uploadLightTextures(lightPayload);
 
-    const pointLights = scene.lights.filter((light) => light.type === 'point').slice(0, MAX_POINT_LIGHTS);
-    const pointPosRange = new Float32Array(MAX_POINT_LIGHTS * 4);
-    const pointColorIntensity = new Float32Array(MAX_POINT_LIGHTS * 4);
-    const pointShadowEnabled = new Float32Array(MAX_POINT_LIGHTS);
-    const pointShadowRect = new Float32Array(MAX_POINT_LIGHTS * 6 * 4);
-    const pointShadowMatrices = new Float32Array(MAX_POINT_LIGHTS * 6 * 16);
-    for (let index = 0; index < pointLights.length; index += 1) {
-      const light = pointLights[index];
-      const base = index * 4;
-      pointPosRange[base + 0] = light.position[0];
-      pointPosRange[base + 1] = light.position[1];
-      pointPosRange[base + 2] = light.position[2];
-      pointPosRange[base + 3] = light.range;
-      pointColorIntensity[base + 0] = light.color[0];
-      pointColorIntensity[base + 1] = light.color[1];
-      pointColorIntensity[base + 2] = light.color[2];
-      pointColorIntensity[base + 3] = light.intensity;
-
-      const lightEntries = entryByLight.get(light.id) ?? [];
-      let hasAnyFace = false;
-      for (let face = 0; face < 6; face += 1) {
-        const entry = lightEntries.find((candidate) => candidate.projection === 'point-face' && candidate.faceIndex === face);
-        const rectOffset = (index * 6 + face) * 4;
-        const matrixOffset = (index * 6 + face) * 16;
-        if (entry) {
-          hasAnyFace = true;
-          pointShadowRect.set(entry.uvRect, rectOffset);
-          pointShadowMatrices.set(entry.lightViewProjection, matrixOffset);
-        } else {
-          pointShadowRect.set([0, 0, 0, 0], rectOffset);
-          pointShadowMatrices.set(IDENTITY_MATRIX, matrixOffset);
-        }
-      }
-      pointShadowEnabled[index] = hasAnyFace ? 1 : 0;
-    }
-    gl.uniform1i(this.uniforms.pointLightCount, pointLights.length);
-    gl.uniform4fv(this.uniforms.pointLightPositionRange, pointPosRange);
-    gl.uniform4fv(this.uniforms.pointLightColorIntensity, pointColorIntensity);
-    gl.uniform1fv(this.uniforms.pointLightShadowEnabled, pointShadowEnabled);
-    gl.uniform4fv(this.uniforms.pointLightShadowRect, pointShadowRect);
-    gl.uniformMatrix4fv(this.uniforms.pointLightShadowMatrix, false, pointShadowMatrices);
+    gl.uniform2i(this.uniforms.clusterRecordsSize, this.clusterRecordTextureSize[0], this.clusterRecordTextureSize[1]);
+    gl.uniform2i(this.uniforms.clusterLightIndicesSize, this.clusterIndexTextureSize[0], this.clusterIndexTextureSize[1]);
+    gl.uniform4f(
+      this.uniforms.clusterGrid,
+      clusterGrid.clustersX,
+      clusterGrid.clustersY,
+      clusterGrid.clustersZ,
+      Math.max(1, maxClusterLightsPerPixel),
+    );
+    gl.uniform4f(this.uniforms.clusterDepth, cameraNear, cameraFar, config.clustered.tileSizeX, config.clustered.tileSizeY);
+    gl.uniform1i(this.uniforms.clusterMaxLightsPerPixel, maxClusterLightsPerPixel);
+    gl.uniform1i(this.uniforms.clusteredLightCount, clusteredLightCount);
+    gl.uniform2i(this.uniforms.lightTextureSize, this.lightTextureSize[0], this.lightTextureSize[1]);
+    gl.uniform2i(this.uniforms.shadowMatrixTextureSize, this.shadowMatrixTextureSize[0], this.shadowMatrixTextureSize[1]);
+    gl.uniform2i(this.uniforms.shadowRectTextureSize, this.shadowRectTextureSize[0], this.shadowRectTextureSize[1]);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -372,7 +387,336 @@ export class LightingPass {
       this.gl.deleteTexture(this.colorTexture);
       this.colorTexture = null;
     }
+    this.disposeDataTexture('clusterRecordTexture');
+    this.disposeDataTexture('clusterIndexTexture');
+    this.disposeDataTexture('lightPositionRangeTexture');
+    this.disposeDataTexture('lightColorTypeTexture');
+    this.disposeDataTexture('lightDirectionOuterCosTexture');
+    this.disposeDataTexture('lightExtraTexture');
+    this.disposeDataTexture('shadowMatrixTexture');
+    this.disposeDataTexture('shadowRectTexture');
     this.gl.deleteProgram(this.program);
+  }
+
+  private buildClusteredLights(scene: RenderScene, config: RendererConfig): ClusteredLight[] {
+    const maxLights = Math.max(0, config.webgl2.maxPointLights + config.webgl2.maxSpotLights);
+    if (maxLights === 0) {
+      return [];
+    }
+    const clusteredLights: ClusteredLight[] = [];
+    for (const light of scene.lights) {
+      if (clusteredLights.length >= maxLights) {
+        break;
+      }
+      if (light.type === 'point') {
+        clusteredLights.push({
+          type: 'point',
+          id: light.id,
+          position: [light.position[0], light.position[1], light.position[2]],
+          direction: [0, 0, 0],
+          color: [light.color[0], light.color[1], light.color[2]],
+          intensity: light.intensity,
+          range: light.range,
+          innerConeCos: -1,
+          outerConeCos: -1,
+        });
+      } else if (light.type === 'spot') {
+        const normalizedDir = normalize(light.direction);
+        clusteredLights.push({
+          type: 'spot',
+          id: light.id,
+          position: [light.position[0], light.position[1], light.position[2]],
+          direction: [normalizedDir[0], normalizedDir[1], normalizedDir[2]],
+          color: [light.color[0], light.color[1], light.color[2]],
+          intensity: light.intensity,
+          range: light.range,
+          innerConeCos: light.innerConeCos,
+          outerConeCos: light.outerConeCos,
+        });
+      }
+    }
+    return clusteredLights;
+  }
+
+  private toViewSpaceLights(clusteredLights: ClusteredLight[], cameraViewMatrix: Float32Array): RenderLight[] {
+    const viewLights: RenderLight[] = [];
+    for (const light of clusteredLights) {
+      const position = this.transformPoint(cameraViewMatrix, light.position);
+      if (light.type === 'point') {
+        viewLights.push({
+          type: 'point',
+          id: light.id,
+          position,
+          range: light.range,
+          color: [light.color[0], light.color[1], light.color[2]],
+          intensity: light.intensity,
+          castsShadows: false,
+          shadowIndex: -1,
+        });
+      } else {
+        viewLights.push({
+          type: 'spot',
+          id: light.id,
+          position,
+          direction: [light.direction[0], light.direction[1], light.direction[2]],
+          range: light.range,
+          innerConeCos: light.innerConeCos,
+          outerConeCos: light.outerConeCos,
+          color: [light.color[0], light.color[1], light.color[2]],
+          intensity: light.intensity,
+          castsShadows: false,
+          shadowIndex: -1,
+        });
+      }
+    }
+    return viewLights;
+  }
+
+  private transformPoint(matrix: Float32Array, point: [number, number, number]): [number, number, number] {
+    const x = matrix[0] * point[0] + matrix[4] * point[1] + matrix[8] * point[2] + matrix[12];
+    const y = matrix[1] * point[0] + matrix[5] * point[1] + matrix[9] * point[2] + matrix[13];
+    const z = matrix[2] * point[0] + matrix[6] * point[1] + matrix[10] * point[2] + matrix[14];
+    return [x, y, z];
+  }
+
+  private capClusterLists(
+    offsets: { offsets: Uint32Array; counts: Uint32Array; lightIndices: Uint32Array },
+    maxLightsPerCluster: number,
+  ): { offsets: Uint32Array; counts: Uint32Array; lightIndices: Uint32Array } {
+    const nextOffsets = new Uint32Array(offsets.offsets.length);
+    const nextCounts = new Uint32Array(offsets.counts.length);
+    const collected: number[] = [];
+    for (let clusterIndex = 0; clusterIndex < offsets.counts.length; clusterIndex += 1) {
+      nextOffsets[clusterIndex] = collected.length;
+      const clusterOffset = offsets.offsets[clusterIndex];
+      const clusterCount = Math.min(offsets.counts[clusterIndex], maxLightsPerCluster);
+      nextCounts[clusterIndex] = clusterCount;
+      for (let i = 0; i < clusterCount; i += 1) {
+        collected.push(offsets.lightIndices[clusterOffset + i]);
+      }
+    }
+    return {
+      offsets: nextOffsets,
+      counts: nextCounts,
+      lightIndices: Uint32Array.from(collected),
+    };
+  }
+
+  private uploadClusterTextures(offsets: Uint32Array, counts: Uint32Array, lightIndices: Uint32Array): void {
+    const recordData = new Float32Array(Math.max(1, counts.length) * 2);
+    for (let clusterIndex = 0; clusterIndex < counts.length; clusterIndex += 1) {
+      const base = clusterIndex * 2;
+      recordData[base + 0] = offsets[clusterIndex];
+      recordData[base + 1] = counts[clusterIndex];
+    }
+    const indexData = new Float32Array(Math.max(1, lightIndices.length));
+    for (let index = 0; index < lightIndices.length; index += 1) {
+      indexData[index] = lightIndices[index];
+    }
+
+    this.clusterRecordTextureSize = this.uploadFloatTexture(
+      'clusterRecordTexture',
+      recordData,
+      2,
+      this.gl.RG32F,
+      this.gl.RG,
+    );
+    this.clusterIndexTextureSize = this.uploadFloatTexture(
+      'clusterIndexTexture',
+      indexData,
+      1,
+      this.gl.R32F,
+      this.gl.RED,
+    );
+  }
+
+  private buildClusterLightPayload(
+    clusteredLights: ClusteredLight[],
+    entryByLight: Map<number, SpotPointShadowRenderEntry[]>,
+  ): {
+    positionRange: Float32Array;
+    colorType: Float32Array;
+    directionOuterCos: Float32Array;
+    extra: Float32Array;
+    shadowMatrices: Float32Array;
+    shadowRects: Float32Array;
+  } {
+    const positionRange = new Float32Array(Math.max(1, clusteredLights.length) * 4);
+    const colorType = new Float32Array(Math.max(1, clusteredLights.length) * 4);
+    const directionOuterCos = new Float32Array(Math.max(1, clusteredLights.length) * 4);
+    const extra = new Float32Array(Math.max(1, clusteredLights.length) * 4);
+    const shadowMatrices: number[] = [];
+    const shadowRects: number[] = [];
+
+    const pushShadowProjection = (matrix: Float32Array, rect: [number, number, number, number]): void => {
+      for (let index = 0; index < 16; index += 1) {
+        shadowMatrices.push(matrix[index]);
+      }
+      shadowRects.push(rect[0], rect[1], rect[2], rect[3]);
+    };
+
+    for (let lightIndex = 0; lightIndex < clusteredLights.length; lightIndex += 1) {
+      const light = clusteredLights[lightIndex];
+      const base = lightIndex * 4;
+      positionRange[base + 0] = light.position[0];
+      positionRange[base + 1] = light.position[1];
+      positionRange[base + 2] = light.position[2];
+      positionRange[base + 3] = light.range;
+      colorType[base + 0] = light.color[0];
+      colorType[base + 1] = light.color[1];
+      colorType[base + 2] = light.color[2];
+      colorType[base + 3] = light.type === 'spot' ? 1 : 0;
+      directionOuterCos[base + 0] = light.direction[0];
+      directionOuterCos[base + 1] = light.direction[1];
+      directionOuterCos[base + 2] = light.direction[2];
+      directionOuterCos[base + 3] = light.outerConeCos;
+      extra[base + 0] = light.innerConeCos;
+      extra[base + 1] = light.intensity;
+
+      const entries = entryByLight.get(light.id) ?? [];
+      const shadowBaseIndex = Math.floor(shadowRects.length / 4);
+      if (light.type === 'spot') {
+        const spotEntry = entries.find((entry) => entry.projection === 'spot');
+        if (spotEntry) {
+          extra[base + 2] = 1;
+          extra[base + 3] = shadowBaseIndex;
+          pushShadowProjection(spotEntry.lightViewProjection, spotEntry.uvRect);
+        } else {
+          extra[base + 2] = 0;
+          extra[base + 3] = -1;
+        }
+      } else {
+        let hasFace = false;
+        for (let face = 0; face < 6; face += 1) {
+          const faceEntry = entries.find((entry) => entry.projection === 'point-face' && entry.faceIndex === face);
+          if (faceEntry) {
+            hasFace = true;
+            pushShadowProjection(faceEntry.lightViewProjection, faceEntry.uvRect);
+          } else {
+            pushShadowProjection(IDENTITY_MATRIX, [0, 0, 0, 0]);
+          }
+        }
+        extra[base + 2] = hasFace ? 1 : 0;
+        extra[base + 3] = hasFace ? shadowBaseIndex : -1;
+      }
+    }
+
+    return {
+      positionRange,
+      colorType,
+      directionOuterCos,
+      extra,
+      shadowMatrices: Float32Array.from(shadowMatrices.length > 0 ? shadowMatrices : IDENTITY_MATRIX),
+      shadowRects: Float32Array.from(shadowRects.length > 0 ? shadowRects : [0, 0, 0, 0]),
+    };
+  }
+
+  private uploadLightTextures(payload: {
+    positionRange: Float32Array;
+    colorType: Float32Array;
+    directionOuterCos: Float32Array;
+    extra: Float32Array;
+    shadowMatrices: Float32Array;
+    shadowRects: Float32Array;
+  }): void {
+    this.lightTextureSize = this.uploadFloatTexture(
+      'lightPositionRangeTexture',
+      payload.positionRange,
+      4,
+      this.gl.RGBA32F,
+      this.gl.RGBA,
+    );
+    this.uploadFloatTexture('lightColorTypeTexture', payload.colorType, 4, this.gl.RGBA32F, this.gl.RGBA);
+    this.uploadFloatTexture('lightDirectionOuterCosTexture', payload.directionOuterCos, 4, this.gl.RGBA32F, this.gl.RGBA);
+    this.uploadFloatTexture('lightExtraTexture', payload.extra, 4, this.gl.RGBA32F, this.gl.RGBA);
+
+    const matrixTexelData = new Float32Array(Math.max(4, Math.floor(payload.shadowMatrices.length / 4) * 4));
+    for (let matrixOffset = 0; matrixOffset < payload.shadowMatrices.length; matrixOffset += 16) {
+      const matrixIndex = Math.floor(matrixOffset / 16);
+      for (let column = 0; column < 4; column += 1) {
+        const texelIndex = matrixIndex * 4 + column;
+        const texelBase = texelIndex * 4;
+        const matrixBase = matrixOffset + column * 4;
+        matrixTexelData[texelBase + 0] = payload.shadowMatrices[matrixBase + 0] ?? 0;
+        matrixTexelData[texelBase + 1] = payload.shadowMatrices[matrixBase + 1] ?? 0;
+        matrixTexelData[texelBase + 2] = payload.shadowMatrices[matrixBase + 2] ?? 0;
+        matrixTexelData[texelBase + 3] = payload.shadowMatrices[matrixBase + 3] ?? 0;
+      }
+    }
+    this.shadowMatrixTextureSize = this.uploadFloatTexture(
+      'shadowMatrixTexture',
+      matrixTexelData,
+      4,
+      this.gl.RGBA32F,
+      this.gl.RGBA,
+    );
+    this.shadowRectTextureSize = this.uploadFloatTexture(
+      'shadowRectTexture',
+      payload.shadowRects,
+      4,
+      this.gl.RGBA32F,
+      this.gl.RGBA,
+    );
+  }
+
+  private uploadFloatTexture(
+    field:
+      | 'clusterRecordTexture'
+      | 'clusterIndexTexture'
+      | 'lightPositionRangeTexture'
+      | 'lightColorTypeTexture'
+      | 'lightDirectionOuterCosTexture'
+      | 'lightExtraTexture'
+      | 'shadowMatrixTexture'
+      | 'shadowRectTexture',
+    data: Float32Array,
+    components: 1 | 2 | 4,
+    internalFormat: number,
+    format: number,
+  ): [number, number] {
+    const gl = this.gl;
+    let texture = this[field];
+    if (!texture) {
+      texture = gl.createTexture();
+      if (!texture) {
+        throw new Error('Failed to allocate WebGL2 clustered data texture.');
+      }
+      this[field] = texture;
+    }
+
+    const itemCount = Math.max(1, Math.ceil(data.length / components));
+    const width = Math.min(this.maxTextureSize, Math.max(1, itemCount));
+    const height = Math.max(1, Math.ceil(itemCount / width));
+    const texelCount = width * height;
+    const padded = new Float32Array(texelCount * components);
+    padded.set(data.subarray(0, Math.min(data.length, padded.length)));
+
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, width, height, 0, format, gl.FLOAT, padded);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return [width, height];
+  }
+
+  private disposeDataTexture(
+    field:
+      | 'clusterRecordTexture'
+      | 'clusterIndexTexture'
+      | 'lightPositionRangeTexture'
+      | 'lightColorTypeTexture'
+      | 'lightDirectionOuterCosTexture'
+      | 'lightExtraTexture'
+      | 'shadowMatrixTexture'
+      | 'shadowRectTexture',
+  ): void {
+    const texture = this[field];
+    if (texture) {
+      this.gl.deleteTexture(texture);
+      this[field] = null;
+    }
   }
 
   private recreateResources(): void {

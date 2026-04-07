@@ -94,6 +94,9 @@ export class WebGl2DeferredPipeline {
       const pointSpotShadowTexture = this.shadowAtlasPass.getPointSpotAtlasDepthTexture();
       const pointSpotEntries = this.shadowAtlasPass.getPointSpotEntries();
       const cameraPosition = this.camera.getLocation();
+      const cameraViewMatrix = this.camera.getViewMatrix();
+      const cameraNear = this.camera.getNear();
+      const cameraFar = this.camera.getFar();
       if (albedoMetallicTexture && normalRoughnessTexture && emissiveAoTexture && worldPositionTexture) {
         this.lightingPass.render(
           scene,
@@ -106,6 +109,9 @@ export class WebGl2DeferredPipeline {
           directionalCascades,
           directionalShadowMapSize,
           cameraPosition,
+          cameraViewMatrix,
+          cameraNear,
+          cameraFar,
           pointSpotShadowTexture,
           pointSpotEntries,
         );

@@ -1,8 +1,7 @@
 export const DEFERRED_LIGHTING_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 
-#define MAX_SPOT_LIGHTS 8
-#define MAX_POINT_LIGHTS 4
+#define MAX_CLUSTER_LIGHTS_PER_PIXEL 128
 
 in vec2 vUv;
 
@@ -30,22 +29,25 @@ uniform float uShadowBias;
 uniform float uShadowStrength;
 uniform float uPcfRadius;
 
-uniform int uSpotLightCount;
-uniform vec4 uSpotLightPositionRange[MAX_SPOT_LIGHTS];
-uniform vec4 uSpotLightDirectionOuterCos[MAX_SPOT_LIGHTS];
-uniform vec4 uSpotLightColorIntensity[MAX_SPOT_LIGHTS];
-uniform float uSpotLightInnerCos[MAX_SPOT_LIGHTS];
-uniform float uSpotLightShadowEnabled[MAX_SPOT_LIGHTS];
-uniform mat4 uSpotLightShadowMatrix[MAX_SPOT_LIGHTS];
-uniform vec4 uSpotLightShadowRect[MAX_SPOT_LIGHTS];
-
-uniform int uPointLightCount;
-uniform vec4 uPointLightPositionRange[MAX_POINT_LIGHTS];
-uniform vec4 uPointLightColorIntensity[MAX_POINT_LIGHTS];
-uniform float uPointLightShadowEnabled[MAX_POINT_LIGHTS];
-uniform mat4 uPointLightShadowMatrix[MAX_POINT_LIGHTS * 6];
-uniform vec4 uPointLightShadowRect[MAX_POINT_LIGHTS * 6];
 uniform vec2 uPointSpotShadowTexelSize;
+uniform sampler2D uClusterRecords;
+uniform ivec2 uClusterRecordsSize;
+uniform sampler2D uClusterLightIndices;
+uniform ivec2 uClusterLightIndicesSize;
+uniform vec4 uClusterGrid;
+uniform vec4 uClusterDepth;
+uniform int uClusterMaxLightsPerPixel;
+uniform mat4 uCameraViewMatrix;
+uniform int uClusteredLightCount;
+uniform sampler2D uLightPositionRange;
+uniform sampler2D uLightColorType;
+uniform sampler2D uLightDirectionOuterCos;
+uniform sampler2D uLightExtra;
+uniform ivec2 uLightTextureSize;
+uniform sampler2D uShadowMatrixTexture;
+uniform ivec2 uShadowMatrixTextureSize;
+uniform sampler2D uShadowRectTexture;
+uniform ivec2 uShadowRectTextureSize;
 
 out vec4 outColor;
 
@@ -75,6 +77,45 @@ int selectPointFace(vec3 dir) {
     return dir.y >= 0.0 ? 2 : 3;
   }
   return dir.z >= 0.0 ? 4 : 5;
+}
+
+ivec2 linearToCoord(int index, ivec2 size) {
+  int x = index % size.x;
+  int y = index / size.x;
+  return ivec2(x, y);
+}
+
+float fetchLinearR(sampler2D textureRef, int index, ivec2 size) {
+  return texelFetch(textureRef, linearToCoord(index, size), 0).r;
+}
+
+vec2 fetchLinearRG(sampler2D textureRef, int index, ivec2 size) {
+  return texelFetch(textureRef, linearToCoord(index, size), 0).rg;
+}
+
+vec4 fetchLinearRGBA(sampler2D textureRef, int index, ivec2 size) {
+  return texelFetch(textureRef, linearToCoord(index, size), 0);
+}
+
+mat4 fetchShadowMatrix(int matrixIndex) {
+  int texelBase = matrixIndex * 4;
+  vec4 c0 = fetchLinearRGBA(uShadowMatrixTexture, texelBase + 0, uShadowMatrixTextureSize);
+  vec4 c1 = fetchLinearRGBA(uShadowMatrixTexture, texelBase + 1, uShadowMatrixTextureSize);
+  vec4 c2 = fetchLinearRGBA(uShadowMatrixTexture, texelBase + 2, uShadowMatrixTextureSize);
+  vec4 c3 = fetchLinearRGBA(uShadowMatrixTexture, texelBase + 3, uShadowMatrixTextureSize);
+  return mat4(c0, c1, c2, c3);
+}
+
+int depthToSlice(float viewDepth, float nearPlane, float farPlane, int sliceCount) {
+  float clampedNear = max(nearPlane, 0.0001);
+  float clampedFar = max(farPlane, clampedNear + 0.0001);
+  float depth = clamp(viewDepth, clampedNear, clampedFar);
+  float linearNormalized = (depth - clampedNear) / (clampedFar - clampedNear);
+  float logNear = log(clampedNear);
+  float logFar = log(clampedFar);
+  float logNormalized = (log(depth) - logNear) / max(logFar - logNear, 0.00001);
+  float hybrid = linearNormalized * 0.25 + logNormalized * 0.75;
+  return int(clamp(floor(hybrid * float(sliceCount)), 0.0, float(sliceCount - 1)));
 }
 
 void main() {
@@ -147,94 +188,95 @@ void main() {
 
   vec3 lighting = diffuse * (uAmbientStrength + ndl * uDirectionalLightIntensity * shadowFactor) * uDirectionalLightColor;
 
-  for (int i = 0; i < MAX_SPOT_LIGHTS; i += 1) {
-    if (i >= uSpotLightCount) {
+  int clustersX = int(max(1.0, uClusterGrid.x));
+  int clustersY = int(max(1.0, uClusterGrid.y));
+  int clustersZ = int(max(1.0, uClusterGrid.z));
+  float tileSizeX = max(1.0, uClusterDepth.z);
+  float tileSizeY = max(1.0, uClusterDepth.w);
+  int clusterX = int(clamp(floor(gl_FragCoord.x / tileSizeX), 0.0, float(clustersX - 1)));
+  int clusterY = int(clamp(floor(gl_FragCoord.y / tileSizeY), 0.0, float(clustersY - 1)));
+  vec3 viewPos = (uCameraViewMatrix * vec4(worldPos, 1.0)).xyz;
+  int clusterZ = depthToSlice(-viewPos.z, uClusterDepth.x, uClusterDepth.y, clustersZ);
+  int clusterIndex = clusterX + clusterY * clustersX + clusterZ * clustersX * clustersY;
+  vec2 clusterRecord = fetchLinearRG(uClusterRecords, clusterIndex, uClusterRecordsSize);
+  int listOffset = int(clusterRecord.x + 0.5);
+  int listCount = int(clusterRecord.y + 0.5);
+  int maxPerPixel = min(uClusterMaxLightsPerPixel, MAX_CLUSTER_LIGHTS_PER_PIXEL);
+  int lightLoopCount = min(listCount, maxPerPixel);
+
+  for (int i = 0; i < MAX_CLUSTER_LIGHTS_PER_PIXEL; i += 1) {
+    if (i >= lightLoopCount) {
       break;
     }
-    vec3 lightPos = uSpotLightPositionRange[i].xyz;
-    float lightRange = max(0.001, uSpotLightPositionRange[i].w);
+    int lightIndex = int(fetchLinearR(uClusterLightIndices, listOffset + i, uClusterLightIndicesSize) + 0.5);
+    if (lightIndex < 0 || lightIndex >= uClusteredLightCount) {
+      continue;
+    }
+
+    vec4 posRange = fetchLinearRGBA(uLightPositionRange, lightIndex, uLightTextureSize);
+    vec4 colorType = fetchLinearRGBA(uLightColorType, lightIndex, uLightTextureSize);
+    vec4 dirOuter = fetchLinearRGBA(uLightDirectionOuterCos, lightIndex, uLightTextureSize);
+    vec4 extra = fetchLinearRGBA(uLightExtra, lightIndex, uLightTextureSize);
+
+    vec3 lightPos = posRange.xyz;
+    float lightRange = max(0.001, posRange.w);
     vec3 toLight = lightPos - worldPos;
     float distanceToLight = length(toLight);
     if (distanceToLight > lightRange) {
       continue;
     }
-    vec3 lightDir = toLight / max(distanceToLight, 0.00001);
-    float atten = clamp(1.0 - distanceToLight / lightRange, 0.0, 1.0);
-    atten *= atten;
-
-    vec3 spotDir = normalize(uSpotLightDirectionOuterCos[i].xyz);
-    float outerCos = uSpotLightDirectionOuterCos[i].w;
-    float innerCos = uSpotLightInnerCos[i];
-    float coneCos = dot(-lightDir, spotDir);
-    float coneAtten = clamp((coneCos - outerCos) / max(0.0001, innerCos - outerCos), 0.0, 1.0);
-    if (coneAtten <= 0.0001) {
+    vec3 localLightDir = toLight / max(distanceToLight, 0.00001);
+    float ndlLocal = max(dot(normal, localLightDir), 0.0);
+    if (ndlLocal <= 0.0001) {
       continue;
     }
 
-    float ndlSpot = max(dot(normal, lightDir), 0.0);
-    if (ndlSpot <= 0.0001) {
-      continue;
+    float attenuation = clamp(1.0 - distanceToLight / lightRange, 0.0, 1.0);
+    attenuation *= attenuation;
+    float isSpot = colorType.a;
+    if (isSpot > 0.5) {
+      vec3 spotDir = normalize(dirOuter.xyz);
+      float outerCos = dirOuter.w;
+      float innerCos = extra.x;
+      float coneCos = dot(-localLightDir, spotDir);
+      float coneAtten = clamp((coneCos - outerCos) / max(0.0001, innerCos - outerCos), 0.0, 1.0);
+      if (coneAtten <= 0.0001) {
+        continue;
+      }
+      attenuation *= coneAtten;
     }
 
-    float spotShadowFactor = 1.0;
-    if (uSpotLightShadowEnabled[i] > 0.5) {
-      vec4 clip = uSpotLightShadowMatrix[i] * vec4(worldPos, 1.0);
+    float localShadowFactor = 1.0;
+    if (extra.z > 0.5 && extra.w >= 0.0) {
+      int shadowBaseIndex = int(extra.w + 0.5);
+      int matrixIndex = shadowBaseIndex;
+      if (isSpot <= 0.5) {
+        int face = selectPointFace(worldPos - lightPos);
+        matrixIndex = shadowBaseIndex + face;
+      }
+      mat4 shadowMatrix = fetchShadowMatrix(matrixIndex);
+      vec4 clip = shadowMatrix * vec4(worldPos, 1.0);
       vec3 ndc = clip.xyz / max(clip.w, 0.00001);
       vec2 uvLocal = ndc.xy * 0.5 + 0.5;
-      vec4 rect = uSpotLightShadowRect[i];
+      vec4 rect = fetchLinearRGBA(uShadowRectTexture, matrixIndex, uShadowRectTextureSize);
       vec2 uv = uvLocal * rect.xy + rect.zw;
       bool inBounds = uvLocal.x >= 0.0 && uvLocal.x <= 1.0 && uvLocal.y >= 0.0 && uvLocal.y <= 1.0;
       if (inBounds) {
         float receiverDepth = ndc.z - uShadowBias;
-        float shadowed = sampleShadowPcf(uPointSpotShadowAtlas, uv, receiverDepth, uPointSpotShadowTexelSize, clamp(uPcfRadius, 0.0, 2.0));
-        spotShadowFactor = mix(1.0, 1.0 - shadowed, clamp(uShadowStrength, 0.0, 1.0));
+        float shadowed = sampleShadowPcf(
+          uPointSpotShadowAtlas,
+          uv,
+          receiverDepth,
+          uPointSpotShadowTexelSize,
+          clamp(uPcfRadius, 0.0, 2.0)
+        );
+        localShadowFactor = mix(1.0, 1.0 - shadowed, clamp(uShadowStrength, 0.0, 1.0));
       }
     }
 
-    vec3 color = uSpotLightColorIntensity[i].rgb;
-    float intensity = uSpotLightColorIntensity[i].a;
-    lighting += diffuse * ndlSpot * atten * coneAtten * intensity * spotShadowFactor * color;
-  }
-
-  for (int i = 0; i < MAX_POINT_LIGHTS; i += 1) {
-    if (i >= uPointLightCount) {
-      break;
-    }
-    vec3 lightPos = uPointLightPositionRange[i].xyz;
-    float lightRange = max(0.001, uPointLightPositionRange[i].w);
-    vec3 toLight = lightPos - worldPos;
-    float distanceToLight = length(toLight);
-    if (distanceToLight > lightRange) {
-      continue;
-    }
-    vec3 lightDir = toLight / max(distanceToLight, 0.00001);
-    float ndlPoint = max(dot(normal, lightDir), 0.0);
-    if (ndlPoint <= 0.0001) {
-      continue;
-    }
-    float atten = clamp(1.0 - distanceToLight / lightRange, 0.0, 1.0);
-    atten *= atten;
-
-    float pointShadowFactor = 1.0;
-    if (uPointLightShadowEnabled[i] > 0.5) {
-      int face = selectPointFace(worldPos - lightPos);
-      int matrixIndex = i * 6 + face;
-      vec4 clip = uPointLightShadowMatrix[matrixIndex] * vec4(worldPos, 1.0);
-      vec3 ndc = clip.xyz / max(clip.w, 0.00001);
-      vec2 uvLocal = ndc.xy * 0.5 + 0.5;
-      vec4 rect = uPointLightShadowRect[matrixIndex];
-      vec2 uv = uvLocal * rect.xy + rect.zw;
-      bool inBounds = uvLocal.x >= 0.0 && uvLocal.x <= 1.0 && uvLocal.y >= 0.0 && uvLocal.y <= 1.0;
-      if (inBounds) {
-        float receiverDepth = ndc.z - uShadowBias;
-        float shadowed = sampleShadowPcf(uPointSpotShadowAtlas, uv, receiverDepth, uPointSpotShadowTexelSize, clamp(uPcfRadius, 0.0, 2.0));
-        pointShadowFactor = mix(1.0, 1.0 - shadowed, clamp(uShadowStrength, 0.0, 1.0));
-      }
-    }
-
-    vec3 color = uPointLightColorIntensity[i].rgb;
-    float intensity = uPointLightColorIntensity[i].a;
-    lighting += diffuse * ndlPoint * atten * intensity * pointShadowFactor * color;
+    vec3 localColor = colorType.rgb;
+    float localIntensity = extra.y;
+    lighting += diffuse * ndlLocal * attenuation * localIntensity * localShadowFactor * localColor;
   }
   vec3 finalColor = lighting + specular + emissiveAo.rgb;
 
