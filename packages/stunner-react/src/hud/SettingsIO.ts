@@ -1,0 +1,236 @@
+import {
+  createRendererConfig,
+  type AmbientOcclusionConfig,
+  type BloomConfig,
+  type ClusteredConfig,
+  type ColorGradingConfig,
+  type DepthOfFieldConfig,
+  type EmissiveEffectsConfig,
+  type EnvironmentConfig,
+  type FogConfig,
+  type GlobalIlluminationConfig,
+  type LightBudgetConfig,
+  type MotionBlurConfig,
+  type ScreenSpaceReflectionsConfig,
+  type ShadowConfig,
+  type VisibilityConfig,
+} from '@stunner/core/renderer/config/RendererConfig';
+import { DEBUG_VIEWS, type DebugView } from '@stunner/core/renderer/debug/RuntimeControls';
+
+export type SliderBounds = {
+  min: number;
+  max: number;
+  step: number;
+};
+
+export type PanelSettings = {
+  clustered: ClusteredConfig;
+  lights: LightBudgetConfig;
+  shadows: ShadowConfig;
+  ambientOcclusion: AmbientOcclusionConfig;
+  bloom: BloomConfig;
+  emissiveEffects: EmissiveEffectsConfig;
+  screenSpaceReflections: ScreenSpaceReflectionsConfig;
+  depthOfField: DepthOfFieldConfig;
+  colorGrading: ColorGradingConfig;
+  motionBlur: MotionBlurConfig;
+  fog: FogConfig;
+  environment: EnvironmentConfig;
+  globalIllumination: GlobalIlluminationConfig;
+  visibility: VisibilityConfig;
+};
+
+export type SettingsPayload = {
+  version?: 1;
+  debugView?: DebugView;
+  panelSettings?: Partial<PanelSettings>;
+  sliderBounds?: Record<string, SliderBounds>;
+};
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+};
+
+const deepMerge = <T extends Record<string, unknown>>(base: T, patch: Record<string, unknown>): T => {
+  const output: Record<string, unknown> = {
+    ...base,
+  };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      continue;
+    }
+    const baseValue = output[key];
+    if (isPlainObject(baseValue) && isPlainObject(value)) {
+      output[key] = deepMerge(baseValue, value);
+      continue;
+    }
+    output[key] = value;
+  }
+  return output as T;
+};
+
+const setNestedValue = (target: Record<string, unknown>, path: string[], value: unknown): void => {
+  if (path.length === 0) {
+    return;
+  }
+  let current = target;
+  for (let index = 0; index < path.length - 1; index += 1) {
+    const segment = path[index];
+    const existing = current[segment];
+    if (isPlainObject(existing)) {
+      current = existing;
+      continue;
+    }
+    current[segment] = {};
+    current = current[segment] as Record<string, unknown>;
+  }
+  current[path[path.length - 1]] = value;
+};
+
+export const createDefaultPanelSettings = (): PanelSettings => {
+  const base = createRendererConfig('high');
+  return {
+    clustered: {
+      ...base.clustered,
+    },
+    lights: {
+      ...base.lights,
+    },
+    shadows: {
+      ...base.shadows,
+    },
+    ambientOcclusion: {
+      ...base.ambientOcclusion,
+    },
+    bloom: {
+      ...base.bloom,
+    },
+    emissiveEffects: {
+      ...base.emissiveEffects,
+    },
+    screenSpaceReflections: {
+      ...base.screenSpaceReflections,
+    },
+    depthOfField: {
+      ...base.depthOfField,
+    },
+    colorGrading: {
+      ...base.colorGrading,
+    },
+    motionBlur: {
+      ...base.motionBlur,
+    },
+    fog: {
+      ...base.fog,
+    },
+    environment: {
+      ...base.environment,
+    },
+    globalIllumination: {
+      ...base.globalIllumination,
+    },
+    visibility: {
+      ...base.visibility,
+    },
+  };
+};
+
+export const createDefaultSettingsPayload = (): Required<SettingsPayload> => {
+  return {
+    version: 1,
+    debugView: 'off',
+    panelSettings: createDefaultPanelSettings(),
+    sliderBounds: {},
+  };
+};
+
+export const applyPanelSettingsPatch = (
+  current: PanelSettings,
+  patch: Partial<PanelSettings>,
+): PanelSettings => {
+  return deepMerge(current as unknown as Record<string, unknown>, patch as unknown as Record<string, unknown>) as PanelSettings;
+};
+
+export const mergeSettingsPayload = (
+  current: Required<SettingsPayload>,
+  incoming: SettingsPayload,
+): Required<SettingsPayload> => {
+  const nextDebugView =
+    incoming.debugView && DEBUG_VIEWS.includes(incoming.debugView)
+      ? incoming.debugView
+      : current.debugView;
+  return {
+    version: 1,
+    debugView: nextDebugView,
+    panelSettings: incoming.panelSettings
+      ? applyPanelSettingsPatch(current.panelSettings as PanelSettings, incoming.panelSettings)
+      : current.panelSettings,
+    sliderBounds: incoming.sliderBounds
+      ? deepMerge(
+        current.sliderBounds as Record<string, unknown>,
+        incoming.sliderBounds as Record<string, unknown>,
+      ) as Record<string, SliderBounds>
+      : current.sliderBounds,
+  };
+};
+
+export const parseSettingsPayloadJson = (serialized: string): SettingsPayload => {
+  const parsed = JSON.parse(serialized) as unknown;
+  if (!isPlainObject(parsed)) {
+    return {};
+  }
+  return parsed as SettingsPayload;
+};
+
+export const importSettingsFromObject = (
+  current: Required<SettingsPayload>,
+  incoming: SettingsPayload,
+): Required<SettingsPayload> => {
+  return mergeSettingsPayload(current, incoming);
+};
+
+export const importSettingsFromJson = (
+  current: Required<SettingsPayload>,
+  serialized: string,
+): Required<SettingsPayload> => {
+  return mergeSettingsPayload(current, parseSettingsPayloadJson(serialized));
+};
+
+export const exportPanelSettingsPathObject = (path: string[], value: unknown): SettingsPayload => {
+  const panelSettings: Record<string, unknown> = {};
+  setNestedValue(panelSettings, path, value);
+  return {
+    panelSettings: panelSettings as Partial<PanelSettings>,
+  };
+};
+
+export const exportPanelSettingsPathJson = (path: string[], value: unknown, space = 2): string => {
+  return JSON.stringify(exportPanelSettingsPathObject(path, value), null, space);
+};
+
+export const exportSettingsObject = (settings: Required<SettingsPayload>): Required<SettingsPayload> => {
+  return {
+    version: 1,
+    debugView: settings.debugView,
+    panelSettings: settings.panelSettings,
+    sliderBounds: settings.sliderBounds,
+  };
+};
+
+export const exportSettingsJson = (settings: Required<SettingsPayload>, space = 2): string => {
+  return JSON.stringify(exportSettingsObject(settings), null, space);
+};
+
+export const getPanelSettingsAtPath = (panelSettings: PanelSettings, path: string[]): unknown => {
+  if (path.length === 0) {
+    return panelSettings;
+  }
+  let current: unknown = panelSettings;
+  for (const segment of path) {
+    if (!isPlainObject(current) || !(segment in current)) {
+      return undefined;
+    }
+    current = current[segment];
+  }
+  return current;
+};

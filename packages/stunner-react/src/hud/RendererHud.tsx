@@ -8,24 +8,21 @@ import {
 import {
   createRendererConfig,
   type AmbientOcclusionConfig,
-  type BloomConfig,
-  type ClusteredConfig,
-  type ColorGradingConfig,
-  type DepthOfFieldConfig,
-  type EmissiveEffectsConfig,
-  type EnvironmentConfig,
-  type FogConfig,
-  type LightBudgetConfig,
-  type GlobalIlluminationConfig,
-  type MotionBlurConfig,
   type RendererConfig,
   type ScreenSpaceReflectionsConfig,
   type ShadowConfig,
   type ShadowFilter,
   type ShadowTechnique,
   type Tonemapper,
-  type VisibilityConfig,
 } from '@stunner/core/renderer/config/RendererConfig';
+import {
+  createDefaultPanelSettings,
+  exportPanelSettingsPathObject,
+  parseSettingsPayloadJson,
+  type PanelSettings,
+  type SettingsPayload,
+  type SliderBounds,
+} from './SettingsIO';
 
 export type CameraTelemetry = {
   location: [number, number, number];
@@ -48,36 +45,6 @@ const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'hig
 const SSR_QUALITIES: ScreenSpaceReflectionsConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
 const BACKEND_OPTIONS: RenderBackend[] = ['webgpu', 'webgl2'];
-
-type SliderBounds = {
-  min: number;
-  max: number;
-  step: number;
-};
-
-type PanelSettings = {
-  clustered: ClusteredConfig;
-  lights: LightBudgetConfig;
-  shadows: ShadowConfig;
-  ambientOcclusion: AmbientOcclusionConfig;
-  bloom: BloomConfig;
-  emissiveEffects: EmissiveEffectsConfig;
-  screenSpaceReflections: ScreenSpaceReflectionsConfig;
-  depthOfField: DepthOfFieldConfig;
-  colorGrading: ColorGradingConfig;
-  motionBlur: MotionBlurConfig;
-  fog: FogConfig;
-  environment: EnvironmentConfig;
-  globalIllumination: GlobalIlluminationConfig;
-  visibility: VisibilityConfig;
-};
-
-type SettingsPayload = {
-  version: 1;
-  debugView: DebugView;
-  panelSettings: PanelSettings;
-  sliderBounds: Record<string, SliderBounds>;
-};
 
 type RendererHudProps = {
   renderBackend: RenderBackend;
@@ -209,80 +176,6 @@ const sliderValueFromEvent = (value: string, fallback: number): number => {
     return fallback;
   }
   return parsed;
-};
-
-const setNestedValue = (target: Record<string, unknown>, path: string[], value: unknown): void => {
-  if (path.length === 0) {
-    return;
-  }
-  let current: Record<string, unknown> = target;
-  for (let index = 0; index < path.length - 1; index += 1) {
-    const segment = path[index];
-    const existing = current[segment];
-    if (typeof existing === 'object' && existing !== null && !Array.isArray(existing)) {
-      current = existing as Record<string, unknown>;
-      continue;
-    }
-    current[segment] = {};
-    current = current[segment] as Record<string, unknown>;
-  }
-  current[path[path.length - 1]] = value;
-};
-
-const createPanelSettingsPayload = (path: string[], value: unknown): Partial<SettingsPayload> => {
-  const panelSettings: Record<string, unknown> = {};
-  setNestedValue(panelSettings, path, value);
-  return {
-    panelSettings: panelSettings as PanelSettings,
-  };
-};
-
-const createDefaultPanelSettings = (): PanelSettings => {
-  const base = createRendererConfig('high');
-  return {
-    clustered: {
-      ...base.clustered,
-    },
-    lights: {
-      ...base.lights,
-    },
-    shadows: {
-      ...base.shadows,
-    },
-    ambientOcclusion: {
-      ...base.ambientOcclusion,
-    },
-    bloom: {
-      ...base.bloom,
-    },
-    emissiveEffects: {
-      ...base.emissiveEffects,
-    },
-    screenSpaceReflections: {
-      ...base.screenSpaceReflections,
-    },
-    depthOfField: {
-      ...base.depthOfField,
-    },
-    colorGrading: {
-      ...base.colorGrading,
-    },
-    motionBlur: {
-      ...base.motionBlur,
-    },
-    fog: {
-      ...base.fog,
-    },
-    environment: {
-      ...base.environment,
-    },
-    globalIllumination: {
-      ...base.globalIllumination,
-    },
-    visibility: {
-      ...base.visibility,
-    },
-  };
 };
 
 type SliderControlProps = {
@@ -484,7 +377,7 @@ export const RendererHud = ({
   }, [debugView, panelSettings, saveJsonPayload, sliderBounds]);
 
   const exportPanelSettingsPath = useCallback(async (path: string[], value: unknown, nameHint: string) => {
-    const payload = createPanelSettingsPayload(path, value);
+    const payload = exportPanelSettingsPathObject(path, value);
     await saveJsonPayload(payload, `stunner-${nameHint}.json`);
   }, [saveJsonPayload]);
 
@@ -710,7 +603,7 @@ export const RendererHud = ({
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result ?? '{}')) as Partial<SettingsPayload>;
+        const parsed = parseSettingsPayloadJson(String(reader.result ?? '{}'));
         applyImportedSettings(parsed);
       } catch (error: unknown) {
         console.warn('Failed to import settings JSON.', error);
