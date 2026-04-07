@@ -9,6 +9,7 @@ export type ClusterDebugView =
   | 'gbuffer-normals'
   | 'gbuffer-depth'
   | 'deferred-lighting'
+  | 'ssao-buffer'
   | 'emissive-buffer';
 export type ShadowFilter = 'hard' | 'pcf-3x3' | 'pcf-5x5';
 export type ShadowTechnique = 'approximate' | 'shadow-map';

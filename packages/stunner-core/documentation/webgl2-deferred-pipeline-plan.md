@@ -6,6 +6,8 @@
 
 | Date | Phase | Summary |
 |------|-------|---------|
+| 2026-04-07 | Phase 4a | Fixed SSAO occlusion sign/weighting so AO darkens only against closer depth samples, preventing near-black final output in scenes like Sponza. |
+| 2026-04-07 | Phase 4 | Corrected WebGL2 `deferred-lighting` debug view routing to show raw lighting target (pre post-stack), with `off` retaining post-processed output chain. |
 | 2026-04-07 | Phase 4c | Refined emissive effects: added temporal accumulation history buffer for visible trails and switched light shafts from fixed UV anchoring to projected key-light screen UV derived from camera/view-projection. |
 | 2026-04-07 | Phase 4c | Added `EmissiveEffectsPass` for WebGL2 with emissive extract/blur/compose stages and optional light shafts pass; integrated into deferred presentation pipeline after bloom when enabled. |
 | 2026-04-07 | Phase 4b | Added `BloomPass` for WebGL2 with threshold/knee prefilter, iterative separable blur, and composition; integrated into deferred presentation pipeline after AO when enabled. |

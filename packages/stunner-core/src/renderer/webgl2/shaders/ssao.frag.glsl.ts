@@ -47,15 +47,16 @@ void main() {
     float sampleLinear = linearizeDepth(sampleDepth, uNearFar.x, uNearFar.y);
 
     float rangeWeight = smoothstep(0.0, 1.0, uRadius / max(0.0001, abs(sampleLinear - centerLinear)));
-    float delta = sampleLinear - centerLinear;
-    float horizon = max(0.0, delta * 0.5 + 0.001);
+    float delta = centerLinear - sampleLinear;
+    float horizon = max(0.0, delta - 0.001);
     float normalWeight = max(0.0, dot(normal, normalize(vec3(dir, 0.5))));
 
     occlusion += horizon * rangeWeight * normalWeight;
     weight += rangeWeight;
   }
 
-  float ao = 1.0 - clamp((occlusion / max(0.0001, weight)) * uIntensity, 0.0, 1.0);
+  float occlusionFactor = clamp((occlusion / max(0.0001, weight)) * uIntensity * 0.75, 0.0, 0.8);
+  float ao = 1.0 - occlusionFactor;
   outColor = vec4(vec3(ao), 1.0);
 }
 `;

@@ -11,6 +11,7 @@ export type WebGl2DebugView =
   | 'gbuffer-normals'
   | 'gbuffer-depth'
   | 'deferred-lighting'
+  | 'ssao-buffer'
   | 'emissive-buffer';
 export type DebugView = WebGpuDebugView | WebGl2DebugView;
 export type RuntimeFeatureToggles = {
@@ -32,6 +33,7 @@ export const WEBGL2_DEBUG_VIEWS: WebGl2DebugView[] = [
   'gbuffer-normals',
   'gbuffer-depth',
   'deferred-lighting',
+  'ssao-buffer',
   'emissive-buffer',
 ];
 export const DEBUG_VIEWS: DebugView[] = [...new Set<DebugView>([...WEBGPU_DEBUG_VIEWS, ...WEBGL2_DEBUG_VIEWS])];

@@ -28,6 +28,7 @@ WebGL2 debug views:
 - `gbuffer-normals`
 - `gbuffer-depth`
 - `deferred-lighting`
+- `ssao-buffer`
 - `emissive-buffer`
 
 Runtime API helpers:

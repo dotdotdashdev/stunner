@@ -31,6 +31,8 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Phase 4c foundation is active: `EmissiveEffectsPass` runs emissive extract + blur + compose when `emissiveEffects.enabled`, with optional light shafts enabled via `emissiveEffects.lightShafts.enabled` and integrated after bloom in deferred presentation.
 - Emissive trails now use a temporal accumulation history buffer (ping-pong) driven by `emissiveEffects.trailLength`, instead of single-frame blur-only composition.
 - Light shafts now use projected key-light screen UV derived from camera view-projection and active directional light/config direction, replacing the fixed placeholder UV.
+- SSAO depth relation was corrected to occlude only when neighbor samples are closer than the center sample; this prevents whole-scene darkening in large enclosed scenes (for example Sponza).
+- `deferred-lighting` debug view now shows raw lighting target output (pre post-stack) while `off` continues to show the post-processed chain.
 
 ## Design goals
 
@@ -58,6 +60,7 @@ The WebGL2 HUD exposes deferred-buffer-oriented debug views:
 - `gbuffer-normals`
 - `gbuffer-depth`
 - `deferred-lighting`
+- `ssao-buffer`
 - `emissive-buffer`
 
 During Phase 0 scaffolding these views are currently represented with distinct fallback clear output while full pass-level visualizations are implemented incrementally.

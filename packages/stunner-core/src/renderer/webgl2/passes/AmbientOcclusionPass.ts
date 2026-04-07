@@ -158,6 +158,10 @@ export class AmbientOcclusionPass {
     return this.composeTexture;
   }
 
+  getOcclusionTexture(): WebGLTexture | null {
+    return this.blurTexture;
+  }
+
   dispose(): void {
     if (this.aoFramebuffer) {
       this.gl.deleteFramebuffer(this.aoFramebuffer);

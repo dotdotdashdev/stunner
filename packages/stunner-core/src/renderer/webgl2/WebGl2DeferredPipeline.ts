@@ -19,6 +19,7 @@ const WEBGL2_DEBUG_MODES: Record<string, { attachment: 0 | 1 | 2 | 3; depth: boo
   'gbuffer-albedo': { attachment: 0, depth: false },
   'gbuffer-normals': { attachment: 1, depth: false },
   'gbuffer-depth': { attachment: 0, depth: true },
+  'ssao-buffer': { attachment: 0, depth: false },
   'emissive-buffer': { attachment: 2, depth: false },
 };
 
@@ -156,7 +157,11 @@ export class WebGl2DeferredPipeline {
         cpuTimeMs: performance.now() - lightingStart,
       });
 
-      if (config.ambientOcclusion.enabled && normalRoughnessTexture && this.gBufferPass.getDepthTexture()) {
+      const shouldRunAo =
+        (config.ambientOcclusion.enabled || config.clustered.debugView === 'ssao-buffer')
+        && normalRoughnessTexture
+        && this.gBufferPass.getDepthTexture();
+      if (shouldRunAo) {
         const aoStart = performance.now();
         const lightingTexture = this.lightingPass.getColorTexture();
         const depthTexture = this.gBufferPass.getDepthTexture();
@@ -250,9 +255,13 @@ export class WebGl2DeferredPipeline {
       ? this.emissiveEffectsPass.getCompositedTexture()
       : null;
     const deferredColorTexture = emissiveTexture ?? bloomTexture ?? aoTexture ?? this.lightingPass.getColorTexture();
-    const selectedColorTexture = config.clustered.debugView === 'off' || config.clustered.debugView === 'deferred-lighting'
+    const selectedColorTexture = config.clustered.debugView === 'off'
       ? deferredColorTexture
-      : this.gBufferPass.getAttachment(mode.attachment);
+      : config.clustered.debugView === 'deferred-lighting'
+        ? this.lightingPass.getColorTexture()
+        : config.clustered.debugView === 'ssao-buffer'
+          ? this.ambientOcclusionPass.getOcclusionTexture()
+          : this.gBufferPass.getAttachment(mode.attachment);
     const depthTexture = this.gBufferPass.getDepthTexture();
     if (!selectedColorTexture || !depthTexture) {
       const clearColor = config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY;
