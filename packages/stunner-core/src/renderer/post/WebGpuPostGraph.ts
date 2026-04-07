@@ -2852,11 +2852,12 @@ export class WebGpuPostGraph {
     const environmentSpecularStrength = Math.max(0, config.lightingTuning.environmentSpecularStrength);
     const shadowMinVisibility = Math.max(0, Math.min(1, config.lightingTuning.shadowMinVisibility));
 
-    const shaftsEnabled = config.lightShafts.enabled ? 1 : 0;
-    const shaftsIntensity = sanitizeScalar(config.lightShafts.intensity, 0.8, 0, 8);
-    const shaftsDecay = sanitizeScalar(config.lightShafts.decay, 1.1, 0, 8);
-    const shaftsSamples = sanitizeScalar(config.lightShafts.sampleCount, 48, 1, 128);
-    const shaftsThreshold = sanitizeScalar(config.lightShafts.threshold, 1.0, 0, 16);
+    const shafts = config.emissiveEffects.lightShafts;
+    const shaftsEnabled = config.emissiveEffects.enabled && shafts.enabled ? 1 : 0;
+    const shaftsIntensity = sanitizeScalar(shafts.intensity, 0.8, 0, 8);
+    const shaftsDecay = sanitizeScalar(shafts.decay, 1.1, 0, 8);
+    const shaftsSamples = sanitizeScalar(shafts.sampleCount, 48, 1, 128);
+    const shaftsThreshold = sanitizeScalar(shafts.threshold, 1.0, 0, 16);
     const emissiveEffectsEnabled = config.emissiveEffects.enabled;
     const emissiveEffectsTrailLength = sanitizeScalar(config.emissiveEffects.trailLength, 0.82, 0, 0.9995);
     const emissiveEffectsBlur = sanitizeScalar(config.emissiveEffects.blur, 1.2, 0, 4);

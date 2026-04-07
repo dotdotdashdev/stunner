@@ -17,7 +17,6 @@ import {
   type FogConfig,
   type LightBudgetConfig,
   type LightingTuningConfig,
-  type LightShaftsConfig,
   type MotionBlurConfig,
   type RendererConfig,
   type ScreenSpaceReflectionsConfig,
@@ -67,7 +66,6 @@ type PanelSettings = {
   depthOfField: DepthOfFieldConfig;
   colorGrading: ColorGradingConfig;
   motionBlur: MotionBlurConfig;
-  lightShafts: LightShaftsConfig;
   fog: FogConfig;
   environment: EnvironmentConfig;
   lightingTuning: LightingTuningConfig;
@@ -246,9 +244,6 @@ const createDefaultPanelSettings = (): PanelSettings => {
     motionBlur: {
       ...base.motionBlur,
     },
-    lightShafts: {
-      ...base.lightShafts,
-    },
     fog: {
       ...base.fog,
     },
@@ -417,6 +412,10 @@ export const RendererHud = ({
   }, [debugView, panelSettings, sliderBounds]);
 
   const applyImportedSettings = useCallback((parsed: Partial<SettingsPayload>) => {
+    const legacyLightShafts = (parsed as {
+      panelSettings?: { lightShafts?: RendererConfig['emissiveEffects']['lightShafts'] };
+    }).panelSettings?.lightShafts;
+
     const legacyShadowTechniqueCandidate = (parsed as {
       panelSettings?: { shadows?: { technique?: unknown } };
     }).panelSettings?.shadows?.technique;
@@ -430,7 +429,6 @@ export const RendererHud = ({
     if (parsed.panelSettings) {
       updatePanelSettings((current) => ({
         ...current,
-        ...parsed.panelSettings,
         shadows: {
           ...current.shadows,
           ...parsed.panelSettings?.shadows,
@@ -470,6 +468,11 @@ export const RendererHud = ({
         emissiveEffects: {
           ...current.emissiveEffects,
           ...parsed.panelSettings?.emissiveEffects,
+          lightShafts: {
+            ...current.emissiveEffects.lightShafts,
+            ...legacyLightShafts,
+            ...parsed.panelSettings?.emissiveEffects?.lightShafts,
+          },
         },
         screenSpaceReflections: {
           ...current.screenSpaceReflections,
@@ -486,10 +489,6 @@ export const RendererHud = ({
         motionBlur: {
           ...current.motionBlur,
           ...parsed.panelSettings?.motionBlur,
-        },
-        lightShafts: {
-          ...current.lightShafts,
-          ...parsed.panelSettings?.lightShafts,
         },
         fog: {
           ...current.fog,
@@ -588,6 +587,13 @@ export const RendererHud = ({
         trailLength: clamp(panelSettings.emissiveEffects.trailLength, 0, 0.9995),
         blur: clamp(panelSettings.emissiveEffects.blur, 0, 4),
         boost: clamp(panelSettings.emissiveEffects.boost, 0, 30),
+        lightShafts: {
+          enabled: panelSettings.emissiveEffects.enabled && panelSettings.emissiveEffects.lightShafts.enabled,
+          intensity: Math.max(0, panelSettings.emissiveEffects.lightShafts.intensity),
+          decay: Math.max(0, panelSettings.emissiveEffects.lightShafts.decay),
+          sampleCount: Math.max(1, Math.round(panelSettings.emissiveEffects.lightShafts.sampleCount)),
+          threshold: Math.max(0, panelSettings.emissiveEffects.lightShafts.threshold),
+        },
       },
       screenSpaceReflections: {
         ...panelSettings.screenSpaceReflections,
@@ -596,13 +602,6 @@ export const RendererHud = ({
       depthOfField: panelSettings.depthOfField,
       colorGrading: panelSettings.colorGrading,
       motionBlur: panelSettings.motionBlur,
-      lightShafts: {
-        enabled: panelSettings.lightShafts.enabled,
-        intensity: Math.max(0, panelSettings.lightShafts.intensity),
-        decay: Math.max(0, panelSettings.lightShafts.decay),
-        sampleCount: Math.max(1, Math.round(panelSettings.lightShafts.sampleCount)),
-        threshold: Math.max(0, panelSettings.lightShafts.threshold),
-      },
       lightingTuning: {
         keyLightEnabled: panelSettings.lightingTuning.keyLightEnabled,
         keyLightSourceVisible: panelSettings.lightingTuning.keyLightSourceVisible,
@@ -833,6 +832,19 @@ export const RendererHud = ({
           <SliderControl id="emissive-effects-trail-length" label="Trail Length" value={panelSettings.emissiveEffects.trailLength} bounds={sliderBounds.emissiveEffectsTrailLength} onBoundsChange={(side, value) => setBoundsValue('emissiveEffectsTrailLength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, trailLength: clamp(value, 0, 0.9995) } }))} />
           <SliderControl id="emissive-effects-blur" label="Blur" value={panelSettings.emissiveEffects.blur} bounds={sliderBounds.emissiveEffectsBlur} onBoundsChange={(side, value) => setBoundsValue('emissiveEffectsBlur', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, blur: clamp(value, 0, 4) } }))} />
           <SliderControl id="emissive-effects-boost" label="Boost" value={panelSettings.emissiveEffects.boost} bounds={sliderBounds.emissiveEffectsBoost} onBoundsChange={(side, value) => setBoundsValue('emissiveEffectsBoost', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, boost: clamp(value, 0, 30) } }))} />
+          <details className="hud-sub-disclosure">
+            <summary>Light Shafts</summary>
+            <div className="sub-disclosure-content">
+              <label className="checkbox-row">
+                <input type="checkbox" checked={panelSettings.emissiveEffects.lightShafts.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, enabled: event.target.checked } } }))} />
+                <span>Enabled</span>
+              </label>
+              <SliderControl id="light-shafts-intensity" label="Intensity" value={panelSettings.emissiveEffects.lightShafts.intensity} bounds={sliderBounds.lightShaftsIntensity} onBoundsChange={(side, value) => setBoundsValue('lightShaftsIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, intensity: Math.max(0, value) } } }))} />
+              <SliderControl id="light-shafts-decay" label="Decay" value={panelSettings.emissiveEffects.lightShafts.decay} bounds={sliderBounds.lightShaftsDecay} onBoundsChange={(side, value) => setBoundsValue('lightShaftsDecay', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, decay: Math.max(0, value) } } }))} />
+              <SliderControl id="light-shafts-samples" label="Radial Samples" value={panelSettings.emissiveEffects.lightShafts.sampleCount} bounds={sliderBounds.lightShaftsSampleCount} onBoundsChange={(side, value) => setBoundsValue('lightShaftsSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, sampleCount: Math.max(1, Math.round(value)) } } }))} />
+              <SliderControl id="light-shafts-threshold" label="Source Threshold" value={panelSettings.emissiveEffects.lightShafts.threshold} bounds={sliderBounds.lightShaftsThreshold} onBoundsChange={(side, value) => setBoundsValue('lightShaftsThreshold', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, threshold: Math.max(0, value) } } }))} />
+            </div>
+          </details>
         </div>
       </details>
 
@@ -961,6 +973,10 @@ export const RendererHud = ({
       <details className="hud-disclosure">
         <summary>Global Illumination</summary>
         <div className="disclosure-content">
+          <SliderControl id="lighting-fill-strength" label="Fill Light Strength" value={panelSettings.lightingTuning.fillLightStrength} bounds={sliderBounds.lightingFillStrength} onBoundsChange={(side, value) => setBoundsValue('lightingFillStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, fillLightStrength: Math.max(0, value) } }))} />
+          <SliderControl id="lighting-ambient-strength" label="Ambient Strength" value={panelSettings.lightingTuning.ambientStrength} bounds={sliderBounds.lightingAmbientStrength} onBoundsChange={(side, value) => setBoundsValue('lightingAmbientStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, ambientStrength: Math.max(0, value) } }))} />
+          <SliderControl id="lighting-env-spec-strength" label="Env Specular Strength" value={panelSettings.lightingTuning.environmentSpecularStrength} bounds={sliderBounds.lightingEnvironmentSpecularStrength} onBoundsChange={(side, value) => setBoundsValue('lightingEnvironmentSpecularStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, environmentSpecularStrength: Math.max(0, value) } }))} />
+          <SliderControl id="lighting-shadow-min" label="Shadow Min Visibility" value={panelSettings.lightingTuning.shadowMinVisibility} bounds={sliderBounds.lightingShadowMinVisibility} onBoundsChange={(side, value) => setBoundsValue('lightingShadowMinVisibility', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, shadowMinVisibility: clamp(value, 0, 1) } }))} />
           <details className="hud-sub-disclosure">
             <summary>Key Light</summary>
             <div className="sub-disclosure-content">
@@ -1020,10 +1036,6 @@ export const RendererHud = ({
               </details>
             </div>
           </details>
-          <SliderControl id="lighting-fill-strength" label="Fill Light Strength" value={panelSettings.lightingTuning.fillLightStrength} bounds={sliderBounds.lightingFillStrength} onBoundsChange={(side, value) => setBoundsValue('lightingFillStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, fillLightStrength: Math.max(0, value) } }))} />
-          <SliderControl id="lighting-ambient-strength" label="Ambient Strength" value={panelSettings.lightingTuning.ambientStrength} bounds={sliderBounds.lightingAmbientStrength} onBoundsChange={(side, value) => setBoundsValue('lightingAmbientStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, ambientStrength: Math.max(0, value) } }))} />
-          <SliderControl id="lighting-env-spec-strength" label="Env Specular Strength" value={panelSettings.lightingTuning.environmentSpecularStrength} bounds={sliderBounds.lightingEnvironmentSpecularStrength} onBoundsChange={(side, value) => setBoundsValue('lightingEnvironmentSpecularStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, environmentSpecularStrength: Math.max(0, value) } }))} />
-          <SliderControl id="lighting-shadow-min" label="Shadow Min Visibility" value={panelSettings.lightingTuning.shadowMinVisibility} bounds={sliderBounds.lightingShadowMinVisibility} onBoundsChange={(side, value) => setBoundsValue('lightingShadowMinVisibility', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightingTuning: { ...current.lightingTuning, shadowMinVisibility: clamp(value, 0, 1) } }))} />
         </div>
       </details>
 
@@ -1043,20 +1055,6 @@ export const RendererHud = ({
           <SliderControl id="grading-saturation" label="Saturation" value={panelSettings.colorGrading.saturation} bounds={sliderBounds.gradingSaturation} onBoundsChange={(side, value) => setBoundsValue('gradingSaturation', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, saturation: Math.max(0, value) } }))} />
           <SliderControl id="grading-temperature" label="Temperature" value={panelSettings.colorGrading.temperature} bounds={sliderBounds.gradingTemperature} onBoundsChange={(side, value) => setBoundsValue('gradingTemperature', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, temperature: value } }))} />
           <SliderControl id="grading-tint" label="Tint" value={panelSettings.colorGrading.tint} bounds={sliderBounds.gradingTint} onBoundsChange={(side, value) => setBoundsValue('gradingTint', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, tint: value } }))} />
-        </div>
-      </details>
-
-      <details className="hud-disclosure">
-        <summary>Light Shafts</summary>
-        <div className="disclosure-content">
-          <label className="checkbox-row">
-            <input type="checkbox" checked={panelSettings.lightShafts.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, lightShafts: { ...current.lightShafts, enabled: event.target.checked } }))} />
-            <span>Enabled</span>
-          </label>
-          <SliderControl id="light-shafts-intensity" label="Intensity" value={panelSettings.lightShafts.intensity} bounds={sliderBounds.lightShaftsIntensity} onBoundsChange={(side, value) => setBoundsValue('lightShaftsIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightShafts: { ...current.lightShafts, intensity: Math.max(0, value) } }))} />
-          <SliderControl id="light-shafts-decay" label="Decay" value={panelSettings.lightShafts.decay} bounds={sliderBounds.lightShaftsDecay} onBoundsChange={(side, value) => setBoundsValue('lightShaftsDecay', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightShafts: { ...current.lightShafts, decay: Math.max(0, value) } }))} />
-          <SliderControl id="light-shafts-samples" label="Radial Samples" value={panelSettings.lightShafts.sampleCount} bounds={sliderBounds.lightShaftsSampleCount} onBoundsChange={(side, value) => setBoundsValue('lightShaftsSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightShafts: { ...current.lightShafts, sampleCount: Math.max(1, Math.round(value)) } }))} />
-          <SliderControl id="light-shafts-threshold" label="Source Threshold" value={panelSettings.lightShafts.threshold} bounds={sliderBounds.lightShaftsThreshold} onBoundsChange={(side, value) => setBoundsValue('lightShaftsThreshold', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, lightShafts: { ...current.lightShafts, threshold: Math.max(0, value) } }))} />
         </div>
       </details>
 

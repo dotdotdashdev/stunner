@@ -397,7 +397,7 @@ export class PostProcessingGraph {
     });
     this.graph.addPass({
       name: 'light-shafts',
-      enabled: (config) => config.lightShafts.enabled,
+      enabled: (config) => config.emissiveEffects.enabled && config.emissiveEffects.lightShafts.enabled,
       reads: [
         { name: 'hdr-color', usage: 'read' },
         { name: 'scene-highlight', usage: 'read' },
@@ -412,7 +412,7 @@ export class PostProcessingGraph {
           return;
         }
         const highlight = context.resources.get<number>('scene-highlight') ?? 0;
-        const shafts = context.config.lightShafts;
+        const shafts = context.config.emissiveEffects.lightShafts;
         const thresholdWindow = Math.max(0.0001, 1 + shafts.threshold);
         const source = clamp01((highlight * 2 - shafts.threshold) / thresholdWindow);
         const shaftEnergy = clamp01(source * shafts.intensity * 0.22);
@@ -430,7 +430,7 @@ export class PostProcessingGraph {
     });
     this.graph.addPass({
       name: 'light-shafts-bypass',
-      enabled: (config) => !config.lightShafts.enabled,
+      enabled: (config) => !config.emissiveEffects.enabled || !config.emissiveEffects.lightShafts.enabled,
       reads: [{ name: 'hdr-color', usage: 'read' }],
       execute: (context) => {
         if (!context.resources.has('light-shafts-result')) {
