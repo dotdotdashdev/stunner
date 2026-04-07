@@ -13,8 +13,24 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 `@stunner/react` exports:
 
 - `RendererHud`
+- Settings IO helpers:
+  - `createDefaultPanelSettings`
+  - `createDefaultSettingsPayload`
+  - `applyPanelSettingsPatch`
+  - `mergeSettingsPayload`
+  - `parseSettingsPayloadJson`
+  - `importSettingsFromObject`
+  - `importSettingsFromJson`
+  - `exportSettingsObject`
+  - `exportSettingsJson`
+  - `exportPanelSettingsPathObject`
+  - `exportPanelSettingsPathJson`
+  - `getPanelSettingsAtPath`
 - `CameraTelemetry` type
 - `PerformanceTelemetry` type
+- `PanelSettings` type
+- `SettingsPayload` type
+- `SliderBounds` type
 
 ## Required props
 
@@ -64,12 +80,17 @@ const App = () => {
 ## Settings JSON behavior
 
 - Export is supported from the HUD UI.
+  - Full export is available from the title-row export icon.
+  - Per-disclosure and per-control exports are available from inline export icons and emit partial payloads under `panelSettings`.
 - Import is supported from file picker.
 - `autoImportSettingsUrl` is fetched with `cache: 'no-store'`.
-- Legacy shadow JSON with a single `shadows.technique` field is mapped to per-light techniques on import.
+- Partial import payloads merge onto current HUD state (only provided keys are patched).
+- No legacy compatibility mapping is documented for deprecated field names.
 
 ## Integration notes
 
 - The HUD imports its own CSS (`RendererHud.css`) internally.
 - Debug view options include `off`, `clusters`, `lights`, `shadows`, `emissive`.
 - The HUD emits `createRendererConfig('custom', overrides)` output, not preset ladder switching.
+- `Global Illumination` includes nested `Key Light` controls in the HUD.
+- `Lights` is a standalone disclosure section (separate from `Clustering`).

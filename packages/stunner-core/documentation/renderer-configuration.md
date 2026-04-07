@@ -28,15 +28,21 @@ Preset behavior note:
 - `ambientOcclusion`
 - `bloom`
 - `emissiveEffects`
+- `emissiveEffects.lightShafts` (nested under `emissiveEffects`)
 - `depthOfField`
 - `colorGrading`
 - `motionBlur`
-- `lightShafts`
 - `screenSpaceReflections`
 - `fog`
 - `environment`
 - `globalIllumination`
 - `visibility`
+
+Schema notes:
+
+- `lightShafts` is not a top-level `RendererConfig` group. Use `emissiveEffects.lightShafts`.
+- Global key light controls live in `globalIllumination`, while key light azimuth/elevation live in `shadows`.
+- `lightingTuning` is deprecated and not supported in current docs/API.
 
 ## Shadow config notes
 

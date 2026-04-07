@@ -53,6 +53,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/camera-and-controllers.md`
 - React integration:
 	- `packages/stunner-core/documentation/stunner-react-renderer-hud-integration.md`
+	- `packages/stunner-core/documentation/settings-io-api.md`
 - Advanced external compute integration:
 	- `packages/stunner-core/documentation/advanced/frame-hooks.md`
 	- `packages/stunner-core/documentation/advanced/pass-injection.md`
