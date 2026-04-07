@@ -6,6 +6,7 @@
 
 | Date | Phase | Summary |
 |------|-------|---------|
+| 2026-04-07 | Phase 3 | Integrated primary directional shadow map sampling into `LightingPass` using world-position G-buffer data and shadow matrix from `ShadowAtlasPass`.
 | 2026-04-07 | Phase 3 | Added initial `LightingPass` fullscreen deferred shading from G-buffer attachments and wired `deferred-lighting` debug view to the lighting target output. |
 | 2026-04-07 | Phase 2 | Implemented `ShadowAtlasPass` with directional cascade depth rendering and spot/point depth atlas slot rendering using existing shadow planning/config modules; integrated into `WebGl2DeferredPipeline` timings as `webgl2-shadows`. |
 | 2026-04-07 | Phase 1 | Implemented `GBufferPass` with WebGL2 MRT + depth attachments, scene mesh rendering (including cpuPacked instanced path), and debug presentation that samples real G-buffer/depth outputs for WebGL2 debug views. |

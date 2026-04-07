@@ -205,7 +205,7 @@ export class ShadowAtlasPass {
 
   resize(config: RendererConfig): void {
     const directionalWidth = Math.max(1, config.shadows.directionalResolution);
-    const directionalHeight = Math.max(1, config.shadows.directionalResolution * config.shadows.cascadeCount);
+    const directionalHeight = Math.max(1, config.shadows.directionalResolution);
     if (this.directionalWidth !== directionalWidth || this.directionalHeight !== directionalHeight || !this.directionalDepthTexture) {
       this.directionalWidth = directionalWidth;
       this.directionalHeight = directionalHeight;
@@ -240,6 +240,10 @@ export class ShadowAtlasPass {
 
   getDirectionalCascades(): DirectionalCascadeRender[] {
     return this.directionalCascades;
+  }
+
+  getPrimaryDirectionalMatrix(): Float32Array | null {
+    return this.directionalCascades[0]?.lightViewProjection ?? null;
   }
 
   dispose(): void {
@@ -316,17 +320,14 @@ export class ShadowAtlasPass {
       };
     });
 
-    const cascadeHeight = Math.floor(this.directionalHeight / settings.directional.cascadeCount);
-    for (const cascade of this.directionalCascades) {
-      gl.viewport(
-        0,
-        cascade.index * cascadeHeight,
-        this.directionalWidth,
-        cascadeHeight,
-      );
-      gl.uniformMatrix4fv(this.uniforms.lightViewProjection, false, cascade.lightViewProjection);
-      this.drawShadowCasters(scene);
+    const primaryCascade = this.directionalCascades[0];
+    if (!primaryCascade) {
+      return;
     }
+    gl.viewport(0, 0, this.directionalWidth, this.directionalHeight);
+    gl.uniformMatrix4fv(this.uniforms.lightViewProjection, false, primaryCascade.lightViewProjection);
+    this.drawShadowCasters(scene);
+    void settings;
   }
 
   private renderSpotPointAtlas(scene: RenderScene, config: RendererConfig): void {

@@ -9,10 +9,16 @@ type LightingUniforms = {
   albedoMetallic: WebGLUniformLocation;
   normalRoughness: WebGLUniformLocation;
   emissiveAo: WebGLUniformLocation;
+  worldPosition: WebGLUniformLocation;
+  directionalShadowMap: WebGLUniformLocation;
   directionalLightDirection: WebGLUniformLocation;
   directionalLightColor: WebGLUniformLocation;
   directionalLightIntensity: WebGLUniformLocation;
   ambientStrength: WebGLUniformLocation;
+  directionalShadowMatrix: WebGLUniformLocation;
+  directionalShadowEnabled: WebGLUniformLocation;
+  shadowBias: WebGLUniformLocation;
+  shadowStrength: WebGLUniformLocation;
 };
 
 const normalize = (value: [number, number, number]): [number, number, number] => {
@@ -77,10 +83,16 @@ export class LightingPass {
       albedoMetallic: getUniformLocation(gl, this.program, 'uAlbedoMetallic'),
       normalRoughness: getUniformLocation(gl, this.program, 'uNormalRoughness'),
       emissiveAo: getUniformLocation(gl, this.program, 'uEmissiveAo'),
+      worldPosition: getUniformLocation(gl, this.program, 'uWorldPosition'),
+      directionalShadowMap: getUniformLocation(gl, this.program, 'uDirectionalShadowMap'),
       directionalLightDirection: getUniformLocation(gl, this.program, 'uDirectionalLightDirection'),
       directionalLightColor: getUniformLocation(gl, this.program, 'uDirectionalLightColor'),
       directionalLightIntensity: getUniformLocation(gl, this.program, 'uDirectionalLightIntensity'),
       ambientStrength: getUniformLocation(gl, this.program, 'uAmbientStrength'),
+      directionalShadowMatrix: getUniformLocation(gl, this.program, 'uDirectionalShadowMatrix'),
+      directionalShadowEnabled: getUniformLocation(gl, this.program, 'uDirectionalShadowEnabled'),
+      shadowBias: getUniformLocation(gl, this.program, 'uShadowBias'),
+      shadowStrength: getUniformLocation(gl, this.program, 'uShadowStrength'),
     };
   }
 
@@ -102,6 +114,9 @@ export class LightingPass {
     albedoMetallicTexture: WebGLTexture,
     normalRoughnessTexture: WebGLTexture,
     emissiveAoTexture: WebGLTexture,
+    worldPositionTexture: WebGLTexture,
+    directionalShadowTexture: WebGLTexture | null,
+    directionalShadowMatrix: Float32Array | null,
   ): void {
     if (!this.framebuffer || !this.colorTexture) {
       return;
@@ -128,6 +143,12 @@ export class LightingPass {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, emissiveAoTexture);
     gl.uniform1i(this.uniforms.emissiveAo, 2);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, worldPositionTexture);
+    gl.uniform1i(this.uniforms.worldPosition, 3);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, directionalShadowTexture);
+    gl.uniform1i(this.uniforms.directionalShadowMap, 4);
 
     gl.uniform3f(
       this.uniforms.directionalLightDirection,
@@ -143,6 +164,19 @@ export class LightingPass {
     );
     gl.uniform1f(this.uniforms.directionalLightIntensity, directionalLight.intensity);
     gl.uniform1f(this.uniforms.ambientStrength, Math.max(0, config.globalIllumination.ambientStrength * 0.35));
+    if (directionalShadowMatrix) {
+      gl.uniformMatrix4fv(this.uniforms.directionalShadowMatrix, false, directionalShadowMatrix);
+    } else {
+      gl.uniformMatrix4fv(this.uniforms.directionalShadowMatrix, false, new Float32Array([
+        1, 0, 0, 0,
+        0, 1, 0, 0,
+        0, 0, 1, 0,
+        0, 0, 0, 1,
+      ]));
+    }
+    gl.uniform1f(this.uniforms.directionalShadowEnabled, directionalShadowTexture && directionalShadowMatrix ? 1 : 0);
+    gl.uniform1f(this.uniforms.shadowBias, Math.max(0.00001, config.shadows.shadowMapBias));
+    gl.uniform1f(this.uniforms.shadowStrength, Math.max(0, Math.min(1, config.shadows.shadowMapStrength)));
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

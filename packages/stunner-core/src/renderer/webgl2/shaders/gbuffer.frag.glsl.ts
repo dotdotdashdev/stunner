@@ -3,6 +3,7 @@ precision highp float;
 
 in vec3 vWorldNormal;
 in vec2 vUv;
+in vec3 vWorldPos;
 
 uniform vec4 uBaseColor;
 uniform vec3 uEmissive;
@@ -25,6 +26,6 @@ void main() {
   outAlbedoMetallic = vec4(effectiveBaseColor.rgb, clamp(uMetallic, 0.0, 1.0));
   outNormalRoughness = vec4(packedNormal, clamp(uRoughness, 0.04, 1.0));
   outEmissiveAo = vec4(max(uEmissive, vec3(0.0)), 1.0);
-  outMaterialFlags = vec4(clamp(uTransparent, 0.0, 1.0), 0.0, 0.0, effectiveBaseColor.a);
+  outMaterialFlags = vec4(vWorldPos, clamp(uTransparent, 0.0, 1.0));
 }
 `;

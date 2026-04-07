@@ -19,7 +19,8 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Phase 2 foundation is active: a `ShadowAtlasPass` renders directional cascade depth maps and spot/point atlas depth slots.
 - Phase 3 foundation is active: a `LightingPass` shades from G-buffer attachments into a dedicated lighting target.
 - `deferred-lighting` debug view now presents the lighting target, while G-buffer debug views continue to present live attachment/depth outputs.
-- Shadow maps are generated in Phase 2; directional/atlas shadow consumption in lighting remains incremental.
+- Directional shadow consumption is now integrated for the primary directional map path (first-cascade sampling).
+- Full multi-cascade selection and spot/point shadow contribution remain incremental.
 
 ## Design goals
 
