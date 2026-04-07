@@ -13,6 +13,12 @@ export {
 } from './renderer/RendererEngine';
 
 export {
+  type WebGl2InjectionPoint,
+  type WebGl2InjectionContext,
+  type WebGl2InjectionStage,
+} from './renderer/webgl2/WebGl2DeferredPipeline';
+
+export {
   createRendererConfig,
   type RendererConfig,
   type QualityPreset,

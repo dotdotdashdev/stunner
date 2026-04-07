@@ -62,6 +62,8 @@ Runtime behavior notes:
 - In WebGL2 mode, the engine clamps `lights.maxPointLights`, `lights.maxSpotLights`, and `lights.maxAreaLights` against `webgl2` caps.
 - In WebGL2 mode, SSR stages are not part of the pipeline. `screenSpaceReflections` controls apply to WebGPU only.
 - For glass/transmission fallback on WebGL2, use transparent materials with alpha + Fresnel refraction tuning.
+- In WebGL2 mode, deferred and post passes run at `webgl2.renderScale` internal resolution and present to full canvas.
+- In WebGL2 mode, `webgl2.antiAliasing` controls final post AA (`none` or `fxaa`).
 - In WebGPU mode, these WebGL2-specific constraints do not apply.
 
 ## Shadow config notes

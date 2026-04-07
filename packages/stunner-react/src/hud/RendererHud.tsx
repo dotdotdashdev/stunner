@@ -15,6 +15,7 @@ import {
   type ShadowFilter,
   type ShadowTechnique,
   type Tonemapper,
+  type WebGl2Config,
 } from '@stunner/core/renderer/config/RendererConfig';
 import {
   createDefaultPanelSettings,
@@ -45,6 +46,7 @@ const SHADOW_POINT_RESOLUTIONS: Array<ShadowConfig['pointResolution']> = [256, 5
 const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'high'];
 const SSR_QUALITIES: ScreenSpaceReflectionsConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
+const WEBGL2_ANTI_ALIASING_MODES: WebGl2Config['antiAliasing'][] = ['none', 'fxaa'];
 const BACKEND_OPTIONS: RenderBackend[] = ['webgpu', 'webgl2'];
 const WEBGL2_LIGHT_LIMITS = {
   maxPointLights: 256,
@@ -156,6 +158,8 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   envFogG: { min: 0, max: 1, step: 0.001 },
   envFogB: { min: 0, max: 1, step: 0.001 },
   frustumPadding: { min: 1, max: 3, step: 0.01 },
+  webgl2RenderScale: { min: 0.25, max: 1, step: 0.05 },
+  webgl2AntiAliasingIndex: { min: 0, max: WEBGL2_ANTI_ALIASING_MODES.length - 1, step: 1 },
 };
 
 const clamp = (value: number, min: number, max: number): number => {
@@ -519,6 +523,8 @@ export const RendererHud = ({
       'env-fog-g': { path: ['environment', 'horizonFogColor'], value: panelSettings.environment.horizonFogColor },
       'env-fog-b': { path: ['environment', 'horizonFogColor'], value: panelSettings.environment.horizonFogColor },
       'frustum-padding': { path: ['visibility', 'frustumCullingPadding'], value: panelSettings.visibility.frustumCullingPadding },
+      'webgl2-render-scale': { path: ['webgl2', 'renderScale'], value: panelSettings.webgl2.renderScale },
+      'webgl2-anti-aliasing': { path: ['webgl2', 'antiAliasing'], value: panelSettings.webgl2.antiAliasing },
     };
     const mapped = pathById[id];
     if (mapped) {
@@ -622,6 +628,10 @@ export const RendererHud = ({
         visibility: {
           ...current.visibility,
           ...parsed.panelSettings?.visibility,
+        },
+        webgl2: {
+          ...current.webgl2,
+          ...parsed.panelSettings?.webgl2,
         },
       }));
     }
@@ -728,6 +738,11 @@ export const RendererHud = ({
       depthOfField: panelSettings.depthOfField,
       colorGrading: panelSettings.colorGrading,
       motionBlur: panelSettings.motionBlur,
+      webgl2: {
+        ...panelSettings.webgl2,
+        renderScale: clamp(panelSettings.webgl2.renderScale, 0.25, 1),
+        antiAliasing: panelSettings.webgl2.antiAliasing,
+      },
       globalIllumination: {
         keyLightEnabled: panelSettings.globalIllumination.keyLightEnabled,
         keyLightSourceVisible: panelSettings.globalIllumination.keyLightSourceVisible,
@@ -857,6 +872,9 @@ export const RendererHud = ({
       case 'Motion Blur':
         await exportPanelSettingsPath(['motionBlur'], panelSettings.motionBlur, 'motion-blur');
         return;
+      case 'WebGL2 Settings':
+        await exportPanelSettingsPath(['webgl2'], panelSettings.webgl2, 'webgl2');
+        return;
       case 'Screen-Space Reflections':
         await exportPanelSettingsPath(['screenSpaceReflections'], panelSettings.screenSpaceReflections, 'screen-space-reflections');
         return;
@@ -955,6 +973,45 @@ export const RendererHud = ({
           ))}
         </select>
       </div>
+
+      {isWebGl2Backend ? (
+        <details className="hud-disclosure">
+          <DisclosureSummary label="WebGL2 Settings" onExport={() => { void exportDisclosure('WebGL2 Settings'); }} />
+          <div className="disclosure-content">
+            <ExportableSliderControl onExportSlider={exportSliderById}
+              id="webgl2-render-scale"
+              label="Render Scale"
+              value={panelSettings.webgl2.renderScale}
+              bounds={sliderBounds.webgl2RenderScale}
+              onBoundsChange={(side, value) => setBoundsValue('webgl2RenderScale', side, value)}
+              onValueChange={(value) => updatePanelSettings((current) => ({
+                ...current,
+                webgl2: {
+                  ...current.webgl2,
+                  renderScale: clamp(value, 0.25, 1),
+                },
+              }))}
+            />
+            <ExportableSliderControl onExportSlider={exportSliderById}
+              id="webgl2-anti-aliasing"
+              label={`Anti-Aliasing: ${panelSettings.webgl2.antiAliasing}`}
+              value={WEBGL2_ANTI_ALIASING_MODES.indexOf(panelSettings.webgl2.antiAliasing)}
+              bounds={sliderBounds.webgl2AntiAliasingIndex}
+              onBoundsChange={(side, value) => setBoundsValue('webgl2AntiAliasingIndex', side, value)}
+              onValueChange={(value) => {
+                const index = clampInt(value, 0, WEBGL2_ANTI_ALIASING_MODES.length - 1);
+                updatePanelSettings((current) => ({
+                  ...current,
+                  webgl2: {
+                    ...current.webgl2,
+                    antiAliasing: WEBGL2_ANTI_ALIASING_MODES[index],
+                  },
+                }));
+              }}
+            />
+          </div>
+        </details>
+      ) : null}
 
       <div className="hud-actions">
         <button type="button" onClick={() => fileInputRef.current?.click()}>Import Settings</button>

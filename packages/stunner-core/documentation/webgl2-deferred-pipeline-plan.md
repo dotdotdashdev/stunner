@@ -1,11 +1,16 @@
 # WebGL2 Deferred Rendering Pipeline — Implementation Plan
 
-## Status: IN PROGRESS
+## Status: PHASES 0-9 COMPLETE
 
 ## Changelog
 
 | Date | Phase | Summary |
 |------|-------|---------|
+| 2026-04-07 | Phase 9 | Added `RendererEngineOptions.webGl2Stages` and WebGL2 `pre-composite` injection execution with per-stage timing metrics and documented integration contract. |
+| 2026-04-07 | Phase 8 | Added HUD and settings payload support for `webgl2.renderScale` and `webgl2.antiAliasing`, including import/export and runtime application in renderer config. |
+| 2026-04-07 | Phase 7 | Added WebGL2 internal render-scale flow (`webgl2.renderScale`) so deferred/post passes run at scaled resolution and present to full canvas. |
+| 2026-04-07 | Phase 6 | Added `AntiAliasingPass` with FXAA (`webgl2.antiAliasing = 'fxaa'`) integrated after composite. |
+| 2026-04-07 | Phase 5 | Added `CompositePass` for fog, environment sky, key light source disk, and color grading/tonemapping in WebGL2 post chain. |
 | 2026-04-07 | Phase 4f | Added `MotionBlurPass` for WebGL2 with camera-delta directional blur and depth-weighted sampling; integrated into deferred presentation pipeline after depth of field when enabled. |
 | 2026-04-07 | Phase 4e | Added `DepthOfFieldPass` for WebGL2 with CoC prefilter, separable CoC-aware blur, and compositing; integrated into deferred presentation pipeline after emissive effects when enabled. |
 | 2026-04-07 | Phase 4a | Fixed SSAO occlusion sign/weighting so AO darkens only against closer depth samples, preventing near-black final output in scenes like Sponza. |
@@ -295,7 +300,7 @@ Each pass follows the same pattern:
 ### Phase 5 — Composite, Fog, Environment, Color Grading
 
 **Files to create:**
-- `renderer/webgl2/passes/CompositeGlPass.ts`
+- `renderer/webgl2/passes/CompositePass.ts`
 - `renderer/webgl2/shaders/composite.frag.glsl.ts`
 
 **Implementation details:**
@@ -321,7 +326,7 @@ Each pass follows the same pattern:
 ### Phase 6 — Anti-Aliasing Pass
 
 **Files to create:**
-- `renderer/webgl2/passes/AntiAliasingGlPass.ts`
+- `renderer/webgl2/passes/AntiAliasingPass.ts`
 - `renderer/webgl2/shaders/fxaa.frag.glsl.ts`
 
 **Implementation details:**

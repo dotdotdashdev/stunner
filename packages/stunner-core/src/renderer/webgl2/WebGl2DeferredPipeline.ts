@@ -11,6 +11,8 @@ import { BloomPass } from './passes/BloomPass';
 import { EmissiveEffectsPass } from './passes/EmissiveEffectsPass';
 import { DepthOfFieldPass } from './passes/DepthOfFieldPass';
 import { MotionBlurPass } from './passes/MotionBlurPass';
+import { CompositePass } from './passes/CompositePass';
+import { AntiAliasingPass } from './passes/AntiAliasingPass';
 import { ShadowAtlasPass } from './passes/ShadowAtlasPass';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from './shaders/fullscreen-quad.vert.glsl';
 import { GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER } from './shaders/gbuffer-debug-present.frag.glsl';
@@ -29,6 +31,27 @@ type PresentUniforms = {
   colorTexture: WebGLUniformLocation;
   depthTexture: WebGLUniformLocation;
   presentMode: WebGLUniformLocation;
+};
+
+export type WebGl2InjectionPoint = 'pre-composite';
+
+export type WebGl2InjectionContext = {
+  gl: WebGL2RenderingContext;
+  config: Readonly<RendererConfig>;
+  frameIndex: number;
+  timeSeconds: number;
+  deltaTimeMs: number;
+  width: number;
+  height: number;
+  colorTexture: WebGLTexture;
+  depthTexture: WebGLTexture;
+  normalTexture: WebGLTexture;
+};
+
+export type WebGl2InjectionStage = {
+  name: string;
+  injectionPoint: WebGl2InjectionPoint;
+  execute: (context: WebGl2InjectionContext) => void;
 };
 
 const normalize = (value: [number, number, number]): [number, number, number] => {
@@ -61,16 +84,22 @@ export class WebGl2DeferredPipeline {
   private readonly emissiveEffectsPass: EmissiveEffectsPass;
   private readonly depthOfFieldPass: DepthOfFieldPass;
   private readonly motionBlurPass: MotionBlurPass;
+  private readonly compositePass: CompositePass;
+  private readonly antiAliasingPass: AntiAliasingPass;
   private readonly presentProgram: WebGLProgram;
   private readonly presentUniforms: PresentUniforms;
+  private readonly stages: WebGl2InjectionStage[];
   private latestPostTexture: WebGLTexture | null = null;
   private warnedNoFloatSupport = false;
   private readonly camera: Camera;
   private previousCameraLocation: [number, number, number] | null = null;
-  private width = 1;
-  private height = 1;
+  private canvasWidth = 1;
+  private canvasHeight = 1;
+  private renderWidth = 1;
+  private renderHeight = 1;
+  private renderScale = 1;
 
-  constructor(gl: WebGL2RenderingContext, camera: Camera) {
+  constructor(gl: WebGL2RenderingContext, camera: Camera, stages?: WebGl2InjectionStage[]) {
     this.gl = gl;
     this.camera = camera;
     this.resources = new WebGl2ResourceManager(gl);
@@ -82,28 +111,31 @@ export class WebGl2DeferredPipeline {
     this.emissiveEffectsPass = new EmissiveEffectsPass(gl);
     this.depthOfFieldPass = new DepthOfFieldPass(gl);
     this.motionBlurPass = new MotionBlurPass(gl);
+    this.compositePass = new CompositePass(gl);
+    this.antiAliasingPass = new AntiAliasingPass(gl);
     this.presentProgram = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER);
     this.presentUniforms = {
       colorTexture: getUniformLocation(gl, this.presentProgram, 'uColorTexture'),
       depthTexture: getUniformLocation(gl, this.presentProgram, 'uDepthTexture'),
       presentMode: getUniformLocation(gl, this.presentProgram, 'uPresentMode'),
     };
+    this.stages = stages ?? [];
   }
 
   resize(width: number, height: number): void {
-    this.width = Math.max(1, Math.floor(width));
-    this.height = Math.max(1, Math.floor(height));
-    this.gBufferPass.resize(this.width, this.height);
-    this.lightingPass.resize(this.width, this.height);
-    this.ambientOcclusionPass.resize(this.width, this.height);
-    this.bloomPass.resize(this.width, this.height);
-    this.emissiveEffectsPass.resize(this.width, this.height);
-    this.depthOfFieldPass.resize(this.width, this.height);
-    this.motionBlurPass.resize(this.width, this.height);
+    this.canvasWidth = Math.max(1, Math.floor(width));
+    this.canvasHeight = Math.max(1, Math.floor(height));
   }
 
-  render(scene: RenderScene | null, config: RendererConfig): RenderPassTimingResult[] {
+  render(
+    scene: RenderScene | null,
+    config: RendererConfig,
+    timeSeconds: number,
+    deltaTimeMs: number,
+    frameIndex: number,
+  ): RenderPassTimingResult[] {
     const timings: RenderPassTimingResult[] = [];
+    this.updateRenderResolution(config);
     const capabilities = this.resources.getCapabilities();
     if (!capabilities.colorBufferFloatSupported && !this.warnedNoFloatSupport) {
       console.warn('[WebGl2DeferredPipeline] EXT_color_buffer_float unavailable. Deferred quality will be reduced.');
@@ -134,6 +166,7 @@ export class WebGl2DeferredPipeline {
         ]
         : [0, 0, 0];
       this.previousCameraLocation = [cameraLocation[0], cameraLocation[1], cameraLocation[2]];
+      const keyLightUv = this.resolveKeyLightUv(scene, config);
 
       const lightingStart = performance.now();
       const albedoMetallicTexture = this.gBufferPass.getAttachment(0);
@@ -215,9 +248,8 @@ export class WebGl2DeferredPipeline {
 
       if (config.emissiveEffects.enabled) {
         const emissiveStart = performance.now();
-        const lightUv = this.resolveKeyLightUv(scene, config);
         if (postTexture && emissiveAoTexture) {
-          this.emissiveEffectsPass.render(config, postTexture, emissiveAoTexture, lightUv);
+          this.emissiveEffectsPass.render(config, postTexture, emissiveAoTexture, keyLightUv);
           postTexture = this.emissiveEffectsPass.getCompositedTexture() ?? postTexture;
         }
         timings.push({
@@ -252,6 +284,71 @@ export class WebGl2DeferredPipeline {
         });
       }
 
+      {
+        const depthTexture = this.gBufferPass.getDepthTexture();
+        const normalTexture = this.gBufferPass.getAttachment(1);
+        if (postTexture && depthTexture && normalTexture) {
+          for (const stage of this.stages) {
+            if (stage.injectionPoint !== 'pre-composite') {
+              continue;
+            }
+            const stageStart = performance.now();
+            try {
+              stage.execute({
+                gl: this.gl,
+                config,
+                frameIndex,
+                timeSeconds,
+                deltaTimeMs,
+                width: this.renderWidth,
+                height: this.renderHeight,
+                colorTexture: postTexture,
+                depthTexture,
+                normalTexture,
+              });
+            } catch (error: unknown) {
+              console.warn(`[WebGl2DeferredPipeline] Injection stage '${stage.name}' failed.`, error);
+            }
+            timings.push({
+              passName: `webgl2-stage-${stage.name}`,
+              cpuTimeMs: performance.now() - stageStart,
+            });
+          }
+        }
+      }
+
+      {
+        const compositeStart = performance.now();
+        const depthTexture = this.gBufferPass.getDepthTexture();
+        if (postTexture && worldPositionTexture && depthTexture) {
+          this.compositePass.render(
+            config,
+            this.camera,
+            postTexture,
+            worldPositionTexture,
+            depthTexture,
+            keyLightUv,
+          );
+          postTexture = this.compositePass.getCompositedTexture() ?? postTexture;
+        }
+        timings.push({
+          passName: 'webgl2-composite',
+          cpuTimeMs: performance.now() - compositeStart,
+        });
+      }
+
+      if (config.webgl2.antiAliasing === 'fxaa') {
+        const antiAliasingStart = performance.now();
+        if (postTexture) {
+          this.antiAliasingPass.render(postTexture);
+          postTexture = this.antiAliasingPass.getCompositedTexture() ?? postTexture;
+        }
+        timings.push({
+          passName: 'webgl2-fxaa',
+          cpuTimeMs: performance.now() - antiAliasingStart,
+        });
+      }
+
       this.latestPostTexture = postTexture;
     } else {
       this.latestPostTexture = null;
@@ -277,6 +374,8 @@ export class WebGl2DeferredPipeline {
     this.emissiveEffectsPass.dispose();
     this.depthOfFieldPass.dispose();
     this.motionBlurPass.dispose();
+    this.compositePass.dispose();
+    this.antiAliasingPass.dispose();
     this.gl.deleteProgram(this.presentProgram);
     this.resources.dispose();
   }
@@ -284,7 +383,7 @@ export class WebGl2DeferredPipeline {
   private presentToBackbuffer(scene: RenderScene | null, config: RendererConfig): void {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.width, this.height);
+    gl.viewport(0, 0, this.canvasWidth, this.canvasHeight);
 
     if (!scene) {
       const clearColor = config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY;
@@ -326,6 +425,32 @@ export class WebGl2DeferredPipeline {
     gl.uniform1i(this.presentUniforms.depthTexture, 1);
     gl.uniform1f(this.presentUniforms.presentMode, mode.depth ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private updateRenderResolution(config: RendererConfig): void {
+    const nextRenderScale = Math.min(1, Math.max(0.25, config.webgl2.renderScale));
+    const nextRenderWidth = Math.max(1, Math.floor(this.canvasWidth * nextRenderScale));
+    const nextRenderHeight = Math.max(1, Math.floor(this.canvasHeight * nextRenderScale));
+    const needsResize =
+      this.renderWidth !== nextRenderWidth
+      || this.renderHeight !== nextRenderHeight
+      || this.renderScale !== nextRenderScale;
+    if (!needsResize) {
+      return;
+    }
+
+    this.renderScale = nextRenderScale;
+    this.renderWidth = nextRenderWidth;
+    this.renderHeight = nextRenderHeight;
+    this.gBufferPass.resize(this.renderWidth, this.renderHeight);
+    this.lightingPass.resize(this.renderWidth, this.renderHeight);
+    this.ambientOcclusionPass.resize(this.renderWidth, this.renderHeight);
+    this.bloomPass.resize(this.renderWidth, this.renderHeight);
+    this.emissiveEffectsPass.resize(this.renderWidth, this.renderHeight);
+    this.depthOfFieldPass.resize(this.renderWidth, this.renderHeight);
+    this.motionBlurPass.resize(this.renderWidth, this.renderHeight);
+    this.compositePass.resize(this.renderWidth, this.renderHeight);
+    this.antiAliasingPass.resize(this.renderWidth, this.renderHeight);
   }
 
   private resolveKeyLightUv(scene: RenderScene, config: RendererConfig): [number, number] {

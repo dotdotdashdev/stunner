@@ -31,6 +31,9 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Phase 4c foundation is active: `EmissiveEffectsPass` runs emissive extract + blur + compose when `emissiveEffects.enabled`, with optional light shafts enabled via `emissiveEffects.lightShafts.enabled` and integrated after bloom in deferred presentation.
 - Phase 4e foundation is active: `DepthOfFieldPass` runs CoC prefilter + separable blur + composition when `depthOfField.enabled`, and is integrated after emissive effects in deferred presentation.
 - Phase 4f foundation is active: `MotionBlurPass` runs camera-delta directional blur with depth weighting when `motionBlur.enabled`, and is integrated after depth of field in deferred presentation.
+- Phase 5 foundation is active: `CompositePass` applies fog, environment sky, key light source disk, and color grading/tonemapping for final WebGL2 scene output.
+- Phase 6 foundation is active: `AntiAliasingPass` applies FXAA when `webgl2.antiAliasing` is set to `fxaa`.
+- Phase 7 foundation is active: deferred and post passes respect `webgl2.renderScale` for internal resolution, then present to full canvas.
 - Emissive trails now use a temporal accumulation history buffer (ping-pong) driven by `emissiveEffects.trailLength`, instead of single-frame blur-only composition.
 - Light shafts now use projected key-light screen UV derived from camera view-projection and active directional light/config direction, replacing the fixed placeholder UV.
 - SSAO depth relation was corrected to occlude only when neighbor samples are closer than the center sample; this prevents whole-scene darkening in large enclosed scenes (for example Sponza).

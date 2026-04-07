@@ -3,7 +3,7 @@ import { Camera } from '../camera/Camera';
 import { RendererMetricsStore, type FrameMetrics } from './metrics/RendererMetrics';
 import { PostProcessingGraph } from './post/PostProcessingGraph';
 import { WebGl2PreviewRenderer } from './webgl/WebGl2PreviewRenderer';
-import { WebGl2DeferredPipeline } from './webgl2/WebGl2DeferredPipeline';
+import { WebGl2DeferredPipeline, type WebGl2InjectionStage } from './webgl2/WebGl2DeferredPipeline';
 import {
   WebGpuPostGraph,
   type WebGpuPostGraphShaderOverrides,
@@ -50,6 +50,7 @@ export type RendererEngineOptions = {
   webGpuStageFailurePolicy?: WebGpuStageFailurePolicy;
   webGpuStageCpuBudgetMs?: number;
   webGpuWarnOnExternalLayoutMismatch?: boolean;
+  webGl2Stages?: WebGl2InjectionStage[];
 };
 
 export class RendererEngine {
@@ -170,7 +171,9 @@ export class RendererEngine {
     } else {
       this.cpuPostGraph = new PostProcessingGraph(null);
       this.webGpuPostGraph = null;
-      this.webGl2DeferredPipeline = this.gl ? new WebGl2DeferredPipeline(this.gl, this.camera) : null;
+      this.webGl2DeferredPipeline = this.gl
+        ? new WebGl2DeferredPipeline(this.gl, this.camera, this.options.webGl2Stages)
+        : null;
       this.webGl2PreviewRenderer = this.gl ? new WebGl2PreviewRenderer(this.gl, this.camera) : null;
       this.webGl2DeferredPipeline?.resize(this.canvas.width, this.canvas.height);
     }
@@ -390,7 +393,13 @@ export class RendererEngine {
     if (this.backend === 'webgl2' && this.gl && this.cpuPostGraph) {
       if (this.webGl2DeferredPipeline) {
         try {
-          return this.webGl2DeferredPipeline.render(this.scene, effectiveConfig);
+          return this.webGl2DeferredPipeline.render(
+            this.scene,
+            effectiveConfig,
+            timeSeconds,
+            deltaTimeMs,
+            this.frameIndex,
+          );
         } catch (error: unknown) {
           console.warn('[RendererEngine] WebGL2 deferred pipeline failed; falling back to preview path.', error);
         }
