@@ -28,6 +28,25 @@ type PresentUniforms = {
   presentMode: WebGLUniformLocation;
 };
 
+const normalize = (value: [number, number, number]): [number, number, number] => {
+  const length = Math.hypot(value[0], value[1], value[2]);
+  if (length <= 0.000001) {
+    return [0, 1, 0];
+  }
+  return [value[0] / length, value[1] / length, value[2] / length];
+};
+
+const directionFromAngles = (azimuthDeg: number, elevationDeg: number): [number, number, number] => {
+  const azimuth = (azimuthDeg * Math.PI) / 180;
+  const elevation = (elevationDeg * Math.PI) / 180;
+  const horizontal = Math.cos(elevation);
+  return normalize([
+    Math.cos(azimuth) * horizontal,
+    Math.sin(elevation),
+    Math.sin(azimuth) * horizontal,
+  ]);
+};
+
 export class WebGl2DeferredPipeline {
   private readonly gl: WebGL2RenderingContext;
   private readonly resources: WebGl2ResourceManager;
@@ -173,8 +192,9 @@ export class WebGl2DeferredPipeline {
         const emissiveSource = this.bloomPass.getCompositedTexture()
           ?? this.ambientOcclusionPass.getCompositedTexture()
           ?? this.lightingPass.getColorTexture();
+        const lightUv = this.resolveKeyLightUv(scene, config);
         if (emissiveSource && emissiveAoTexture) {
-          this.emissiveEffectsPass.render(config, emissiveSource, emissiveAoTexture);
+          this.emissiveEffectsPass.render(config, emissiveSource, emissiveAoTexture, lightUv);
         }
         timings.push({
           passName: 'webgl2-emissive-effects',
@@ -254,5 +274,47 @@ export class WebGl2DeferredPipeline {
     gl.uniform1i(this.presentUniforms.depthTexture, 1);
     gl.uniform1f(this.presentUniforms.presentMode, mode.depth ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private resolveKeyLightUv(scene: RenderScene, config: RendererConfig): [number, number] {
+    const sceneDirectional = scene.lights.find((light) => light.type === 'directional');
+    const direction = sceneDirectional && sceneDirectional.type === 'directional'
+      ? normalize(sceneDirectional.direction)
+      : directionFromAngles(config.shadows.keyLightAzimuthDeg, config.shadows.keyLightElevationDeg);
+
+    const cameraLocation = this.camera.getLocation();
+    const sunDistance = Math.max(10, this.camera.getFar() * 0.75);
+    const sunPosition: [number, number, number] = [
+      cameraLocation[0] + direction[0] * sunDistance,
+      cameraLocation[1] + direction[1] * sunDistance,
+      cameraLocation[2] + direction[2] * sunDistance,
+    ];
+
+    const viewProjection = this.camera.getViewProjectionMatrix();
+    const clipX =
+      viewProjection[0] * sunPosition[0] +
+      viewProjection[4] * sunPosition[1] +
+      viewProjection[8] * sunPosition[2] +
+      viewProjection[12];
+    const clipY =
+      viewProjection[1] * sunPosition[0] +
+      viewProjection[5] * sunPosition[1] +
+      viewProjection[9] * sunPosition[2] +
+      viewProjection[13];
+    const clipW =
+      viewProjection[3] * sunPosition[0] +
+      viewProjection[7] * sunPosition[1] +
+      viewProjection[11] * sunPosition[2] +
+      viewProjection[15];
+
+    if (clipW <= 0.00001) {
+      return [0.5, 1.1];
+    }
+
+    const ndcX = clipX / clipW;
+    const ndcY = clipY / clipW;
+    const uvX = ndcX * 0.5 + 0.5;
+    const uvY = ndcY * 0.5 + 0.5;
+    return [uvX, uvY];
   }
 }

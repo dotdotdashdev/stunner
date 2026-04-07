@@ -6,6 +6,7 @@
 
 | Date | Phase | Summary |
 |------|-------|---------|
+| 2026-04-07 | Phase 4c | Refined emissive effects: added temporal accumulation history buffer for visible trails and switched light shafts from fixed UV anchoring to projected key-light screen UV derived from camera/view-projection. |
 | 2026-04-07 | Phase 4c | Added `EmissiveEffectsPass` for WebGL2 with emissive extract/blur/compose stages and optional light shafts pass; integrated into deferred presentation pipeline after bloom when enabled. |
 | 2026-04-07 | Phase 4b | Added `BloomPass` for WebGL2 with threshold/knee prefilter, iterative separable blur, and composition; integrated into deferred presentation pipeline after AO when enabled. |
 | 2026-04-07 | Phase 4a | Added `AmbientOcclusionPass` for WebGL2 with SSAO evaluate + blur + composition stages, gated by `ambientOcclusion.enabled`, and integrated AO-composited output into deferred presentation for `off`/`deferred-lighting` views. |

@@ -190,6 +190,11 @@ export const createBox = (options: BoxOptions = {}): MeshGeometry => {
     const [nx, ny, nz] = face.normal;
     const [tx, ty, tz] = face.tangent;
     const [bx, by, bz] = face.bitangent;
+    const handedness =
+      (ty * bz - tz * by) * nx +
+      (tz * bx - tx * bz) * ny +
+      (tx * by - ty * bx) * nz;
+    const windingMatchesFaceNormal = handedness > 0;
     const [sw, sh] = face.size;
     const [segsU, segsV] = face.segments;
     const [ox, oy, oz] = face.offset;
@@ -209,8 +214,13 @@ export const createBox = (options: BoxOptions = {}): MeshGeometry => {
       for (let i = 0; i < segsU; i++) {
         const a = baseIndex + j * (segsU + 1) + i;
         const b = a + (segsU + 1);
-        indices[ii++] = a; indices[ii++] = b; indices[ii++] = a + 1;
-        indices[ii++] = b; indices[ii++] = b + 1; indices[ii++] = a + 1;
+        if (windingMatchesFaceNormal) {
+          indices[ii++] = a; indices[ii++] = a + 1; indices[ii++] = b;
+          indices[ii++] = b; indices[ii++] = a + 1; indices[ii++] = b + 1;
+        } else {
+          indices[ii++] = a; indices[ii++] = b; indices[ii++] = a + 1;
+          indices[ii++] = b; indices[ii++] = b + 1; indices[ii++] = a + 1;
+        }
       }
     }
     baseIndex += (segsU + 1) * (segsV + 1);
