@@ -5,6 +5,7 @@ import type { RenderScene } from '../mesh/SceneTypes';
 import { WebGl2ResourceManager } from './WebGl2ResourceManager';
 import { getUniformLocation, linkProgram } from './WebGl2ShaderLib';
 import { GBufferPass } from './passes/GBufferPass';
+import { LightingPass } from './passes/LightingPass';
 import { ShadowAtlasPass } from './passes/ShadowAtlasPass';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from './shaders/fullscreen-quad.vert.glsl';
 import { GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER } from './shaders/gbuffer-debug-present.frag.glsl';
@@ -15,7 +16,6 @@ const WEBGL2_DEBUG_MODES: Record<string, { attachment: 0 | 1 | 2 | 3; depth: boo
   'gbuffer-albedo': { attachment: 0, depth: false },
   'gbuffer-normals': { attachment: 1, depth: false },
   'gbuffer-depth': { attachment: 0, depth: true },
-  'deferred-lighting': { attachment: 0, depth: false },
   'emissive-buffer': { attachment: 2, depth: false },
 };
 
@@ -30,6 +30,7 @@ export class WebGl2DeferredPipeline {
   private readonly resources: WebGl2ResourceManager;
   private readonly shadowAtlasPass: ShadowAtlasPass;
   private readonly gBufferPass: GBufferPass;
+  private readonly lightingPass: LightingPass;
   private readonly presentProgram: WebGLProgram;
   private readonly presentUniforms: PresentUniforms;
   private warnedNoFloatSupport = false;
@@ -43,6 +44,7 @@ export class WebGl2DeferredPipeline {
     this.resources = new WebGl2ResourceManager(gl);
     this.shadowAtlasPass = new ShadowAtlasPass(gl);
     this.gBufferPass = new GBufferPass(gl);
+    this.lightingPass = new LightingPass(gl);
     this.presentProgram = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER);
     this.presentUniforms = {
       colorTexture: getUniformLocation(gl, this.presentProgram, 'uColorTexture'),
@@ -55,6 +57,7 @@ export class WebGl2DeferredPipeline {
     this.width = Math.max(1, Math.floor(width));
     this.height = Math.max(1, Math.floor(height));
     this.gBufferPass.resize(this.width, this.height);
+    this.lightingPass.resize(this.width, this.height);
   }
 
   render(scene: RenderScene | null, config: RendererConfig): RenderPassTimingResult[] {
@@ -79,6 +82,26 @@ export class WebGl2DeferredPipeline {
       cpuTimeMs: performance.now() - gBufferStart,
     });
 
+    if (scene) {
+      const lightingStart = performance.now();
+      const albedoMetallicTexture = this.gBufferPass.getAttachment(0);
+      const normalRoughnessTexture = this.gBufferPass.getAttachment(1);
+      const emissiveAoTexture = this.gBufferPass.getAttachment(2);
+      if (albedoMetallicTexture && normalRoughnessTexture && emissiveAoTexture) {
+        this.lightingPass.render(
+          scene,
+          config,
+          albedoMetallicTexture,
+          normalRoughnessTexture,
+          emissiveAoTexture,
+        );
+      }
+      timings.push({
+        passName: 'webgl2-lighting',
+        cpuTimeMs: performance.now() - lightingStart,
+      });
+    }
+
     const presentStart = performance.now();
     this.presentToBackbuffer(scene, config);
 
@@ -92,6 +115,7 @@ export class WebGl2DeferredPipeline {
   dispose(): void {
     this.shadowAtlasPass.dispose();
     this.gBufferPass.dispose();
+    this.lightingPass.dispose();
     this.gl.deleteProgram(this.presentProgram);
     this.resources.dispose();
   }
@@ -112,7 +136,9 @@ export class WebGl2DeferredPipeline {
     }
 
     const mode = WEBGL2_DEBUG_MODES[config.clustered.debugView] ?? { attachment: 0 as const, depth: false };
-    const selectedColorTexture = this.gBufferPass.getAttachment(mode.attachment);
+    const selectedColorTexture = config.clustered.debugView === 'deferred-lighting'
+      ? this.lightingPass.getColorTexture()
+      : this.gBufferPass.getAttachment(mode.attachment);
     const depthTexture = this.gBufferPass.getDepthTexture();
     if (!selectedColorTexture || !depthTexture) {
       const clearColor = config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY;

@@ -1,0 +1,208 @@
+import type { RendererConfig } from '../../config/RendererConfig';
+import type { RenderLight } from '../../lights/LightTypes';
+import type { RenderScene } from '../../mesh/SceneTypes';
+import { getUniformLocation, linkProgram } from '../WebGl2ShaderLib';
+import { FULLSCREEN_QUAD_VERTEX_SHADER } from '../shaders/fullscreen-quad.vert.glsl';
+import { DEFERRED_LIGHTING_FRAGMENT_SHADER } from '../shaders/deferred-lighting.frag.glsl';
+
+type LightingUniforms = {
+  albedoMetallic: WebGLUniformLocation;
+  normalRoughness: WebGLUniformLocation;
+  emissiveAo: WebGLUniformLocation;
+  directionalLightDirection: WebGLUniformLocation;
+  directionalLightColor: WebGLUniformLocation;
+  directionalLightIntensity: WebGLUniformLocation;
+  ambientStrength: WebGLUniformLocation;
+};
+
+const normalize = (value: [number, number, number]): [number, number, number] => {
+  const length = Math.hypot(value[0], value[1], value[2]);
+  if (length <= 0.000001) {
+    return [0, 1, 0];
+  }
+  return [value[0] / length, value[1] / length, value[2] / length];
+};
+
+const directionFromAngles = (azimuthDeg: number, elevationDeg: number): [number, number, number] => {
+  const azimuth = (azimuthDeg * Math.PI) / 180;
+  const elevation = (elevationDeg * Math.PI) / 180;
+  const horizontal = Math.cos(elevation);
+  return normalize([
+    Math.cos(azimuth) * horizontal,
+    Math.sin(elevation),
+    Math.sin(azimuth) * horizontal,
+  ]);
+};
+
+const resolveDirectionalLight = (
+  scene: RenderScene,
+  config: RendererConfig,
+): {
+  direction: [number, number, number];
+  color: [number, number, number];
+  intensity: number;
+} => {
+  const sceneDirectional = scene.lights.find((light: RenderLight) => light.type === 'directional');
+  const direction = sceneDirectional && sceneDirectional.type === 'directional'
+    ? normalize(sceneDirectional.direction)
+    : directionFromAngles(config.shadows.keyLightAzimuthDeg, config.shadows.keyLightElevationDeg);
+
+  const keyLightColor = config.globalIllumination.keyLightColor;
+  const directionalEnabled = (scene.directionalLightingEnabled ?? true) && config.globalIllumination.keyLightEnabled;
+  const intensity = directionalEnabled
+    ? (scene.directionalLightingIntensity ?? 1) * config.globalIllumination.keyLightIntensity * (sceneDirectional?.intensity ?? 1)
+    : 0;
+
+  return {
+    direction,
+    color: [keyLightColor[0], keyLightColor[1], keyLightColor[2]],
+    intensity,
+  };
+};
+
+export class LightingPass {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly program: WebGLProgram;
+  private readonly uniforms: LightingUniforms;
+
+  private framebuffer: WebGLFramebuffer | null = null;
+  private colorTexture: WebGLTexture | null = null;
+  private width = 1;
+  private height = 1;
+
+  constructor(gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    this.program = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, DEFERRED_LIGHTING_FRAGMENT_SHADER);
+    this.uniforms = {
+      albedoMetallic: getUniformLocation(gl, this.program, 'uAlbedoMetallic'),
+      normalRoughness: getUniformLocation(gl, this.program, 'uNormalRoughness'),
+      emissiveAo: getUniformLocation(gl, this.program, 'uEmissiveAo'),
+      directionalLightDirection: getUniformLocation(gl, this.program, 'uDirectionalLightDirection'),
+      directionalLightColor: getUniformLocation(gl, this.program, 'uDirectionalLightColor'),
+      directionalLightIntensity: getUniformLocation(gl, this.program, 'uDirectionalLightIntensity'),
+      ambientStrength: getUniformLocation(gl, this.program, 'uAmbientStrength'),
+    };
+  }
+
+  resize(width: number, height: number): void {
+    const nextWidth = Math.max(1, Math.floor(width));
+    const nextHeight = Math.max(1, Math.floor(height));
+    if (this.width === nextWidth && this.height === nextHeight && this.framebuffer && this.colorTexture) {
+      return;
+    }
+
+    this.width = nextWidth;
+    this.height = nextHeight;
+    this.recreateResources();
+  }
+
+  render(
+    scene: RenderScene,
+    config: RendererConfig,
+    albedoMetallicTexture: WebGLTexture,
+    normalRoughnessTexture: WebGLTexture,
+    emissiveAoTexture: WebGLTexture,
+  ): void {
+    if (!this.framebuffer || !this.colorTexture) {
+      return;
+    }
+
+    const gl = this.gl;
+    const directionalLight = resolveDirectionalLight(scene, config);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    gl.useProgram(this.program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, albedoMetallicTexture);
+    gl.uniform1i(this.uniforms.albedoMetallic, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, normalRoughnessTexture);
+    gl.uniform1i(this.uniforms.normalRoughness, 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, emissiveAoTexture);
+    gl.uniform1i(this.uniforms.emissiveAo, 2);
+
+    gl.uniform3f(
+      this.uniforms.directionalLightDirection,
+      directionalLight.direction[0],
+      directionalLight.direction[1],
+      directionalLight.direction[2],
+    );
+    gl.uniform3f(
+      this.uniforms.directionalLightColor,
+      directionalLight.color[0],
+      directionalLight.color[1],
+      directionalLight.color[2],
+    );
+    gl.uniform1f(this.uniforms.directionalLightIntensity, directionalLight.intensity);
+    gl.uniform1f(this.uniforms.ambientStrength, Math.max(0, config.globalIllumination.ambientStrength * 0.35));
+
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  getColorTexture(): WebGLTexture | null {
+    return this.colorTexture;
+  }
+
+  dispose(): void {
+    if (this.framebuffer) {
+      this.gl.deleteFramebuffer(this.framebuffer);
+      this.framebuffer = null;
+    }
+    if (this.colorTexture) {
+      this.gl.deleteTexture(this.colorTexture);
+      this.colorTexture = null;
+    }
+    this.gl.deleteProgram(this.program);
+  }
+
+  private recreateResources(): void {
+    const gl = this.gl;
+    if (this.framebuffer) {
+      gl.deleteFramebuffer(this.framebuffer);
+      this.framebuffer = null;
+    }
+    if (this.colorTexture) {
+      gl.deleteTexture(this.colorTexture);
+      this.colorTexture = null;
+    }
+
+    const framebuffer = gl.createFramebuffer();
+    const colorTexture = gl.createTexture();
+    if (!framebuffer || !colorTexture) {
+      throw new Error('Failed to allocate deferred lighting resources.');
+    }
+
+    this.framebuffer = framebuffer;
+    this.colorTexture = colorTexture;
+
+    const usesFloatColor = Boolean(gl.getExtension('EXT_color_buffer_float'));
+    const internalFormat = usesFloatColor ? gl.RGBA16F : gl.RGBA8;
+    const type = usesFloatColor ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+
+    gl.bindTexture(gl.TEXTURE_2D, colorTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, this.width, this.height, 0, gl.RGBA, type, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, colorTexture, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    if (status !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error(`Deferred lighting framebuffer incomplete (status ${status}).`);
+    }
+  }
+}
