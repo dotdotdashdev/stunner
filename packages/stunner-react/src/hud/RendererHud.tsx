@@ -84,6 +84,8 @@ type SettingsPayload = {
 type RendererHudProps = {
   renderBackend: RenderBackend;
   activeRenderBackend?: RenderBackend;
+  availableRenderBackends?: RenderBackend[];
+  backendSelectionHint?: string | null;
   perfTelemetry: PerformanceTelemetry;
   cameraTelemetry: CameraTelemetry;
   onRendererConfigChange: (config: RendererConfig) => void;
@@ -305,6 +307,8 @@ const formatVec3 = (value: [number, number, number]): string => {
 export const RendererHud = ({
   renderBackend,
   activeRenderBackend,
+  availableRenderBackends = BACKEND_OPTIONS,
+  backendSelectionHint,
   perfTelemetry,
   cameraTelemetry,
   onRendererConfigChange,
@@ -667,16 +671,26 @@ export const RendererHud = ({
           value={renderBackend}
           onChange={(event) => {
             const nextBackend = event.target.value as RenderBackend;
+            if (!availableRenderBackends.includes(nextBackend)) {
+              return;
+            }
             setDisplayedActiveBackend(nextBackend);
             onRenderBackendChange?.(nextBackend);
           }}
         >
           {BACKEND_OPTIONS.map((backend) => (
-            <option key={backend} value={backend}>
+            <option
+              key={backend}
+              value={backend}
+              disabled={!availableRenderBackends.includes(backend)}
+            >
               {backend.toUpperCase()}
             </option>
           ))}
         </select>
+        {backendSelectionHint ? (
+          <small>{backendSelectionHint}</small>
+        ) : null}
       </div>
 
       <div className="control-group">
