@@ -28,6 +28,7 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - CPU clustered assignment now computes frustum-aware XY tile bounds for local lights using camera FOV/aspect, reducing over-assignment versus the previous all-tiles-per-slice behavior.
 - Phase 4a foundation is active: `AmbientOcclusionPass` runs SSAO + blur + AO composition when `ambientOcclusion.enabled`, and `off` / `deferred-lighting` presentation now prefers the AO-composited lighting output.
 - Phase 4b foundation is active: `BloomPass` runs bright prefilter + iterative separable blur + compose when `bloom.enabled`, sourcing AO-composited lighting when available and presenting bloom-composited output for `off` / `deferred-lighting`.
+- Phase 4c foundation is active: `EmissiveEffectsPass` runs emissive extract + blur + compose when `emissiveEffects.enabled`, with optional light shafts enabled via `emissiveEffects.lightShafts.enabled` and integrated after bloom in deferred presentation.
 
 ## Design goals
 

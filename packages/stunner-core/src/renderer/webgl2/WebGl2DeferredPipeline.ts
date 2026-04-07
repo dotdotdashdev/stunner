@@ -8,6 +8,7 @@ import { GBufferPass } from './passes/GBufferPass';
 import { LightingPass } from './passes/LightingPass';
 import { AmbientOcclusionPass } from './passes/AmbientOcclusionPass';
 import { BloomPass } from './passes/BloomPass';
+import { EmissiveEffectsPass } from './passes/EmissiveEffectsPass';
 import { ShadowAtlasPass } from './passes/ShadowAtlasPass';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from './shaders/fullscreen-quad.vert.glsl';
 import { GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER } from './shaders/gbuffer-debug-present.frag.glsl';
@@ -35,6 +36,7 @@ export class WebGl2DeferredPipeline {
   private readonly lightingPass: LightingPass;
   private readonly ambientOcclusionPass: AmbientOcclusionPass;
   private readonly bloomPass: BloomPass;
+  private readonly emissiveEffectsPass: EmissiveEffectsPass;
   private readonly presentProgram: WebGLProgram;
   private readonly presentUniforms: PresentUniforms;
   private warnedNoFloatSupport = false;
@@ -51,6 +53,7 @@ export class WebGl2DeferredPipeline {
     this.lightingPass = new LightingPass(gl);
     this.ambientOcclusionPass = new AmbientOcclusionPass(gl);
     this.bloomPass = new BloomPass(gl);
+    this.emissiveEffectsPass = new EmissiveEffectsPass(gl);
     this.presentProgram = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER);
     this.presentUniforms = {
       colorTexture: getUniformLocation(gl, this.presentProgram, 'uColorTexture'),
@@ -66,6 +69,7 @@ export class WebGl2DeferredPipeline {
     this.lightingPass.resize(this.width, this.height);
     this.ambientOcclusionPass.resize(this.width, this.height);
     this.bloomPass.resize(this.width, this.height);
+    this.emissiveEffectsPass.resize(this.width, this.height);
   }
 
   render(scene: RenderScene | null, config: RendererConfig): RenderPassTimingResult[] {
@@ -163,6 +167,20 @@ export class WebGl2DeferredPipeline {
           cpuTimeMs: performance.now() - bloomStart,
         });
       }
+
+      if (config.emissiveEffects.enabled) {
+        const emissiveStart = performance.now();
+        const emissiveSource = this.bloomPass.getCompositedTexture()
+          ?? this.ambientOcclusionPass.getCompositedTexture()
+          ?? this.lightingPass.getColorTexture();
+        if (emissiveSource && emissiveAoTexture) {
+          this.emissiveEffectsPass.render(config, emissiveSource, emissiveAoTexture);
+        }
+        timings.push({
+          passName: 'webgl2-emissive-effects',
+          cpuTimeMs: performance.now() - emissiveStart,
+        });
+      }
     }
 
     const presentStart = performance.now();
@@ -181,6 +199,7 @@ export class WebGl2DeferredPipeline {
     this.lightingPass.dispose();
     this.ambientOcclusionPass.dispose();
     this.bloomPass.dispose();
+    this.emissiveEffectsPass.dispose();
     this.gl.deleteProgram(this.presentProgram);
     this.resources.dispose();
   }
@@ -207,7 +226,10 @@ export class WebGl2DeferredPipeline {
     const bloomTexture = config.bloom.enabled
       ? this.bloomPass.getCompositedTexture()
       : null;
-    const deferredColorTexture = bloomTexture ?? aoTexture ?? this.lightingPass.getColorTexture();
+    const emissiveTexture = config.emissiveEffects.enabled
+      ? this.emissiveEffectsPass.getCompositedTexture()
+      : null;
+    const deferredColorTexture = emissiveTexture ?? bloomTexture ?? aoTexture ?? this.lightingPass.getColorTexture();
     const selectedColorTexture = config.clustered.debugView === 'off' || config.clustered.debugView === 'deferred-lighting'
       ? deferredColorTexture
       : this.gBufferPass.getAttachment(mode.attachment);
