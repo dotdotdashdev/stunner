@@ -33,8 +33,9 @@ Agent target: build runtime renderer config variants from preset + debug mode + 
     - technique, resolution, softness, strength
   - Area
     - technique, softness, strength
-- Settings JSON import/export remains supported for all shadow fields.
-- Legacy JSON with `panelSettings.shadows.technique` is mapped to all per-type techniques during import.
+- Runtime HUD exposes `Lights` as a standalone section (separate from `Clustering`).
+- Runtime HUD exposes `Global Illumination` with nested `Key Light` controls.
+- Runtime HUD settings import/export supports full payload and partial payload workflows.
 - Example HUD (`stunner-demo/src/App.tsx`) exposes pointLights-specific controls including:
   - point light count
   - point light speed

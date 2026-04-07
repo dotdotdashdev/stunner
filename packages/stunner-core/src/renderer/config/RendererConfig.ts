@@ -60,6 +60,7 @@ export type EmissiveEffectsConfig = {
   trailLength: number;
   blur: number;
   boost: number;
+  lightShafts: LightShaftsConfig;
 };
 export type DepthOfFieldConfig = {
   enabled: boolean;
@@ -119,7 +120,13 @@ export type EnvironmentConfig = {
   skyColorBelowHorizon: [number, number, number];
   horizonFogColor: [number, number, number];
 };
-export type LightingTuningConfig = {
+export type GlobalIlluminationConfig = {
+  keyLightEnabled: boolean;
+  keyLightSourceVisible: boolean;
+  keyLightSourceEmissive: boolean;
+  keyLightSourceRadius: number;
+  keyLightIntensity: number;
+  keyLightColor: [number, number, number];
   fillLightStrength: number;
   ambientStrength: number;
   environmentSpecularStrength: number;
@@ -140,11 +147,10 @@ export type RendererConfig = {
   depthOfField: DepthOfFieldConfig;
   colorGrading: ColorGradingConfig;
   motionBlur: MotionBlurConfig;
-  lightShafts: LightShaftsConfig;
   screenSpaceReflections: ScreenSpaceReflectionsConfig;
   fog: FogConfig;
   environment: EnvironmentConfig;
-  lightingTuning: LightingTuningConfig;
+  globalIllumination: GlobalIlluminationConfig;
   visibility: VisibilityConfig;
 };
 type DeepPartial<T> = {
@@ -180,7 +186,6 @@ const ARTISTIC_BASE_CONFIG: Pick<
   | 'depthOfField'
   | 'colorGrading'
   | 'motionBlur'
-  | 'lightShafts'
   | 'screenSpaceReflections'
   | 'fog'
   | 'environment'
@@ -197,6 +202,13 @@ const ARTISTIC_BASE_CONFIG: Pick<
     trailLength: 0.82,
     blur: 1.2,
     boost: 1,
+    lightShafts: {
+      enabled: false,
+      intensity: 0.82,
+      decay: 1.15,
+      sampleCount: 48,
+      threshold: 1.0,
+    },
   },
   depthOfField: {
     enabled: true,
@@ -219,13 +231,6 @@ const ARTISTIC_BASE_CONFIG: Pick<
     intensity: 0.42,
     shutterAngle: 150,
     sampleCount: 10,
-  },
-  lightShafts: {
-    enabled: false,
-    intensity: 0.82,
-    decay: 1.15,
-    sampleCount: 48,
-    threshold: 1.0,
   },
   screenSpaceReflections: {
     enabled: true,
@@ -303,11 +308,16 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     depthOfField: { ...ARTISTIC_BASE_CONFIG.depthOfField },
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
-    lightShafts: { ...ARTISTIC_BASE_CONFIG.lightShafts },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
-    lightingTuning: {
+    globalIllumination: {
+      keyLightEnabled: true,
+      keyLightSourceVisible: true,
+      keyLightSourceEmissive: true,
+      keyLightSourceRadius: 1,
+      keyLightIntensity: 1,
+      keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
       ambientStrength: 1,
       environmentSpecularStrength: 1,
@@ -362,11 +372,16 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     depthOfField: { ...ARTISTIC_BASE_CONFIG.depthOfField },
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
-    lightShafts: { ...ARTISTIC_BASE_CONFIG.lightShafts },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
-    lightingTuning: {
+    globalIllumination: {
+      keyLightEnabled: true,
+      keyLightSourceVisible: true,
+      keyLightSourceEmissive: true,
+      keyLightSourceRadius: 1,
+      keyLightIntensity: 1,
+      keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
       ambientStrength: 1,
       environmentSpecularStrength: 1,
@@ -421,11 +436,16 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     depthOfField: { ...ARTISTIC_BASE_CONFIG.depthOfField },
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
-    lightShafts: { ...ARTISTIC_BASE_CONFIG.lightShafts },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
-    lightingTuning: {
+    globalIllumination: {
+      keyLightEnabled: true,
+      keyLightSourceVisible: true,
+      keyLightSourceEmissive: true,
+      keyLightSourceRadius: 1,
+      keyLightIntensity: 1,
+      keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
       ambientStrength: 1,
       environmentSpecularStrength: 1,
@@ -480,11 +500,16 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     depthOfField: { ...ARTISTIC_BASE_CONFIG.depthOfField },
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
-    lightShafts: { ...ARTISTIC_BASE_CONFIG.lightShafts },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
-    lightingTuning: {
+    globalIllumination: {
+      keyLightEnabled: true,
+      keyLightSourceVisible: true,
+      keyLightSourceEmissive: true,
+      keyLightSourceRadius: 1,
+      keyLightIntensity: 1,
+      keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
       ambientStrength: 1,
       environmentSpecularStrength: 1,

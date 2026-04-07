@@ -7,14 +7,32 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 - `packages/stunner-react/src/index.ts`
 - `packages/stunner-react/src/hud/RendererHud.tsx`
 - `stunner-demo/src/App.tsx`
+- `stunner-demo/src/components/CanvasStage.tsx`
+- `packages/stunner-core/src/renderer/RendererEngine.ts`
 
 ## Package surface
 
 `@stunner/react` exports:
 
 - `RendererHud`
+- Settings IO helpers:
+  - `createDefaultPanelSettings`
+  - `createDefaultSettingsPayload`
+  - `applyPanelSettingsPatch`
+  - `mergeSettingsPayload`
+  - `parseSettingsPayloadJson`
+  - `importSettingsFromObject`
+  - `importSettingsFromJson`
+  - `exportSettingsObject`
+  - `exportSettingsJson`
+  - `exportPanelSettingsPathObject`
+  - `exportPanelSettingsPathJson`
+  - `getPanelSettingsAtPath`
 - `CameraTelemetry` type
 - `PerformanceTelemetry` type
+- `PanelSettings` type
+- `SettingsPayload` type
+- `SliderBounds` type
 
 ## Required props
 
@@ -28,6 +46,10 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 Optional:
 
 - `autoImportSettingsUrl`: URL to JSON settings payload auto-loaded by the HUD.
+- `activeRenderBackend`: backend currently active at runtime.
+- `availableRenderBackends`: allowed options for backend picker.
+- `backendSelectionHint`: optional UX hint text for backend constraints.
+- `onRenderBackendChange(backend)`: callback when user requests a backend change.
 
 ## Minimal integration pattern
 
@@ -60,16 +82,29 @@ const App = () => {
 - Your app owns canonical `RendererConfig` state.
 - `RendererHud` builds a custom config and emits it via `onRendererConfigChange`.
 - Your renderer host (`CanvasStage`-like component) consumes that config each frame.
+- Backend preference is user intent; active backend is runtime truth after capability fallback.
+
+## Backend notification and reload pattern
+
+- Core backend events come from `RendererEngineOptions.onBackendChanged`.
+- `CanvasStage` forwards backend updates to app state via an `onBackendReady`-style callback.
+- On backend transition after initial boot, the demo remounts stage + HUD and reapplies per-example JSON settings.
+- Reimport is forced by changing `autoImportSettingsUrl` query params when backend changes.
 
 ## Settings JSON behavior
 
 - Export is supported from the HUD UI.
+  - Full export is available from the title-row export icon.
+  - Per-disclosure and per-control exports are available from inline export icons and emit partial payloads under `panelSettings`.
 - Import is supported from file picker.
 - `autoImportSettingsUrl` is fetched with `cache: 'no-store'`.
-- Legacy shadow JSON with a single `shadows.technique` field is mapped to per-light techniques on import.
+- Partial import payloads merge onto current HUD state (only provided keys are patched).
+- No legacy compatibility mapping is documented for deprecated field names.
 
 ## Integration notes
 
 - The HUD imports its own CSS (`RendererHud.css`) internally.
 - Debug view options include `off`, `clusters`, `lights`, `shadows`, `emissive`.
 - The HUD emits `createRendererConfig('custom', overrides)` output, not preset ladder switching.
+- `Global Illumination` includes nested `Key Light` controls in the HUD.
+- `Lights` is a standalone disclosure section (separate from `Clustering`).

@@ -163,7 +163,7 @@ type WebGpuPostGraphOptions = {
 };
 
 const POST_UNIFORM_FLOAT_COUNT = 96;
-const SCENE_UNIFORM_FLOAT_COUNT = 64;
+const SCENE_UNIFORM_FLOAT_COUNT = 68;
 const MAX_SHADOW_CASTERS = 256;
 const SHADOW_CASTER_FLOAT_COUNT = MAX_SHADOW_CASTERS * 4;
 const MAX_DYNAMIC_POINT_LIGHTS = 256;
@@ -197,13 +197,14 @@ struct FrameUniforms {
   fogEnabled: f32, fogDensity: f32, fogStartDistance: f32, fogEndDistance: f32,
   fogColor: vec3f, fogHeightFalloff: f32,
   keyLightDir: vec3f, directionalLightingEnabled: f32,
+  keyLightColor: vec3f, keyLightSourceVisible: f32,
   shadowReceiverHeight: f32, shadowReceiverBand: f32, pointShadowStrength: f32, pointShadowSoftness: f32,
   spotShadowSoftness: f32, areaShadowSoftness: f32, skyHorizonBlendStart: f32, skyHorizonBlendEnd: f32,
-  skyHorizonFogInfluence: f32, skyGroundLift: f32, keyLightSourceSize: f32, _pad7: f32,
+  skyHorizonFogInfluence: f32, skyGroundLift: f32, keyLightSourceSize: f32, keyLightSourceEmissive: f32,
   skyColorAboveHorizon: vec3f, _pad8: f32,
   skyColorBelowHorizon: vec3f, _pad9: f32,
   skyHorizonFogColor: vec3f, _pad10: f32,
-  lightingTuning: vec4f,
+  globalIllumination: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 `;
@@ -284,9 +285,11 @@ struct VsOut { @builtin(position) position: vec4f, @location(0) uv: vec2f, }
   let azimuth = clamp(rayDir.x * 0.5 + 0.5, 0.0, 1.0);
   sky = sky + vec3f(0.018, 0.012, 0.008) * (azimuth - 0.5);
   let sunExponent = 220.0 / max(0.05, frame.keyLightSourceSize);
-  let sunAmount = pow(max(dot(rayDir, normalize(frame.keyLightDir)), 0.0), sunExponent);
-  let sunEmissive = vec3f(1.2, 1.05, 0.9) * sunAmount * max(0.0, frame.directionalLightingEnabled);
-  sky = sky + sunEmissive;
+  let sunVisible = step(0.5, frame.keyLightSourceVisible);
+  let sunAmount = pow(max(dot(rayDir, normalize(frame.keyLightDir)), 0.0), sunExponent) * sunVisible;
+  let sunContribution = frame.keyLightColor * sunAmount * max(0.0, frame.directionalLightingEnabled);
+  let sunEmissive = sunContribution * step(0.5, frame.keyLightSourceEmissive);
+  sky = sky + sunContribution;
   sky = mix(ground, sky, smoothstep(frame.skyHorizonBlendStart, frame.skyHorizonBlendEnd, rayDir.y));
   if (frame.fogEnabled > 0.5) {
     sky = mix(sky, frame.skyHorizonFogColor, clamp((1.0 - horizon) * frame.skyHorizonFogInfluence, 0.0, 1.0));
@@ -605,14 +608,14 @@ struct SceneOut {
   let directionalLightingScale = max(0.0, frame.directionalLightingEnabled);
   let kd = normalize(frame.keyLightDir);
   let fd = normalize(vec3f(0.2,0.7,0.35));
-  let fillStrength = max(0.0, frame.lightingTuning.x);
-  let ambientStrength = max(0.0, frame.lightingTuning.y);
-  let envSpecStrength = max(0.0, frame.lightingTuning.z);
-  let shadowMinVisibility = clamp(frame.lightingTuning.w, 0.0, 1.0);
+  let fillStrength = max(0.0, frame.globalIllumination.x);
+  let ambientStrength = max(0.0, frame.globalIllumination.y);
+  let envSpecStrength = max(0.0, frame.globalIllumination.z);
+  let shadowMinVisibility = clamp(frame.globalIllumination.w, 0.0, 1.0);
   var rad = vec3f(0);
-  rad += evalPBR(alb, met, rou, N, V, kd, vec3f(1.20,1.14,1.05) * directionalLightingScale, anisotropyDirection, anisotropyStrength);
+  rad += evalPBR(alb, met, rou, N, V, kd, frame.keyLightColor * directionalLightingScale, anisotropyDirection, anisotropyStrength);
   rad += evalPBR(alb, met, rou, N, V, fd, vec3f(0.35,0.38,0.45) * directionalLightingScale * fillStrength, anisotropyDirection, anisotropyStrength);
-  rad += evalClearCoat(clearCoatFactor, clearCoatRoughness, coatN, V, kd, vec3f(1.20,1.14,1.05) * directionalLightingScale);
+  rad += evalClearCoat(clearCoatFactor, clearCoatRoughness, coatN, V, kd, frame.keyLightColor * directionalLightingScale);
   rad += evalClearCoat(clearCoatFactor, clearCoatRoughness, coatN, V, fd, vec3f(0.35,0.38,0.45) * directionalLightingScale * fillStrength);
 
   let clustersX = max(1, i32(clusterInfo.params0.x));
@@ -1310,14 +1313,14 @@ struct SceneOut {
   let directionalLightingScale = max(0.0, frame.directionalLightingEnabled);
   let kd = normalize(frame.keyLightDir);
   let fd = normalize(vec3f(0.2,0.7,0.35));
-  let fillStrength = max(0.0, frame.lightingTuning.x);
-  let ambientStrength = max(0.0, frame.lightingTuning.y);
-  let envSpecStrength = max(0.0, frame.lightingTuning.z);
-  let shadowMinVisibility = clamp(frame.lightingTuning.w, 0.0, 1.0);
+  let fillStrength = max(0.0, frame.globalIllumination.x);
+  let ambientStrength = max(0.0, frame.globalIllumination.y);
+  let envSpecStrength = max(0.0, frame.globalIllumination.z);
+  let shadowMinVisibility = clamp(frame.globalIllumination.w, 0.0, 1.0);
   var rad = vec3f(0);
-  rad += evalPBR(alb, met, rou, N, V, kd, vec3f(1.20,1.14,1.05) * directionalLightingScale, anisotropyDirection, anisotropyStrength);
+  rad += evalPBR(alb, met, rou, N, V, kd, frame.keyLightColor * directionalLightingScale, anisotropyDirection, anisotropyStrength);
   rad += evalPBR(alb, met, rou, N, V, fd, vec3f(0.35,0.38,0.45) * directionalLightingScale * fillStrength, anisotropyDirection, anisotropyStrength);
-  rad += evalClearCoat(effectiveClearCoatFactor, effectiveClearCoatRoughness, coatN, V, kd, vec3f(1.20,1.14,1.05) * directionalLightingScale);
+  rad += evalClearCoat(effectiveClearCoatFactor, effectiveClearCoatRoughness, coatN, V, kd, frame.keyLightColor * directionalLightingScale);
   rad += evalClearCoat(effectiveClearCoatFactor, effectiveClearCoatRoughness, coatN, V, fd, vec3f(0.35,0.38,0.45) * directionalLightingScale * fillStrength);
 
   let clustersX = max(1, i32(clusterInfo.params0.x));
@@ -2827,19 +2830,34 @@ export class WebGpuPostGraph {
       ] as const;
     })();
     const sceneKeyLight = this.sceneKeyLightDirection ?? keyLight;
-    const directionalLightingIntensity = this.sceneDirectionalLightingEnabled
-      ? this.sceneDirectionalLightingIntensity
+    const keyLightEnabled = config.globalIllumination.keyLightEnabled && this.sceneDirectionalLightingEnabled;
+    const directionalLightingIntensity = keyLightEnabled
+      ? this.sceneDirectionalLightingIntensity * Math.max(0, config.globalIllumination.keyLightIntensity)
       : 0;
-    const fillLightStrength = Math.max(0, config.lightingTuning.fillLightStrength);
-    const ambientStrength = Math.max(0, config.lightingTuning.ambientStrength);
-    const environmentSpecularStrength = Math.max(0, config.lightingTuning.environmentSpecularStrength);
-    const shadowMinVisibility = Math.max(0, Math.min(1, config.lightingTuning.shadowMinVisibility));
+    const keyLightColor: [number, number, number] = [
+      sanitizeScalar(config.globalIllumination.keyLightColor[0], 1.0, 0, 1),
+      sanitizeScalar(config.globalIllumination.keyLightColor[1], 0.98, 0, 1),
+      sanitizeScalar(config.globalIllumination.keyLightColor[2], 0.95, 0, 1),
+    ];
+    const keyLightSourceVisible = config.globalIllumination.keyLightSourceVisible ? 1 : 0;
+    const keyLightSourceEmissive = config.globalIllumination.keyLightSourceEmissive ? 1 : 0;
+    const keyLightSourceSize = sanitizeScalar(
+      this.sceneKeyLightSourceSize * config.globalIllumination.keyLightSourceRadius,
+      1,
+      0.01,
+      1,
+    );
+    const fillLightStrength = Math.max(0, config.globalIllumination.fillLightStrength);
+    const ambientStrength = Math.max(0, config.globalIllumination.ambientStrength);
+    const environmentSpecularStrength = Math.max(0, config.globalIllumination.environmentSpecularStrength);
+    const shadowMinVisibility = Math.max(0, Math.min(1, config.globalIllumination.shadowMinVisibility));
 
-    const shaftsEnabled = config.lightShafts.enabled ? 1 : 0;
-    const shaftsIntensity = sanitizeScalar(config.lightShafts.intensity, 0.8, 0, 8);
-    const shaftsDecay = sanitizeScalar(config.lightShafts.decay, 1.1, 0, 8);
-    const shaftsSamples = sanitizeScalar(config.lightShafts.sampleCount, 48, 1, 128);
-    const shaftsThreshold = sanitizeScalar(config.lightShafts.threshold, 1.0, 0, 16);
+    const shafts = config.emissiveEffects.lightShafts;
+    const shaftsEnabled = config.emissiveEffects.enabled && shafts.enabled ? 1 : 0;
+    const shaftsIntensity = sanitizeScalar(shafts.intensity, 0.8, 0, 8);
+    const shaftsDecay = sanitizeScalar(shafts.decay, 1.1, 0, 8);
+    const shaftsSamples = sanitizeScalar(shafts.sampleCount, 48, 1, 128);
+    const shaftsThreshold = sanitizeScalar(shafts.threshold, 1.0, 0, 16);
     const emissiveEffectsEnabled = config.emissiveEffects.enabled;
     const emissiveEffectsTrailLength = sanitizeScalar(config.emissiveEffects.trailLength, 0.82, 0, 0.9995);
     const emissiveEffectsBlur = sanitizeScalar(config.emissiveEffects.blur, 1.2, 0, 4);
@@ -2891,6 +2909,7 @@ export class WebGpuPostGraph {
       config.fog.enabled?1:0, config.fog.density, config.fog.startDistance, config.fog.endDistance,
       config.fog.color[0], config.fog.color[1], config.fog.color[2], config.fog.heightFalloff,
       sceneKeyLight[0], sceneKeyLight[1], sceneKeyLight[2], directionalLightingIntensity,
+      keyLightColor[0], keyLightColor[1], keyLightColor[2], keyLightSourceVisible,
       this.detectShadowReceiverHeight(), this.detectShadowReceiverBand(),
       Math.max(0, Math.min(2.5, config.shadows.pointShadowStrength)),
       Math.max(0.1, Math.min(0.95, config.shadows.pointShadowSoftness)),
@@ -2900,8 +2919,8 @@ export class WebGpuPostGraph {
       environmentHorizonBlendEnd,
       environmentHorizonFogInfluence,
       environmentGroundLift,
-      this.sceneKeyLightSourceSize,
-      0,
+      keyLightSourceSize,
+      keyLightSourceEmissive,
       environmentSkyColorAbove[0],
       environmentSkyColorAbove[1],
       environmentSkyColorAbove[2],

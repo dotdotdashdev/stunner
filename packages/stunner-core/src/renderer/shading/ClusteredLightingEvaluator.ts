@@ -150,15 +150,15 @@ export const evaluateClusteredLighting = (
   g += config.colorGrading.exposure * 0.02;
   b += config.colorGrading.exposure * 0.02;
 
-  const fill = Math.max(0, config.lightingTuning.fillLightStrength);
-  const ambient = Math.max(0, config.lightingTuning.ambientStrength);
-  const specular = Math.max(0, config.lightingTuning.environmentSpecularStrength);
+  const fill = Math.max(0, config.globalIllumination.fillLightStrength);
+  const ambient = Math.max(0, config.globalIllumination.ambientStrength);
+  const specular = Math.max(0, config.globalIllumination.environmentSpecularStrength);
   const lift = 0.92 + fill * 0.04 + ambient * 0.03 + specular * 0.01;
   r *= lift;
   g *= lift;
   b *= lift;
 
-  const shadowFloor = clamp01(config.lightingTuning.shadowMinVisibility);
+  const shadowFloor = clamp01(config.globalIllumination.shadowMinVisibility);
   r = shadowFloor + (1 - shadowFloor) * r;
   g = shadowFloor + (1 - shadowFloor) * g;
   b = shadowFloor + (1 - shadowFloor) * b;

@@ -16,6 +16,12 @@ Agent target: control and reason about emissive accumulation/trail behavior in t
 - `trailLength`: history retention factor (`0` to `0.9995`).
 - `blur`: accumulation blur amount (`0` to `4`).
 - `boost`: emissive gain multiplier (`0` to `30`).
+- `lightShafts`: nested light shafts controls:
+	- `enabled`
+	- `intensity`
+	- `decay`
+	- `sampleCount`
+	- `threshold`
 
 ## Pipeline behavior
 
@@ -37,6 +43,11 @@ Agent target: control and reason about emissive accumulation/trail behavior in t
 - trail length
 - blur
 - boost
+- nested **Light Shafts** disclosure with intensity/decay/sample-count/threshold controls
+
+Light shafts runtime note:
+
+- Light shafts are force-disabled in emitted runtime config when `emissiveEffects.enabled` is `false`.
 
 ## Agent guidance
 

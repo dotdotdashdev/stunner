@@ -21,6 +21,7 @@ Use this routing table before editing code:
 
 - Renderer setup and config:
 	- `packages/stunner-core/documentation/renderer-configuration.md`
+	- `packages/stunner-core/documentation/backend-selection-and-notifications.md`
 	- `packages/stunner-core/documentation/runtime-controls-and-debug-views.md`
 	- `packages/stunner-core/documentation/quality-matrix.md`
 	- `packages/stunner-core/documentation/failover-policy.md`
@@ -53,6 +54,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/camera-and-controllers.md`
 - React integration:
 	- `packages/stunner-core/documentation/stunner-react-renderer-hud-integration.md`
+	- `packages/stunner-core/documentation/settings-io-api.md`
 - Advanced external compute integration:
 	- `packages/stunner-core/documentation/advanced/frame-hooks.md`
 	- `packages/stunner-core/documentation/advanced/pass-injection.md`
