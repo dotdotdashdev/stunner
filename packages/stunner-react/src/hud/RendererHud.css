@@ -56,17 +56,17 @@
 .settings-hud button {
   margin-top: 0.8rem;
   width: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 0.45rem;
-  background: #f7f4e8;
-  color: #1e2236;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f2f4fb;
   padding: 0.5rem 0.75rem;
   font-weight: 600;
   cursor: pointer;
 }
 
 .settings-hud button:hover {
-  background: #ffffff;
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .settings-hud .control-group {
