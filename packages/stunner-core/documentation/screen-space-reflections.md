@@ -33,3 +33,5 @@ SSR commands run only when all are true:
 ## Scope note
 
 - SSR is explicitly gated as experimental by design.
+- SSR is implemented in the WebGPU pipeline. The WebGL2 deferred pipeline does not include an SSR stage.
+- For WebGL2 glass/transmission fallback, use transparent alpha + Fresnel refraction material tuning.

@@ -49,8 +49,8 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
   - `webgl2.maxPointLights` (default `256`)
   - `webgl2.maxSpotLights` (default `128`)
   - `webgl2.maxAreaLights` (default `16`)
-- Screen-space reflections are disabled in WebGL2 mode.
-- Transparent materials on WebGL2 target simple alpha + Fresnel behavior instead of WebGPU-grade SSR refraction.
+- WebGL2 deferred is intentionally a non-SSR pipeline. `screenSpaceReflections` config is WebGPU-only.
+- Transparent materials on WebGL2 should use simple alpha + Fresnel refraction behavior for glass-like fallback.
 
 ## WebGL2 debug views
 

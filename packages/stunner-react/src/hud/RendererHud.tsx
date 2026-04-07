@@ -930,8 +930,8 @@ export const RendererHud = ({
 
       {isWebGl2Backend ? (
         <div className="capability-note capability-warning" role="note" aria-live="polite">
-          WebGL2 fallback is active. Screen-space reflections and compute-driven GPU draw sources are disabled.
-          Advanced effects may run at reduced visual fidelity and lower light budgets for stability.
+          WebGL2 deferred fallback is active. This pipeline does not include SSR or compute-driven GPU draw sources.
+          For glass-like surfaces use transparent alpha + Fresnel refraction tuning; advanced effects may run at reduced visual fidelity and lower light budgets for stability.
         </div>
       ) : null}
 

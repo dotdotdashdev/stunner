@@ -21,7 +21,7 @@
 | 2026-04-07 | Phase 2 | Implemented `ShadowAtlasPass` with directional cascade depth rendering and spot/point depth atlas slot rendering using existing shadow planning/config modules; integrated into `WebGl2DeferredPipeline` timings as `webgl2-shadows`. |
 | 2026-04-07 | Phase 1 | Implemented `GBufferPass` with WebGL2 MRT + depth attachments, scene mesh rendering (including cpuPacked instanced path), and debug presentation that samples real G-buffer/depth outputs for WebGL2 debug views. |
 | 2026-04-07 | Phase 0 | Added backend-specific debug view sets in runtime controls and HUD selection (`WebGPU` vs `WebGL2`), with WebGL2 Phase 0 debug fallback visualization and documentation updates. |
-| 2026-04-07 | Phase 0 | Added `renderer/webgl2/` scaffolding (`WebGl2DeferredPipeline`, `WebGl2ResourceManager`, `WebGl2ShaderLib`) and wired `RendererEngine` to prefer deferred WebGL2 with preview fallback. Added initial WebGL2 capability docs and HUD backend warnings/SSR disable UX. |
+| 2026-04-07 | Phase 0 | Added `renderer/webgl2/` scaffolding (`WebGl2DeferredPipeline`, `WebGl2ResourceManager`, `WebGl2ShaderLib`) and wired `RendererEngine` to prefer deferred WebGL2 with preview fallback. Added initial WebGL2 capability docs and HUD backend capability warnings. |
 | — | — | Initial plan created |
 
 ---
@@ -60,7 +60,6 @@ RendererEngine
               │     ├── BloomPass
               │     ├── EmissiveEffectsPass
               │     ├── DepthOfFieldPass
-              │     ├── ScreenSpaceReflectionsPass
               │     ├── MotionBlurPass
               │     └── LightShaftsPass
               ├── CompositePass           ← fog, environment, color grading, AA, upscale
@@ -258,13 +257,13 @@ Each pass follows the same pattern:
 
 **Approach:** Emissive accumulation via ping-pong FBO history (trailLength, blur, boost). Light shafts via radial blur from key light screen position (intensity, decay, sampleCount, threshold).
 
-#### Phase 4d — Screen Space Reflections
+#### Phase 4d — Transparent Refraction Fallback Integration (No SSR)
 
 **Files:**
-- `renderer/webgl2/passes/SsrGlPass.ts`
-- `renderer/webgl2/shaders/ssr.frag.glsl.ts`
+- `renderer/webgl2/passes/CompositeGlPass.ts` (or equivalent transparent/composite stage)
+- `renderer/webgl2/shaders/composite.frag.glsl.ts` (or equivalent)
 
-**Approach:** Screen-space ray march using depth buffer. Respect `maxSteps`, `maxDistance`, `thickness`, `stride`, `resolve`, `roughnessCutoff`. Only active when `screenSpaceReflections.enabled && experimentalEnabled && stage >= 1`.
+**Approach:** Keep WebGL2 as a non-SSR pipeline. For transparent/glass materials, integrate alpha + Fresnel refraction fallback behavior and document tuning guidance. Do not introduce SSR passes for WebGL2 parity.
 
 #### Phase 4e — Depth of Field
 
@@ -511,7 +510,6 @@ renderer/webgl2/
     AmbientOcclusionGlPass.ts
     BloomGlPass.ts
     EmissiveEffectsGlPass.ts
-    SsrGlPass.ts
     DepthOfFieldGlPass.ts
     MotionBlurGlPass.ts
     LightShaftsGlPass.ts
@@ -531,7 +529,6 @@ renderer/webgl2/
     bloom-blur.frag.glsl.ts
     emissive-accum.frag.glsl.ts
     light-shafts.frag.glsl.ts
-    ssr.frag.glsl.ts
     dof-prefilter.frag.glsl.ts
     dof-blur.frag.glsl.ts
     motion-blur.frag.glsl.ts

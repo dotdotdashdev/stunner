@@ -443,11 +443,6 @@ export class RendererEngine {
         maxSpotLights: Math.min(config.lights.maxSpotLights, maxSpotLights),
         maxAreaLights: Math.min(config.lights.maxAreaLights, maxAreaLights),
       },
-      screenSpaceReflections: {
-        ...config.screenSpaceReflections,
-        enabled: false,
-        experimentalEnabled: false,
-      },
     };
   }
 
