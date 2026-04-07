@@ -13,11 +13,28 @@ Agent target: build runtime renderer config variants from preset + debug mode + 
 
 ## Debug view values
 
+WebGPU debug views:
+
 - `off`
 - `clusters`
 - `lights`
 - `shadows`
 - `emissive`
+
+WebGL2 debug views:
+
+- `off`
+- `gbuffer-albedo`
+- `gbuffer-normals`
+- `gbuffer-depth`
+- `deferred-lighting`
+- `emissive-buffer`
+
+Runtime API helpers:
+
+- `WEBGPU_DEBUG_VIEWS`
+- `WEBGL2_DEBUG_VIEWS`
+- `getDebugViewsForBackend(backend)`
 
 ## Agent guidance
 

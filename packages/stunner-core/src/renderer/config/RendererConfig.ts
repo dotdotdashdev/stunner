@@ -1,5 +1,15 @@
 export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
-export type ClusterDebugView = 'off' | 'clusters' | 'lights' | 'shadows' | 'emissive';
+export type ClusterDebugView =
+  | 'off'
+  | 'clusters'
+  | 'lights'
+  | 'shadows'
+  | 'emissive'
+  | 'gbuffer-albedo'
+  | 'gbuffer-normals'
+  | 'gbuffer-depth'
+  | 'deferred-lighting'
+  | 'emissive-buffer';
 export type ShadowFilter = 'hard' | 'pcf-3x3' | 'pcf-5x5';
 export type ShadowTechnique = 'approximate' | 'shadow-map';
 export type Tonemapper = 'aces' | 'filmic' | 'reinhard';

@@ -6,6 +6,7 @@
 
 | Date | Phase | Summary |
 |------|-------|---------|
+| 2026-04-07 | Phase 0 | Added backend-specific debug view sets in runtime controls and HUD selection (`WebGPU` vs `WebGL2`), with WebGL2 Phase 0 debug fallback visualization and documentation updates. |
 | 2026-04-07 | Phase 0 | Added `renderer/webgl2/` scaffolding (`WebGl2DeferredPipeline`, `WebGl2ResourceManager`, `WebGl2ShaderLib`) and wired `RendererEngine` to prefer deferred WebGL2 with preview fallback. Added initial WebGL2 capability docs and HUD backend warnings/SSR disable UX. |
 | — | — | Initial plan created |
 
@@ -291,7 +292,7 @@ Each pass follows the same pattern:
 
 4. **Color grading:** Apply exposure → saturation → contrast → temperature/tint → tonemapper. Same algorithm as `applyColorGrading()` but in GLSL.
 
-5. **Debug views:** Support `config.clustered.debugView` modes (`clusters`, `lights`, `shadows`, `emissive`) by overriding composite output.
+5. **Debug views:** Support backend-appropriate `config.clustered.debugView` modes by overriding composite output (WebGPU set and WebGL2 deferred-buffer set).
 
 6. **Output:** Write to the canvas backbuffer (or the resolution-scaled intermediate target — see Phase 7).
 

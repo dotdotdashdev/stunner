@@ -34,6 +34,19 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Screen-space reflections are disabled in WebGL2 mode.
 - Transparent materials on WebGL2 target simple alpha + Fresnel behavior instead of WebGPU-grade SSR refraction.
 
+## WebGL2 debug views
+
+The WebGL2 HUD exposes deferred-buffer-oriented debug views:
+
+- `off`
+- `gbuffer-albedo`
+- `gbuffer-normals`
+- `gbuffer-depth`
+- `deferred-lighting`
+- `emissive-buffer`
+
+During Phase 0 scaffolding these views are currently represented with distinct fallback clear output while full pass-level visualizations are implemented incrementally.
+
 ## Agent guidance
 
 - For advanced feature requests, implement WebGPU-first functionality and a separate WebGL2 fallback path.

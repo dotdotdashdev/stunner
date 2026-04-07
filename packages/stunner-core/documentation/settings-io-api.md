@@ -51,6 +51,7 @@ Behavior:
 - Import/merge is patch-based and deep-merges object branches.
 - Missing keys do not reset existing state.
 - `debugView` is validated against supported `DEBUG_VIEWS`; invalid values are ignored.
+- `RendererHud` additionally filters `debugView` by active backend (`WebGPU` vs `WebGL2`) and falls back to `off` when a value is unsupported for the current backend.
 
 ## Export helpers
 

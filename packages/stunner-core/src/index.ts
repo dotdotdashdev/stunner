@@ -20,9 +20,15 @@ export {
 
 export {
   DEBUG_VIEWS,
+  WEBGPU_DEBUG_VIEWS,
+  WEBGL2_DEBUG_VIEWS,
+  getDebugViewsForBackend,
   QUALITY_PRESETS,
   createDefaultRuntimeToggles,
   buildRuntimeRendererConfig,
   type DebugView,
+  type RuntimeDebugBackend,
+  type WebGpuDebugView,
+  type WebGl2DebugView,
   type RuntimeFeatureToggles,
 } from './renderer/debug/RuntimeControls';

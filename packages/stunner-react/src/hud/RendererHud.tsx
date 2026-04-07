@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './RendererHud.css';
 import type { RenderBackend } from '@stunner/core/renderer/RendererEngine';
 import {
-  DEBUG_VIEWS,
+  getDebugViewsForBackend,
   type DebugView,
+  type RuntimeDebugBackend,
 } from '@stunner/core/renderer/debug/RuntimeControls';
 import {
   createRendererConfig,
@@ -326,6 +327,10 @@ export const RendererHud = ({
   const [sliderBounds, setSliderBounds] = useState<Record<string, SliderBounds>>({
     ...DEFAULT_SLIDER_BOUNDS,
   });
+  const activeDebugBackend: RuntimeDebugBackend = displayedActiveBackend;
+  const availableDebugViews = useMemo(() => {
+    return getDebugViewsForBackend(activeDebugBackend);
+  }, [activeDebugBackend]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const setBoundsValue = useCallback((key: string, side: 'min' | 'max', value: number) => {
@@ -535,7 +540,7 @@ export const RendererHud = ({
       legacyShadowTechniqueCandidate === 'approximate' || legacyShadowTechniqueCandidate === 'shadow-map'
         ? legacyShadowTechniqueCandidate
         : null;
-    if (parsed.debugView && DEBUG_VIEWS.includes(parsed.debugView)) {
+    if (parsed.debugView && availableDebugViews.includes(parsed.debugView)) {
       setDebugView(parsed.debugView);
     }
     if (parsed.panelSettings) {
@@ -633,7 +638,7 @@ export const RendererHud = ({
         return next;
       });
     }
-  }, [updatePanelSettings]);
+  }, [availableDebugViews, updatePanelSettings]);
 
   const importSettings = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -779,6 +784,12 @@ export const RendererHud = ({
   useEffect(() => {
     setDisplayedActiveBackend(activeRenderBackend ?? renderBackend);
   }, [activeRenderBackend, renderBackend]);
+
+  useEffect(() => {
+    if (!availableDebugViews.includes(debugView)) {
+      setDebugView('off');
+    }
+  }, [availableDebugViews, debugView]);
 
   const exportDisclosure = useCallback(async (label: string) => {
     switch (label) {
@@ -929,9 +940,15 @@ export const RendererHud = ({
         <select
           id="debug-view"
           value={debugView}
-          onChange={(event) => setDebugView(event.target.value as DebugView)}
+          onChange={(event) => {
+            const nextDebugView = event.target.value as DebugView;
+            if (!availableDebugViews.includes(nextDebugView)) {
+              return;
+            }
+            setDebugView(nextDebugView);
+          }}
         >
-          {DEBUG_VIEWS.map((view) => (
+          {availableDebugViews.map((view) => (
             <option key={view} value={view}>
               {view}
             </option>

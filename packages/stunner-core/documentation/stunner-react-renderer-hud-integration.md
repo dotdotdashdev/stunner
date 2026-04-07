@@ -104,7 +104,9 @@ const App = () => {
 ## Integration notes
 
 - The HUD imports its own CSS (`RendererHud.css`) internally.
-- Debug view options include `off`, `clusters`, `lights`, `shadows`, `emissive`.
+- Debug view options are backend-specific and switch with active backend.
+- WebGPU debug views: `off`, `clusters`, `lights`, `shadows`, `emissive`.
+- WebGL2 debug views: `off`, `gbuffer-albedo`, `gbuffer-normals`, `gbuffer-depth`, `deferred-lighting`, `emissive-buffer`.
 - The HUD emits `createRendererConfig('custom', overrides)` output, not preset ladder switching.
 - `Global Illumination` includes nested `Key Light` controls in the HUD.
 - `Lights` is a standalone disclosure section (separate from `Clustering`).
