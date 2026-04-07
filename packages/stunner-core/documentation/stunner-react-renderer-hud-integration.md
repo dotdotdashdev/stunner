@@ -7,6 +7,8 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 - `packages/stunner-react/src/index.ts`
 - `packages/stunner-react/src/hud/RendererHud.tsx`
 - `stunner-demo/src/App.tsx`
+- `stunner-demo/src/components/CanvasStage.tsx`
+- `packages/stunner-core/src/renderer/RendererEngine.ts`
 
 ## Package surface
 
@@ -44,6 +46,10 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 Optional:
 
 - `autoImportSettingsUrl`: URL to JSON settings payload auto-loaded by the HUD.
+- `activeRenderBackend`: backend currently active at runtime.
+- `availableRenderBackends`: allowed options for backend picker.
+- `backendSelectionHint`: optional UX hint text for backend constraints.
+- `onRenderBackendChange(backend)`: callback when user requests a backend change.
 
 ## Minimal integration pattern
 
@@ -76,6 +82,14 @@ const App = () => {
 - Your app owns canonical `RendererConfig` state.
 - `RendererHud` builds a custom config and emits it via `onRendererConfigChange`.
 - Your renderer host (`CanvasStage`-like component) consumes that config each frame.
+- Backend preference is user intent; active backend is runtime truth after capability fallback.
+
+## Backend notification and reload pattern
+
+- Core backend events come from `RendererEngineOptions.onBackendChanged`.
+- `CanvasStage` forwards backend updates to app state via an `onBackendReady`-style callback.
+- On backend transition after initial boot, the demo remounts stage + HUD and reapplies per-example JSON settings.
+- Reimport is forced by changing `autoImportSettingsUrl` query params when backend changes.
 
 ## Settings JSON behavior
 

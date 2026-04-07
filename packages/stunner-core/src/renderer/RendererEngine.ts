@@ -42,6 +42,7 @@ export type RendererEngineOptions = {
   webGpuOnly?: boolean;
   webGl2Only?: boolean;
   preferredBackend?: RenderBackend;
+  onBackendChanged?: (backend: RenderBackend) => void;
   webGpuShaderOverrides?: WebGpuPostGraphShaderOverrides;
   frameHooks?: RendererFrameHooks;
   webGpuStages?: WebGpuStage[];
@@ -104,6 +105,7 @@ export class RendererEngine {
     if (this.running && this.backend) {
       return this.backend;
     }
+    const previousBackend = this.backend;
     const initialized = await this.initializeBackend();
     if (!initialized || !this.backend) {
       if (this.options.webGl2Only) {
@@ -121,6 +123,10 @@ export class RendererEngine {
       const compositeReason = `WebGPU: ${webGpuReason}; WebGL2: ${webGl2Reason}`;
       console.error(`[RendererEngine] Backend startup failed: ${compositeReason}`);
       throw new Error(`No supported rendering backend found (WebGPU or WebGL2). ${compositeReason}`);
+    }
+
+    if (previousBackend !== this.backend) {
+      this.options.onBackendChanged?.(this.backend);
     }
 
     console.info(

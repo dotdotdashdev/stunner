@@ -21,6 +21,7 @@ Use this routing table before editing code:
 
 - Renderer setup and config:
 	- `packages/stunner-core/documentation/renderer-configuration.md`
+	- `packages/stunner-core/documentation/backend-selection-and-notifications.md`
 	- `packages/stunner-core/documentation/runtime-controls-and-debug-views.md`
 	- `packages/stunner-core/documentation/quality-matrix.md`
 	- `packages/stunner-core/documentation/failover-policy.md`
