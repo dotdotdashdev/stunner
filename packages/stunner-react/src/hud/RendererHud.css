@@ -21,6 +21,13 @@
   font-size: 1.2rem;
 }
 
+.settings-hud .hud-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
 .settings-hud dl {
   margin: 0.9rem 0;
   display: grid;
@@ -91,7 +98,43 @@
 .settings-hud .hud-actions {
   margin: 0.7rem 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+}
+
+.settings-hud .icon-button {
+  margin-top: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-width: 1.5rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #f2f4fb;
+  padding: 0.2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.settings-hud .icon-button svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  fill: currentColor;
+}
+
+.settings-hud .summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  width: 100%;
+}
+
+.settings-hud .slider-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 0.35rem;
 }
 
@@ -112,16 +155,6 @@
 
 .settings-hud .hud-disclosure summary::-webkit-details-marker {
   display: none;
-}
-
-.settings-hud .hud-disclosure summary::after {
-  content: '+';
-  float: right;
-  opacity: 0.75;
-}
-
-.settings-hud .hud-disclosure[open] summary::after {
-  content: '-';
 }
 
 .settings-hud .disclosure-content {
@@ -149,16 +182,6 @@
 
 .settings-hud .hud-sub-disclosure summary::-webkit-details-marker {
   display: none;
-}
-
-.settings-hud .hud-sub-disclosure summary::after {
-  content: '+';
-  float: right;
-  opacity: 0.65;
-}
-
-.settings-hud .hud-sub-disclosure[open] summary::after {
-  content: '-';
 }
 
 .settings-hud .sub-disclosure-content {
