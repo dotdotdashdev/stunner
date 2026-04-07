@@ -13,6 +13,7 @@ Agent target: choose between CPU-packed and external GPU instanced data paths.
   - Uses `instanceTransforms`, `instanceCustomData`, `instanceMaterialIndices`.
 - `gpuExternal`
   - Uses externally managed `GPUBuffer` bindings and explicit vertex layouts.
+  - WebGPU-only path; unsupported on WebGL2 fallback.
 
 ## Optional profiles
 
@@ -38,3 +39,4 @@ When rig resources are missing or invalid, renderer falls back to the `standard`
 - Default to `cpuPacked` unless compute-driven or zero-copy workflows require `gpuExternal`.
 - In `gpuExternal`, validate shader locations and buffer stride/offset alignment.
 - Prefer enabling `rigged` only when required. It is optional and isolated from default paths.
+- If WebGL2 fallback must be supported, always provide a `cpuPacked` alternative path.

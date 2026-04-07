@@ -1,0 +1,41 @@
+# WebGL2 Deferred Pipeline
+
+Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs from the primary WebGPU path.
+
+## Source of truth
+
+- `packages/stunner-core/src/renderer/RendererEngine.ts`
+- `packages/stunner-core/src/renderer/webgl2/WebGl2DeferredPipeline.ts`
+- `packages/stunner-core/src/renderer/webgl2/WebGl2ResourceManager.ts`
+- `packages/stunner-core/src/renderer/webgl/WebGl2PreviewRenderer.ts` (transition fallback only)
+- Plan: `packages/stunner-core/documentation/webgl2-deferred-pipeline-plan.md`
+
+## Current status
+
+- Phase 0 is active.
+- WebGL2 mode initializes `WebGl2DeferredPipeline` first.
+- If deferred rendering fails, engine falls back to `WebGl2PreviewRenderer`, then CPU clear path.
+- Current deferred implementation is foundation-only (`webgl2-clear` pass) while subsequent passes are built incrementally.
+
+## Design goals
+
+- Approximate visual parity with WebGPU using deferred shading, not 1:1 pipeline parity.
+- Keep WebGPU path isolated and unchanged.
+- Reuse backend-agnostic CPU modules when possible.
+- Keep feature toggles driven by `RendererConfig`.
+
+## Backend differences that matter
+
+- WebGL2 fallback does not support compute-driven `gpuExternal` draw sources.
+- WebGL2 enforces lower light budgets for stability:
+  - `webgl2.maxPointLights` (default `256`)
+  - `webgl2.maxSpotLights` (default `128`)
+  - `webgl2.maxAreaLights` (default `16`)
+- Screen-space reflections are disabled in WebGL2 mode.
+- Transparent materials on WebGL2 target simple alpha + Fresnel behavior instead of WebGPU-grade SSR refraction.
+
+## Agent guidance
+
+- For advanced feature requests, implement WebGPU-first functionality and a separate WebGL2 fallback path.
+- Explicitly document visual and performance degradation on fallback paths.
+- Do not assume WebGPU injection points and WebGL2 injection points are identical.

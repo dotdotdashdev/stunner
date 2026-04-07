@@ -47,4 +47,7 @@ Recommended pattern in host app code:
 ## Notes
 
 - Backend selection can differ from requested preference due to capability fallback.
-- WebGL2 runs a reduced feature path versus WebGPU in this project.
+- WebGL2 now routes through a dedicated deferred fallback pipeline (`renderer/webgl2/`) and keeps the legacy preview renderer as a safety fallback during rollout.
+- The WebGL2 fallback path intentionally does not support compute-driven `gpuExternal` draw sources.
+- Feature parity is approximate, not exact. Screen-space reflections are disabled on WebGL2 and should be treated as WebGPU-only.
+- When implementing new GPU-advanced features, agents should implement a WebGPU-first path and a separate WebGL2 fallback path, then document the expected visual/performance reduction on fallback.

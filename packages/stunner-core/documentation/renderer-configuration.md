@@ -33,6 +33,7 @@ Preset behavior note:
 - `colorGrading`
 - `motionBlur`
 - `screenSpaceReflections`
+- `webgl2`
 - `fog`
 - `environment`
 - `globalIllumination`
@@ -43,6 +44,24 @@ Schema notes:
 - `lightShafts` is not a top-level `RendererConfig` group. Use `emissiveEffects.lightShafts`.
 - Global key light controls live in `globalIllumination`, while key light azimuth/elevation live in `shadows`.
 - `lightingTuning` is deprecated and not supported in current docs/API.
+
+## WebGL2-specific config
+
+`RendererConfig.webgl2` defines fallback-path controls and runtime limits:
+
+- `renderScale`
+- `antiAliasing` (`'none' | 'fxaa'`)
+- `maxTextureUnits`
+- `deferredMrtEnabled`
+- `maxPointLights`
+- `maxSpotLights`
+- `maxAreaLights`
+
+Runtime behavior notes:
+
+- In WebGL2 mode, the engine clamps `lights.maxPointLights`, `lights.maxSpotLights`, and `lights.maxAreaLights` against `webgl2` caps.
+- In WebGL2 mode, `screenSpaceReflections.enabled` is forced off at runtime.
+- In WebGPU mode, these WebGL2-specific constraints do not apply.
 
 ## Shadow config notes
 

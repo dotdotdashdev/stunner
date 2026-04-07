@@ -3,6 +3,7 @@ import { Camera } from '../camera/Camera';
 import { RendererMetricsStore, type FrameMetrics } from './metrics/RendererMetrics';
 import { PostProcessingGraph } from './post/PostProcessingGraph';
 import { WebGl2PreviewRenderer } from './webgl/WebGl2PreviewRenderer';
+import { WebGl2DeferredPipeline } from './webgl2/WebGl2DeferredPipeline';
 import {
   WebGpuPostGraph,
   type WebGpuPostGraphShaderOverrides,
@@ -67,6 +68,7 @@ export class RendererEngine {
   private scene: RenderScene | null = null;
   private cpuPostGraph: PostProcessingGraph | null = null;
   private webGpuPostGraph: WebGpuPostGraph | null = null;
+  private webGl2DeferredPipeline: WebGl2DeferredPipeline | null = null;
   private webGl2PreviewRenderer: WebGl2PreviewRenderer | null = null;
   private lastTimestamp = 0;
   private readonly options: RendererEngineOptions;
@@ -134,7 +136,7 @@ export class RendererEngine {
     );
     if (this.backend === 'webgl2') {
       console.warn(
-        '[RendererEngine] WebGL2 is running the preview raster path with reduced feature parity compared to WebGPU.',
+        '[RendererEngine] WebGL2 is running a deferred fallback path with reduced feature parity compared to WebGPU.',
       );
     }
 
@@ -163,11 +165,14 @@ export class RendererEngine {
         this.webGpuPostGraph.setScene(this.scene);
       }
       this.cpuPostGraph = null;
+      this.webGl2DeferredPipeline = null;
       this.webGl2PreviewRenderer = null;
     } else {
       this.cpuPostGraph = new PostProcessingGraph(null);
       this.webGpuPostGraph = null;
+      this.webGl2DeferredPipeline = this.gl ? new WebGl2DeferredPipeline(this.gl, this.camera) : null;
       this.webGl2PreviewRenderer = this.gl ? new WebGl2PreviewRenderer(this.gl, this.camera) : null;
+      this.webGl2DeferredPipeline?.resize(this.canvas.width, this.canvas.height);
     }
     this.animationFrameId = requestAnimationFrame(this.loop);
     return this.backend;
@@ -187,6 +192,8 @@ export class RendererEngine {
     this.gl = null;
     this.cpuPostGraph = null;
     this.webGpuPostGraph = null;
+    this.webGl2DeferredPipeline?.dispose();
+    this.webGl2DeferredPipeline = null;
     this.webGl2PreviewRenderer?.dispose();
     this.webGl2PreviewRenderer = null;
     this.backend = null;
@@ -298,6 +305,9 @@ export class RendererEngine {
     if (this.webGpuPostGraph) {
       this.webGpuPostGraph.resize(width, height);
     }
+    if (this.webGl2DeferredPipeline) {
+      this.webGl2DeferredPipeline.resize(width, height);
+    }
   }
   private readonly loop = (timestamp: number): void => {
     if (!this.running) {
@@ -372,19 +382,29 @@ export class RendererEngine {
     console.warn(`RendererEngine ${phase} hook failed.`, error);
   }
   private drawFrame(timeSeconds: number, deltaTimeMs: number): FrameMetrics['passTimings'] {
+    const effectiveConfig = this.getBackendAdjustedConfig(this.config);
+
     if (this.backend === 'webgpu' && this.webGpuPostGraph) {
-      return this.webGpuPostGraph.render(this.config, timeSeconds, deltaTimeMs, this.frameIndex);
+      return this.webGpuPostGraph.render(effectiveConfig, timeSeconds, deltaTimeMs, this.frameIndex);
     }
     if (this.backend === 'webgl2' && this.gl && this.cpuPostGraph) {
+      if (this.webGl2DeferredPipeline) {
+        try {
+          return this.webGl2DeferredPipeline.render(this.scene, effectiveConfig);
+        } catch (error: unknown) {
+          console.warn('[RendererEngine] WebGL2 deferred pipeline failed; falling back to preview path.', error);
+        }
+      }
+
       if (this.webGl2PreviewRenderer) {
         try {
-          return this.webGl2PreviewRenderer.render(this.scene, this.config);
+          return this.webGl2PreviewRenderer.render(this.scene, effectiveConfig);
         } catch (error: unknown) {
           console.warn('[RendererEngine] WebGL2 scene renderer failed; falling back to CPU clear path.', error);
         }
       }
 
-      const pipeline = this.cpuPostGraph.execute(this.config, this.frameIndex, deltaTimeMs, {
+      const pipeline = this.cpuPostGraph.execute(effectiveConfig, this.frameIndex, deltaTimeMs, {
         lights: this.scene?.lights ?? [],
         timeSeconds,
         viewportWidth: this.canvas.width,
@@ -404,6 +424,31 @@ export class RendererEngine {
       return timings;
     }
     return [];
+  }
+
+  private getBackendAdjustedConfig(config: RendererConfig): RendererConfig {
+    if (this.backend !== 'webgl2') {
+      return config;
+    }
+
+    const maxPointLights = Math.max(1, Math.round(config.webgl2.maxPointLights));
+    const maxSpotLights = Math.max(0, Math.round(config.webgl2.maxSpotLights));
+    const maxAreaLights = Math.max(0, Math.round(config.webgl2.maxAreaLights));
+
+    return {
+      ...config,
+      lights: {
+        ...config.lights,
+        maxPointLights: Math.min(config.lights.maxPointLights, maxPointLights),
+        maxSpotLights: Math.min(config.lights.maxSpotLights, maxSpotLights),
+        maxAreaLights: Math.min(config.lights.maxAreaLights, maxAreaLights),
+      },
+      screenSpaceReflections: {
+        ...config.screenSpaceReflections,
+        enabled: false,
+        experimentalEnabled: false,
+      },
+    };
   }
 
   private estimateSceneShadowOcclusionHint(): number {

@@ -103,6 +103,15 @@ export type ScreenSpaceReflectionsConfig = {
   resolve: number;
   roughnessCutoff: number;
 };
+export type WebGl2Config = {
+  renderScale: number;
+  antiAliasing: 'none' | 'fxaa';
+  maxTextureUnits: number;
+  deferredMrtEnabled: boolean;
+  maxPointLights: number;
+  maxSpotLights: number;
+  maxAreaLights: number;
+};
 export type FogConfig = {
   enabled: boolean;
   color: [number, number, number];
@@ -148,6 +157,7 @@ export type RendererConfig = {
   colorGrading: ColorGradingConfig;
   motionBlur: MotionBlurConfig;
   screenSpaceReflections: ScreenSpaceReflectionsConfig;
+  webgl2: WebGl2Config;
   fog: FogConfig;
   environment: EnvironmentConfig;
   globalIllumination: GlobalIlluminationConfig;
@@ -187,6 +197,7 @@ const ARTISTIC_BASE_CONFIG: Pick<
   | 'colorGrading'
   | 'motionBlur'
   | 'screenSpaceReflections'
+  | 'webgl2'
   | 'fog'
   | 'environment'
 > = {
@@ -243,6 +254,15 @@ const ARTISTIC_BASE_CONFIG: Pick<
     stride: 1.4,
     resolve: 0.56,
     roughnessCutoff: 0.58,
+  },
+  webgl2: {
+    renderScale: 1,
+    antiAliasing: 'fxaa',
+    maxTextureUnits: 16,
+    deferredMrtEnabled: true,
+    maxPointLights: 256,
+    maxSpotLights: 128,
+    maxAreaLights: 16,
   },
   fog: {
     enabled: true,
@@ -309,6 +329,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
@@ -373,6 +394,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
@@ -437,6 +459,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
@@ -501,6 +524,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {

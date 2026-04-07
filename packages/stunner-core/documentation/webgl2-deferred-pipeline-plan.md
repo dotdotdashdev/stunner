@@ -1,11 +1,12 @@
 # WebGL2 Deferred Rendering Pipeline — Implementation Plan
 
-## Status: PLANNING
+## Status: IN PROGRESS
 
 ## Changelog
 
 | Date | Phase | Summary |
 |------|-------|---------|
+| 2026-04-07 | Phase 0 | Added `renderer/webgl2/` scaffolding (`WebGl2DeferredPipeline`, `WebGl2ResourceManager`, `WebGl2ShaderLib`) and wired `RendererEngine` to prefer deferred WebGL2 with preview fallback. Added initial WebGL2 capability docs and HUD backend warnings/SSR disable UX. |
 | — | — | Initial plan created |
 
 ---
@@ -539,14 +540,10 @@ renderer/webgl2/
 
 ---
 
-## 7. Questions for Stakeholder Review
+## 7. Stakeholder Decisions (Resolved)
 
-1. **Transparent dielectric refraction:** The WebGPU path does screen-space refraction for glass-like materials. Should the WebGL2 path attempt this (complex, may need extra G-buffer channel), or is it acceptable to render transparent surfaces with simple alpha blending + Fresnel reflection only?
-
-2. **Texture array support:** The WebGPU path uses texture arrays for batched instanced meshes (`textureArrayIds`). WebGL2 supports `TEXTURE_2D_ARRAY`. Should Phase 10 include texture array batching, or defer?
-
-3. **Rigged mesh GPU skinning:** The WebGPU path does GPU skinning for `gpuExternal` draw sources. Since WebGL2 can't use compute, should we add a transform-feedback based skinning path, or is CPU-skinned vertex upload (already working) sufficient?
-
-4. **Maximum light budget for WebGL2:** Should we cap the WebGL2 clustered lighting at a lower budget than WebGPU (e.g., 256 point lights vs 1024) to maintain frame budget?
-
-5. **Should the `pre-composite` injection point also expose the G-buffer textures**, or just the composited color + depth? Exposing G-buffer enables custom deferred effects but increases API surface.
+1. **Post pass order:** Use the alternate order defined in this plan for WebGL2.
+2. **Transparency/refraction scope:** WebGL2 path targets simple alpha + Fresnel refraction behavior. Do not pursue SSR refraction parity.
+3. **Compute/gpuExternal support:** WebGL2 does not support compute-driven or `gpuExternal` rendering. CPU fallback logic is required for apps that need parity behavior.
+4. **WebGL2 light budgets:** Start with lower budgets on WebGL2 and clamp at runtime.
+5. **Injection flexibility:** WebGL2 injection points can be bespoke and should maximize flexibility while prioritizing stability; matching WebGPU injection API 1:1 is not required.

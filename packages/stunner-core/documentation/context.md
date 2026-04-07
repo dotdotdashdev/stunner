@@ -27,6 +27,8 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/failover-policy.md`
 - Frame pipeline and post stack:
 	- `packages/stunner-core/documentation/webgpu-production-frame-pipeline.md`
+	- `packages/stunner-core/documentation/webgl2-deferred-pipeline.md`
+	- `packages/stunner-core/documentation/webgl2-deferred-pipeline-plan.md`
 	- `packages/stunner-core/documentation/render-graph.md`
 	- `packages/stunner-core/documentation/render-graph-post-processing-pipeline.md`
 	- `packages/stunner-core/documentation/material-transparency-refraction.md`

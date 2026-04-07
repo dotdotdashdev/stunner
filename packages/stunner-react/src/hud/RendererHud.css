@@ -75,6 +75,34 @@
   gap: 0.3rem;
 }
 
+.settings-hud .capability-note {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: #d7dced;
+}
+
+.settings-hud .capability-warning {
+  margin: 0.5rem 0 0.3rem;
+  padding: 0.5rem 0.55rem;
+  border-radius: 0.45rem;
+  border: 1px solid rgba(255, 205, 133, 0.45);
+  background: rgba(71, 48, 18, 0.3);
+}
+
+.settings-hud .capability-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.settings-hud .capability-fieldset:disabled {
+  opacity: 0.55;
+}
+
 .settings-hud .control-group label {
   font-size: 0.73rem;
   text-transform: uppercase;

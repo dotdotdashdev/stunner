@@ -45,6 +45,11 @@ const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'hig
 const SSR_QUALITIES: ScreenSpaceReflectionsConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
 const BACKEND_OPTIONS: RenderBackend[] = ['webgpu', 'webgl2'];
+const WEBGL2_LIGHT_LIMITS = {
+  maxPointLights: 256,
+  maxSpotLights: 128,
+  maxAreaLights: 16,
+};
 
 type RendererHudProps = {
   renderBackend: RenderBackend;
@@ -675,16 +680,24 @@ export const RendererHud = ({
   }, [applyImportedSettings, autoImportSettingsUrl]);
 
   const rendererConfig = useMemo(() => {
+    const isWebGl2Backend = displayedActiveBackend === 'webgl2';
+
     return createRendererConfig('custom', {
       clustered: {
         ...panelSettings.clustered,
         debugView,
       },
       lights: {
-        maxPointLights: Math.max(1, Math.round(panelSettings.lights.maxPointLights)),
-        maxSpotLights: Math.max(0, Math.round(panelSettings.lights.maxSpotLights)),
+        maxPointLights: isWebGl2Backend
+          ? Math.min(WEBGL2_LIGHT_LIMITS.maxPointLights, Math.max(1, Math.round(panelSettings.lights.maxPointLights)))
+          : Math.max(1, Math.round(panelSettings.lights.maxPointLights)),
+        maxSpotLights: isWebGl2Backend
+          ? Math.min(WEBGL2_LIGHT_LIMITS.maxSpotLights, Math.max(0, Math.round(panelSettings.lights.maxSpotLights)))
+          : Math.max(0, Math.round(panelSettings.lights.maxSpotLights)),
         maxDirectionalLights: Math.max(0, Math.round(panelSettings.lights.maxDirectionalLights)),
-        maxAreaLights: Math.max(0, Math.round(panelSettings.lights.maxAreaLights)),
+        maxAreaLights: isWebGl2Backend
+          ? Math.min(WEBGL2_LIGHT_LIMITS.maxAreaLights, Math.max(0, Math.round(panelSettings.lights.maxAreaLights)))
+          : Math.max(0, Math.round(panelSettings.lights.maxAreaLights)),
       },
       shadows: panelSettings.shadows,
       ambientOcclusion: panelSettings.ambientOcclusion,
@@ -704,7 +717,8 @@ export const RendererHud = ({
       },
       screenSpaceReflections: {
         ...panelSettings.screenSpaceReflections,
-        experimentalEnabled: panelSettings.screenSpaceReflections.enabled,
+        enabled: isWebGl2Backend ? false : panelSettings.screenSpaceReflections.enabled,
+        experimentalEnabled: isWebGl2Backend ? false : panelSettings.screenSpaceReflections.enabled,
       },
       depthOfField: panelSettings.depthOfField,
       colorGrading: panelSettings.colorGrading,
@@ -754,7 +768,9 @@ export const RendererHud = ({
       },
       visibility: panelSettings.visibility,
     });
-  }, [debugView, panelSettings]);
+  }, [debugView, displayedActiveBackend, panelSettings]);
+
+  const isWebGl2Backend = displayedActiveBackend === 'webgl2';
 
   useEffect(() => {
     onRendererConfigChange(rendererConfig);
@@ -900,6 +916,13 @@ export const RendererHud = ({
           <small>{backendSelectionHint}</small>
         ) : null}
       </div>
+
+      {isWebGl2Backend ? (
+        <div className="capability-note capability-warning" role="note" aria-live="polite">
+          WebGL2 fallback is active. Screen-space reflections and compute-driven GPU draw sources are disabled.
+          Advanced effects may run at reduced visual fidelity and lower light budgets for stability.
+        </div>
+      ) : null}
 
       <div className="control-group">
         <label htmlFor="debug-view">Debug View</label>
@@ -1271,21 +1294,26 @@ export const RendererHud = ({
       <details className="hud-disclosure">
         <DisclosureSummary label="Screen-Space Reflections" onExport={() => { void exportDisclosure('Screen-Space Reflections'); }} />
         <div className="disclosure-content">
-          <label className="checkbox-row">
-            <input type="checkbox" checked={panelSettings.screenSpaceReflections.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, enabled: event.target.checked, experimentalEnabled: event.target.checked } }))} />
-            <span>Enabled</span>
-          </label>
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-quality" label={`Quality: ${panelSettings.screenSpaceReflections.quality}`} value={SSR_QUALITIES.indexOf(panelSettings.screenSpaceReflections.quality)} bounds={sliderBounds.ssrQualityIndex} onBoundsChange={(side, value) => setBoundsValue('ssrQualityIndex', side, value)} onValueChange={(value) => {
-            const index = clampInt(value, 0, SSR_QUALITIES.length - 1);
-            updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, quality: SSR_QUALITIES[index] } }));
-          }} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stage" label="Stage" value={panelSettings.screenSpaceReflections.stage} bounds={sliderBounds.ssrStage} onBoundsChange={(side, value) => setBoundsValue('ssrStage', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stage: clampInt(value, 0, 2) as ScreenSpaceReflectionsConfig['stage'] } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-steps" label="Max Steps" value={panelSettings.screenSpaceReflections.maxSteps} bounds={sliderBounds.ssrMaxSteps} onBoundsChange={(side, value) => setBoundsValue('ssrMaxSteps', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxSteps: Math.max(1, Math.round(value)) } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-distance" label="Max Distance" value={panelSettings.screenSpaceReflections.maxDistance} bounds={sliderBounds.ssrMaxDistance} onBoundsChange={(side, value) => setBoundsValue('ssrMaxDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxDistance: Math.max(0.001, value) } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-thickness" label="Thickness" value={panelSettings.screenSpaceReflections.thickness} bounds={sliderBounds.ssrThickness} onBoundsChange={(side, value) => setBoundsValue('ssrThickness', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, thickness: Math.max(0.0001, value) } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stride" label="Stride" value={panelSettings.screenSpaceReflections.stride} bounds={sliderBounds.ssrStride} onBoundsChange={(side, value) => setBoundsValue('ssrStride', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stride: Math.max(0.0001, value) } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-resolve" label="Resolve" value={panelSettings.screenSpaceReflections.resolve} bounds={sliderBounds.ssrResolve} onBoundsChange={(side, value) => setBoundsValue('ssrResolve', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, resolve: clamp(value, 0, 1) } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-roughness" label="Roughness Cutoff" value={panelSettings.screenSpaceReflections.roughnessCutoff} bounds={sliderBounds.ssrRoughnessCutoff} onBoundsChange={(side, value) => setBoundsValue('ssrRoughnessCutoff', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, roughnessCutoff: clamp(value, 0, 1) } }))} />
+          <fieldset className="capability-fieldset" disabled={isWebGl2Backend}>
+            {isWebGl2Backend ? (
+              <small className="capability-note">SSR is unavailable on the WebGL2 deferred fallback path.</small>
+            ) : null}
+            <label className="checkbox-row">
+              <input type="checkbox" checked={panelSettings.screenSpaceReflections.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, enabled: event.target.checked, experimentalEnabled: event.target.checked } }))} />
+              <span>Enabled</span>
+            </label>
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-quality" label={`Quality: ${panelSettings.screenSpaceReflections.quality}`} value={SSR_QUALITIES.indexOf(panelSettings.screenSpaceReflections.quality)} bounds={sliderBounds.ssrQualityIndex} onBoundsChange={(side, value) => setBoundsValue('ssrQualityIndex', side, value)} onValueChange={(value) => {
+              const index = clampInt(value, 0, SSR_QUALITIES.length - 1);
+              updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, quality: SSR_QUALITIES[index] } }));
+            }} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stage" label="Stage" value={panelSettings.screenSpaceReflections.stage} bounds={sliderBounds.ssrStage} onBoundsChange={(side, value) => setBoundsValue('ssrStage', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stage: clampInt(value, 0, 2) as ScreenSpaceReflectionsConfig['stage'] } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-steps" label="Max Steps" value={panelSettings.screenSpaceReflections.maxSteps} bounds={sliderBounds.ssrMaxSteps} onBoundsChange={(side, value) => setBoundsValue('ssrMaxSteps', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxSteps: Math.max(1, Math.round(value)) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-distance" label="Max Distance" value={panelSettings.screenSpaceReflections.maxDistance} bounds={sliderBounds.ssrMaxDistance} onBoundsChange={(side, value) => setBoundsValue('ssrMaxDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxDistance: Math.max(0.001, value) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-thickness" label="Thickness" value={panelSettings.screenSpaceReflections.thickness} bounds={sliderBounds.ssrThickness} onBoundsChange={(side, value) => setBoundsValue('ssrThickness', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, thickness: Math.max(0.0001, value) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stride" label="Stride" value={panelSettings.screenSpaceReflections.stride} bounds={sliderBounds.ssrStride} onBoundsChange={(side, value) => setBoundsValue('ssrStride', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stride: Math.max(0.0001, value) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-resolve" label="Resolve" value={panelSettings.screenSpaceReflections.resolve} bounds={sliderBounds.ssrResolve} onBoundsChange={(side, value) => setBoundsValue('ssrResolve', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, resolve: clamp(value, 0, 1) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-roughness" label="Roughness Cutoff" value={panelSettings.screenSpaceReflections.roughnessCutoff} bounds={sliderBounds.ssrRoughnessCutoff} onBoundsChange={(side, value) => setBoundsValue('ssrRoughnessCutoff', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, roughnessCutoff: clamp(value, 0, 1) } }))} />
+          </fieldset>
         </div>
       </details>
 
