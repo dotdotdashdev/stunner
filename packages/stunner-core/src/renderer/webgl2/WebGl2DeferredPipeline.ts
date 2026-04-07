@@ -91,6 +91,8 @@ export class WebGl2DeferredPipeline {
       const directionalShadowTexture = this.shadowAtlasPass.getDirectionalDepthTexture();
       const directionalCascades = this.shadowAtlasPass.getDirectionalCascades();
       const directionalShadowMapSize = this.shadowAtlasPass.getDirectionalMapSize();
+      const pointSpotShadowTexture = this.shadowAtlasPass.getPointSpotAtlasDepthTexture();
+      const pointSpotEntries = this.shadowAtlasPass.getPointSpotEntries();
       const cameraPosition = this.camera.getLocation();
       if (albedoMetallicTexture && normalRoughnessTexture && emissiveAoTexture && worldPositionTexture) {
         this.lightingPass.render(
@@ -104,6 +106,8 @@ export class WebGl2DeferredPipeline {
           directionalCascades,
           directionalShadowMapSize,
           cameraPosition,
+          pointSpotShadowTexture,
+          pointSpotEntries,
         );
       }
       timings.push({

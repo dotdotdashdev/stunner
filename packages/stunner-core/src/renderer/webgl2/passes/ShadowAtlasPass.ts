@@ -31,6 +31,14 @@ export type DirectionalCascadeRender = {
   lightViewProjection: Float32Array;
 };
 
+export type SpotPointShadowRenderEntry = {
+  lightId: number;
+  projection: 'spot' | 'point-face';
+  faceIndex: number;
+  lightViewProjection: Float32Array;
+  uvRect: [number, number, number, number];
+};
+
 const IDENTITY_MAT4: Mat4 = new Float32Array([
   1, 0, 0, 0,
   0, 1, 0, 0,
@@ -193,6 +201,7 @@ export class ShadowAtlasPass {
   private atlasSize = 1;
 
   private directionalCascades: DirectionalCascadeRender[] = [];
+  private pointSpotEntries: SpotPointShadowRenderEntry[] = [];
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -251,6 +260,10 @@ export class ShadowAtlasPass {
       width: this.directionalWidth,
       height: this.directionalHeight,
     };
+  }
+
+  getPointSpotEntries(): SpotPointShadowRenderEntry[] {
+    return this.pointSpotEntries;
   }
 
   dispose(): void {
@@ -356,6 +369,7 @@ export class ShadowAtlasPass {
       spotResolution: config.shadows.spotResolution,
       pointResolution: config.shadows.pointResolution,
     });
+    this.pointSpotEntries = [];
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.atlasFramebuffer);
     gl.useProgram(this.program);
@@ -413,6 +427,19 @@ export class ShadowAtlasPass {
       gl.viewport(slot.x, slot.y, slot.size, slot.size);
       gl.uniformMatrix4fv(this.uniforms.lightViewProjection, false, lightViewProjection);
       this.drawShadowCasters(scene);
+
+      this.pointSpotEntries.push({
+        lightId: light.id,
+        projection: slot.request.projection,
+        faceIndex: slot.request.faceIndex,
+        lightViewProjection,
+        uvRect: [
+          slot.size / this.atlasSize,
+          slot.size / this.atlasSize,
+          slot.x / this.atlasSize,
+          slot.y / this.atlasSize,
+        ],
+      });
     }
   }
 

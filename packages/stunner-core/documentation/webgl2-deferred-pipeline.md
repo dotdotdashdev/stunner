@@ -22,7 +22,8 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Directional shadow consumption is now integrated for the primary directional map path (first-cascade sampling).
 - Directional shadow consumption now supports cascade selection using camera distance and stacked cascade regions in the directional shadow map.
 - Directional filtering now follows `config.shadows.filter` (`hard`, `pcf-3x3`, `pcf-5x5`) via shader-side PCF radius selection.
-- Full multi-cascade selection and spot/point shadow contribution remain incremental.
+- Spot and point light contributions now sample the spot/point atlas depth map through per-slot metadata exported by `ShadowAtlasPass`.
+- Current shader-path uniform budgets cap shadowed light loops to a bounded set (`MAX_SPOT_LIGHTS = 8`, `MAX_POINT_LIGHTS = 4`) for stability while broader clustered-light integration remains incremental.
 
 ## Design goals
 
