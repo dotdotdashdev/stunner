@@ -5,8 +5,8 @@ Agent target: load animated/rigged glTF assets, drive playback, and support runt
 ## Source of truth
 
 - `packages/stunner-core/src/renderer/mesh/AnimatedGltfLoader.ts`
-- `src/example/modelsAndMaterials.ts`
-- `src/demo/CanvasStage.tsx`
+- `stunner-demo/src/examples/modelsAndMaterials.ts`
+- `stunner-demo/src/components/CanvasStage.tsx`
 - `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts`
 
 ## What is supported

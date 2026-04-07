@@ -12,7 +12,7 @@ Agent target: implement compute-driven particles with minimal risk to default re
 
 ## Reference implementation
 
-- `src/example/flocking.ts`
+- `stunner-demo/src/examples/flocking.ts`
 - `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts`
 
 ## Completion checklist

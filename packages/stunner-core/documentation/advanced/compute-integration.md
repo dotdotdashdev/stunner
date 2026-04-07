@@ -13,7 +13,7 @@ Agent target: integrate bespoke compute simulation with renderer-owned presentat
 - `packages/stunner-core/src/renderer/RendererEngine.ts`
 - `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts`
 - `packages/stunner-core/src/renderer/mesh/SceneTypes.ts`
-- Example implementation: `src/example/flocking.ts`
+- Example implementation: `stunner-demo/src/examples/flocking.ts`
 
 ## Required checks
 

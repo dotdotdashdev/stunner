@@ -10,8 +10,8 @@ This document is the canonical entry point for agents. Use it to choose the righ
 
 ## Primary Runtime Entry Points
 
-- App shell: `src/App.tsx`
-- Renderer host (demo-owned): `src/demo/CanvasStage.tsx`
+- App shell (demo-owned): `stunner-demo/src/App.tsx`
+- Renderer host (demo-owned): `stunner-demo/src/components/CanvasStage.tsx`
 - Engine core: `packages/stunner-core/src/renderer/RendererEngine.ts`
 - WebGPU pipeline: `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts`
 
@@ -32,6 +32,7 @@ Use this routing table before editing code:
 - Post effects:
 	- `packages/stunner-core/documentation/ambient-occlusion.md`
 	- `packages/stunner-core/documentation/bloom.md`
+	- `packages/stunner-core/documentation/emissive-effects.md`
 	- `packages/stunner-core/documentation/depth-of-field.md`
 	- `packages/stunner-core/documentation/color-grading-tone-mapping.md`
 	- `packages/stunner-core/documentation/fog.md`
@@ -50,6 +51,8 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/gltf-animation-and-rigging.md`
 - Camera/input:
 	- `packages/stunner-core/documentation/camera-and-controllers.md`
+- React integration:
+	- `packages/stunner-core/documentation/stunner-react-renderer-hud-integration.md`
 - Advanced external compute integration:
 	- `packages/stunner-core/documentation/advanced/frame-hooks.md`
 	- `packages/stunner-core/documentation/advanced/pass-injection.md`
