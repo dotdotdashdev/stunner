@@ -15,7 +15,8 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Phase 0 is active.
 - WebGL2 mode initializes `WebGl2DeferredPipeline` first.
 - If deferred rendering fails, engine falls back to `WebGl2PreviewRenderer`, then CPU clear path.
-- Current deferred implementation is foundation-only (`webgl2-clear` pass) while subsequent passes are built incrementally.
+- Phase 1 foundation is active: a `GBufferPass` renders MRT attachments and depth, and debug presentation samples real G-buffer textures.
+- Lighting/composite parity passes remain incremental and currently present G-buffer-centric debug output.
 
 ## Design goals
 
@@ -46,6 +47,7 @@ The WebGL2 HUD exposes deferred-buffer-oriented debug views:
 - `emissive-buffer`
 
 During Phase 0 scaffolding these views are currently represented with distinct fallback clear output while full pass-level visualizations are implemented incrementally.
+Current behavior has moved beyond fallback clear colors: WebGL2 debug views now sample actual G-buffer attachments (albedo, normals, emissive) and depth visualization.
 
 ## Agent guidance
 

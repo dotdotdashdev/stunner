@@ -36,6 +36,11 @@ Runtime API helpers:
 - `WEBGL2_DEBUG_VIEWS`
 - `getDebugViewsForBackend(backend)`
 
+Behavior notes:
+
+- `RendererHud` uses `getDebugViewsForBackend(activeBackend)` so the debug selector always matches the active runtime backend.
+- WebGL2 debug modes map to deferred-buffer outputs and are presented from live G-buffer attachments/depth.
+
 ## Agent guidance
 
 - Use this module to keep runtime toggle behavior consistent with config schema.

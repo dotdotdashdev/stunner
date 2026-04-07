@@ -1,0 +1,515 @@
+import type { Camera } from '../../../camera/Camera';
+import type { RendererConfig } from '../../config/RendererConfig';
+import type { PbrMaterial } from '../../mesh/MaterialTypes';
+import type { MeshGeometry } from '../../mesh/MeshTypes';
+import type { Mat4, RenderScene, SceneInstancedMesh } from '../../mesh/SceneTypes';
+import { VERTEX_STRIDE_BYTES } from '../../mesh/MeshTypes';
+import { linkProgram, getUniformLocation } from '../WebGl2ShaderLib';
+import { GBUFFER_FRAGMENT_SHADER } from '../shaders/gbuffer.frag.glsl';
+import { GBUFFER_VERTEX_SHADER } from '../shaders/gbuffer.vert.glsl';
+
+type CachedGeometry = {
+  vao: WebGLVertexArrayObject;
+  vertexBuffer: WebGLBuffer;
+  indexBuffer: WebGLBuffer;
+  indexCount: number;
+  version: number;
+};
+
+type CachedTexture = {
+  texture: WebGLTexture;
+};
+
+type GBufferUniforms = {
+  viewProjection: WebGLUniformLocation;
+  model: WebGLUniformLocation;
+  uvScaleOffset: WebGLUniformLocation;
+  baseColor: WebGLUniformLocation;
+  emissive: WebGLUniformLocation;
+  roughness: WebGLUniformLocation;
+  metallic: WebGLUniformLocation;
+  transparent: WebGLUniformLocation;
+  useBaseColorTexture: WebGLUniformLocation;
+  baseColorTexture: WebGLUniformLocation;
+};
+
+const IDENTITY_MAT4: Mat4 = new Float32Array([
+  1, 0, 0, 0,
+  0, 1, 0, 0,
+  0, 0, 1, 0,
+  0, 0, 0, 1,
+]);
+
+const selectMaterialForInstance = (instancedMesh: SceneInstancedMesh, instanceIndex: number): PbrMaterial => {
+  const table = instancedMesh.instanceMaterials;
+  if (!table || table.length === 0) {
+    return instancedMesh.material;
+  }
+  const materialIndex = instancedMesh.instanceMaterialIndices?.[instanceIndex] ?? 0;
+  const safeIndex = Math.max(0, Math.min(table.length - 1, materialIndex));
+  return table[safeIndex] ?? instancedMesh.material;
+};
+
+export class GBufferPass {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly program: WebGLProgram;
+  private readonly uniforms: GBufferUniforms;
+
+  private readonly geometryCache = new WeakMap<MeshGeometry, CachedGeometry>();
+  private readonly allocatedGeometry = new Set<CachedGeometry>();
+  private readonly textureCache = new Map<string, CachedTexture>();
+
+  private readonly fallbackWhiteTexture: WebGLTexture;
+
+  private framebuffer: WebGLFramebuffer | null = null;
+  private colorTextures: WebGLTexture[] = [];
+  private depthTexture: WebGLTexture | null = null;
+  private width = 1;
+  private height = 1;
+
+  constructor(gl: WebGL2RenderingContext) {
+    this.gl = gl;
+    this.program = linkProgram(gl, GBUFFER_VERTEX_SHADER, GBUFFER_FRAGMENT_SHADER);
+    this.uniforms = {
+      viewProjection: getUniformLocation(gl, this.program, 'uViewProjection'),
+      model: getUniformLocation(gl, this.program, 'uModel'),
+      uvScaleOffset: getUniformLocation(gl, this.program, 'uUvScaleOffset'),
+      baseColor: getUniformLocation(gl, this.program, 'uBaseColor'),
+      emissive: getUniformLocation(gl, this.program, 'uEmissive'),
+      roughness: getUniformLocation(gl, this.program, 'uRoughness'),
+      metallic: getUniformLocation(gl, this.program, 'uMetallic'),
+      transparent: getUniformLocation(gl, this.program, 'uTransparent'),
+      useBaseColorTexture: getUniformLocation(gl, this.program, 'uUseBaseColorTexture'),
+      baseColorTexture: getUniformLocation(gl, this.program, 'uBaseColorTexture'),
+    };
+
+    const fallbackWhiteTexture = gl.createTexture();
+    if (!fallbackWhiteTexture) {
+      throw new Error('Failed to allocate fallback texture for G-buffer pass.');
+    }
+    this.fallbackWhiteTexture = fallbackWhiteTexture;
+    gl.bindTexture(gl.TEXTURE_2D, this.fallbackWhiteTexture);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      1,
+      1,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array([255, 255, 255, 255]),
+    );
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  resize(width: number, height: number): void {
+    const nextWidth = Math.max(1, Math.floor(width));
+    const nextHeight = Math.max(1, Math.floor(height));
+    if (this.width === nextWidth && this.height === nextHeight && this.framebuffer) {
+      return;
+    }
+    this.width = nextWidth;
+    this.height = nextHeight;
+    this.recreateFramebuffer();
+  }
+
+  render(scene: RenderScene | null, config: RendererConfig, camera: Camera): void {
+    if (!scene || !this.framebuffer) {
+      return;
+    }
+
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.useProgram(this.program);
+    gl.uniformMatrix4fv(this.uniforms.viewProjection, false, camera.getViewProjectionMatrix());
+    gl.uniform1i(this.uniforms.baseColorTexture, 0);
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    const opaqueMeshes = scene.meshes.filter((mesh) => !mesh.material.transparent);
+    const transparentMeshes = scene.meshes.filter((mesh) => mesh.material.transparent);
+
+    for (const mesh of opaqueMeshes) {
+      this.drawMeshInstance(scene, mesh.geometry, mesh.material, mesh.transform ?? IDENTITY_MAT4, false);
+    }
+
+    if (scene.instancedMeshes) {
+      for (const instancedMesh of scene.instancedMeshes) {
+        if (instancedMesh.drawSource?.mode === 'gpuExternal') {
+          continue;
+        }
+        const instanceCount = instancedMesh.instanceTransforms.length;
+        for (let index = 0; index < instanceCount; index += 1) {
+          const material = selectMaterialForInstance(instancedMesh, index);
+          if (material.transparent) {
+            continue;
+          }
+          this.drawMeshInstance(
+            scene,
+            instancedMesh.geometry,
+            material,
+            instancedMesh.instanceTransforms[index] ?? IDENTITY_MAT4,
+            false,
+          );
+        }
+      }
+    }
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+
+    for (const mesh of transparentMeshes) {
+      this.drawMeshInstance(scene, mesh.geometry, mesh.material, mesh.transform ?? IDENTITY_MAT4, true);
+    }
+
+    if (scene.instancedMeshes) {
+      for (const instancedMesh of scene.instancedMeshes) {
+        if (instancedMesh.drawSource?.mode === 'gpuExternal') {
+          continue;
+        }
+        const instanceCount = instancedMesh.instanceTransforms.length;
+        for (let index = 0; index < instanceCount; index += 1) {
+          const material = selectMaterialForInstance(instancedMesh, index);
+          if (!material.transparent) {
+            continue;
+          }
+          this.drawMeshInstance(
+            scene,
+            instancedMesh.geometry,
+            material,
+            instancedMesh.instanceTransforms[index] ?? IDENTITY_MAT4,
+            true,
+          );
+        }
+      }
+    }
+
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+
+    void config;
+  }
+
+  getFramebuffer(): WebGLFramebuffer | null {
+    return this.framebuffer;
+  }
+
+  getDepthTexture(): WebGLTexture | null {
+    return this.depthTexture;
+  }
+
+  getAttachment(index: 0 | 1 | 2 | 3): WebGLTexture | null {
+    return this.colorTextures[index] ?? null;
+  }
+
+  dispose(): void {
+    const gl = this.gl;
+    for (const cached of this.allocatedGeometry) {
+      gl.deleteVertexArray(cached.vao);
+      gl.deleteBuffer(cached.vertexBuffer);
+      gl.deleteBuffer(cached.indexBuffer);
+    }
+    this.allocatedGeometry.clear();
+
+    for (const cached of this.textureCache.values()) {
+      gl.deleteTexture(cached.texture);
+    }
+    this.textureCache.clear();
+
+    for (const texture of this.colorTextures) {
+      gl.deleteTexture(texture);
+    }
+    this.colorTextures = [];
+
+    if (this.depthTexture) {
+      gl.deleteTexture(this.depthTexture);
+      this.depthTexture = null;
+    }
+
+    if (this.framebuffer) {
+      gl.deleteFramebuffer(this.framebuffer);
+      this.framebuffer = null;
+    }
+
+    gl.deleteTexture(this.fallbackWhiteTexture);
+    gl.deleteProgram(this.program);
+  }
+
+  private recreateFramebuffer(): void {
+    const gl = this.gl;
+
+    if (this.framebuffer) {
+      gl.deleteFramebuffer(this.framebuffer);
+      this.framebuffer = null;
+    }
+    for (const texture of this.colorTextures) {
+      gl.deleteTexture(texture);
+    }
+    this.colorTextures = [];
+    if (this.depthTexture) {
+      gl.deleteTexture(this.depthTexture);
+      this.depthTexture = null;
+    }
+
+    const framebuffer = gl.createFramebuffer();
+    if (!framebuffer) {
+      throw new Error('Failed to allocate G-buffer framebuffer.');
+    }
+    this.framebuffer = framebuffer;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+
+    const usesFloatColor = Boolean(gl.getExtension('EXT_color_buffer_float'));
+    const colorInternalFormat = usesFloatColor ? gl.RGBA16F : gl.RGBA8;
+    const colorType = usesFloatColor ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+
+    for (let index = 0; index < 4; index += 1) {
+      const texture = gl.createTexture();
+      if (!texture) {
+        throw new Error(`Failed to allocate G-buffer color attachment ${index}.`);
+      }
+      this.colorTextures.push(texture);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        colorInternalFormat,
+        this.width,
+        this.height,
+        0,
+        gl.RGBA,
+        colorType,
+        null,
+      );
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0 + index,
+        gl.TEXTURE_2D,
+        texture,
+        0,
+      );
+    }
+
+    const depthTexture = gl.createTexture();
+    if (!depthTexture) {
+      throw new Error('Failed to allocate G-buffer depth attachment.');
+    }
+    this.depthTexture = depthTexture;
+    gl.bindTexture(gl.TEXTURE_2D, depthTexture);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.DEPTH_COMPONENT24,
+      this.width,
+      this.height,
+      0,
+      gl.DEPTH_COMPONENT,
+      gl.UNSIGNED_INT,
+      null,
+    );
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depthTexture, 0);
+
+    gl.drawBuffers([
+      gl.COLOR_ATTACHMENT0,
+      gl.COLOR_ATTACHMENT1,
+      gl.COLOR_ATTACHMENT2,
+      gl.COLOR_ATTACHMENT3,
+    ]);
+
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (status !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error(`G-buffer framebuffer incomplete (status ${status}).`);
+    }
+  }
+
+  private drawMeshInstance(
+    scene: RenderScene,
+    geometry: MeshGeometry,
+    material: PbrMaterial,
+    model: Mat4,
+    transparent: boolean,
+  ): void {
+    const gl = this.gl;
+    const cachedGeometry = this.getOrCreateGeometry(geometry);
+    gl.bindVertexArray(cachedGeometry.vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cachedGeometry.indexBuffer);
+
+    gl.uniformMatrix4fv(this.uniforms.model, false, model);
+    gl.uniform4f(
+      this.uniforms.baseColor,
+      material.baseColor[0],
+      material.baseColor[1],
+      material.baseColor[2],
+      material.baseColor[3],
+    );
+    gl.uniform3f(
+      this.uniforms.emissive,
+      material.emissive[0] * material.emissiveIntensity,
+      material.emissive[1] * material.emissiveIntensity,
+      material.emissive[2] * material.emissiveIntensity,
+    );
+    gl.uniform4f(
+      this.uniforms.uvScaleOffset,
+      material.uvScaleOffset[0],
+      material.uvScaleOffset[1],
+      material.uvScaleOffset[2],
+      material.uvScaleOffset[3],
+    );
+    gl.uniform1f(this.uniforms.roughness, material.roughness);
+    gl.uniform1f(this.uniforms.metallic, material.metallic);
+    gl.uniform1f(this.uniforms.transparent, transparent ? 1 : 0);
+
+    const textureUrl = this.resolveBaseColorTextureUrl(scene, material);
+    const baseColorTexture = textureUrl ? this.getOrCreateTexture(textureUrl) : this.fallbackWhiteTexture;
+    const useBaseColorTexture = textureUrl ? 1 : 0;
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, baseColorTexture);
+    gl.uniform1f(this.uniforms.useBaseColorTexture, useBaseColorTexture);
+
+    if (material.twoSided) {
+      gl.disable(gl.CULL_FACE);
+    } else {
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+    }
+
+    gl.drawElements(gl.TRIANGLES, cachedGeometry.indexCount, gl.UNSIGNED_INT, 0);
+  }
+
+  private resolveBaseColorTextureUrl(scene: RenderScene, material: PbrMaterial): string | null {
+    const textureId = material.textureIds?.baseColor;
+    if (textureId && scene.textureLibrary?.[textureId]) {
+      return scene.textureLibrary[textureId];
+    }
+    return material.textures.baseColor ?? null;
+  }
+
+  private getOrCreateTexture(url: string): WebGLTexture {
+    const existing = this.textureCache.get(url);
+    if (existing) {
+      return existing.texture;
+    }
+
+    const gl = this.gl;
+    const texture = gl.createTexture();
+    if (!texture) {
+      return this.fallbackWhiteTexture;
+    }
+
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      1,
+      1,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      new Uint8Array([255, 255, 255, 255]),
+    );
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
+    this.textureCache.set(url, { texture });
+    const image = new Image();
+    image.onload = () => {
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    };
+    image.onerror = () => {
+      console.warn(`[GBufferPass] Failed to load texture: ${url}`);
+    };
+    image.src = url;
+
+    return texture;
+  }
+
+  private getOrCreateGeometry(geometry: MeshGeometry): CachedGeometry {
+    const version = geometry.version ?? 0;
+    const cached = this.geometryCache.get(geometry);
+    if (cached && cached.version === version) {
+      return cached;
+    }
+
+    const gl = this.gl;
+    const vao = cached?.vao ?? this.createVertexArray();
+    const vertexBuffer = cached?.vertexBuffer ?? this.createBuffer();
+    const indexBuffer = cached?.indexBuffer ?? this.createBuffer();
+
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, geometry.vertices, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE_BYTES, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, VERTEX_STRIDE_BYTES, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, VERTEX_STRIDE_BYTES, 24);
+
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, geometry.indices, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+
+    const next: CachedGeometry = {
+      vao,
+      vertexBuffer,
+      indexBuffer,
+      indexCount: geometry.indexCount,
+      version,
+    };
+
+    if (cached) {
+      this.allocatedGeometry.delete(cached);
+    }
+    this.allocatedGeometry.add(next);
+    this.geometryCache.set(geometry, next);
+    return next;
+  }
+
+  private createBuffer(): WebGLBuffer {
+    const buffer = this.gl.createBuffer();
+    if (!buffer) {
+      throw new Error('Failed to allocate WebGL buffer for G-buffer pass.');
+    }
+    return buffer;
+  }
+
+  private createVertexArray(): WebGLVertexArrayObject {
+    const vao = this.gl.createVertexArray();
+    if (!vao) {
+      throw new Error('Failed to allocate WebGL vertex array for G-buffer pass.');
+    }
+    return vao;
+  }
+}

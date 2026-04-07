@@ -3,21 +3,35 @@ import type { RendererConfig } from '../config/RendererConfig';
 import type { RenderPassTimingResult } from '../graph/RenderGraphTypes';
 import type { RenderScene } from '../mesh/SceneTypes';
 import { WebGl2ResourceManager } from './WebGl2ResourceManager';
+import { getUniformLocation, linkProgram } from './WebGl2ShaderLib';
+import { GBufferPass } from './passes/GBufferPass';
+import { FULLSCREEN_QUAD_VERTEX_SHADER } from './shaders/fullscreen-quad.vert.glsl';
+import { GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER } from './shaders/gbuffer-debug-present.frag.glsl';
 
 const DEFAULT_UPPER_SKY: [number, number, number] = [0.12, 0.18, 0.28];
 
-const WEBGL2_DEBUG_COLORS: Record<string, [number, number, number]> = {
-  'gbuffer-albedo': [0.62, 0.18, 0.18],
-  'gbuffer-normals': [0.18, 0.42, 0.62],
-  'gbuffer-depth': [0.26, 0.26, 0.26],
-  'deferred-lighting': [0.56, 0.46, 0.2],
-  'emissive-buffer': [0.52, 0.22, 0.52],
+const WEBGL2_DEBUG_MODES: Record<string, { attachment: 0 | 1 | 2 | 3; depth: boolean }> = {
+  'gbuffer-albedo': { attachment: 0, depth: false },
+  'gbuffer-normals': { attachment: 1, depth: false },
+  'gbuffer-depth': { attachment: 0, depth: true },
+  'deferred-lighting': { attachment: 0, depth: false },
+  'emissive-buffer': { attachment: 2, depth: false },
+};
+
+type PresentUniforms = {
+  colorTexture: WebGLUniformLocation;
+  depthTexture: WebGLUniformLocation;
+  presentMode: WebGLUniformLocation;
 };
 
 export class WebGl2DeferredPipeline {
   private readonly gl: WebGL2RenderingContext;
-  private readonly camera: Camera;
   private readonly resources: WebGl2ResourceManager;
+  private readonly gBufferPass: GBufferPass;
+  private readonly presentProgram: WebGLProgram;
+  private readonly presentUniforms: PresentUniforms;
+  private warnedNoFloatSupport = false;
+  private readonly camera: Camera;
   private width = 1;
   private height = 1;
 
@@ -25,41 +39,89 @@ export class WebGl2DeferredPipeline {
     this.gl = gl;
     this.camera = camera;
     this.resources = new WebGl2ResourceManager(gl);
+    this.gBufferPass = new GBufferPass(gl);
+    this.presentProgram = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER);
+    this.presentUniforms = {
+      colorTexture: getUniformLocation(gl, this.presentProgram, 'uColorTexture'),
+      depthTexture: getUniformLocation(gl, this.presentProgram, 'uDepthTexture'),
+      presentMode: getUniformLocation(gl, this.presentProgram, 'uPresentMode'),
+    };
   }
 
   resize(width: number, height: number): void {
     this.width = Math.max(1, Math.floor(width));
     this.height = Math.max(1, Math.floor(height));
-    void this.camera;
+    this.gBufferPass.resize(this.width, this.height);
   }
 
   render(scene: RenderScene | null, config: RendererConfig): RenderPassTimingResult[] {
-    void scene;
     const timings: RenderPassTimingResult[] = [];
-    const clearStart = performance.now();
+    const capabilities = this.resources.getCapabilities();
+    if (!capabilities.colorBufferFloatSupported && !this.warnedNoFloatSupport) {
+      console.warn('[WebGl2DeferredPipeline] EXT_color_buffer_float unavailable. Deferred quality will be reduced.');
+      this.warnedNoFloatSupport = true;
+    }
 
-    const debugColor = WEBGL2_DEBUG_COLORS[config.clustered.debugView];
-    const clearColor = debugColor ?? config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY;
-    this.gl.viewport(0, 0, this.width, this.height);
-    this.gl.disable(this.gl.DEPTH_TEST);
-    this.gl.depthMask(false);
-    this.gl.disable(this.gl.BLEND);
-    this.gl.clearColor(clearColor[0], clearColor[1], clearColor[2], 1);
-    this.gl.clear(this.gl.COLOR_BUFFER_BIT | this.gl.DEPTH_BUFFER_BIT);
-
+    const gBufferStart = performance.now();
+    this.gBufferPass.render(scene, config, this.camera);
     timings.push({
-      passName: 'webgl2-clear',
-      cpuTimeMs: performance.now() - clearStart,
+      passName: 'webgl2-gbuffer',
+      cpuTimeMs: performance.now() - gBufferStart,
     });
 
-    const capabilities = this.resources.getCapabilities();
-    if (!capabilities.colorBufferFloatSupported) {
-      console.warn('[WebGl2DeferredPipeline] EXT_color_buffer_float unavailable. Deferred quality will be reduced.');
-    }
+    const presentStart = performance.now();
+    this.presentToBackbuffer(scene, config);
+
+    timings.push({
+      passName: 'webgl2-debug-present',
+      cpuTimeMs: performance.now() - presentStart,
+    });
     return timings;
   }
 
   dispose(): void {
+    this.gBufferPass.dispose();
+    this.gl.deleteProgram(this.presentProgram);
     this.resources.dispose();
+  }
+
+  private presentToBackbuffer(scene: RenderScene | null, config: RendererConfig): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.width, this.height);
+
+    if (!scene) {
+      const clearColor = config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY;
+      gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.disable(gl.BLEND);
+      gl.clearColor(clearColor[0], clearColor[1], clearColor[2], 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      return;
+    }
+
+    const mode = WEBGL2_DEBUG_MODES[config.clustered.debugView] ?? { attachment: 0 as const, depth: false };
+    const selectedColorTexture = this.gBufferPass.getAttachment(mode.attachment);
+    const depthTexture = this.gBufferPass.getDepthTexture();
+    if (!selectedColorTexture || !depthTexture) {
+      const clearColor = config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY;
+      gl.clearColor(clearColor[0], clearColor[1], clearColor[2], 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      return;
+    }
+
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.BLEND);
+    gl.useProgram(this.presentProgram);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, selectedColorTexture);
+    gl.uniform1i(this.presentUniforms.colorTexture, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, depthTexture);
+    gl.uniform1i(this.presentUniforms.depthTexture, 1);
+    gl.uniform1f(this.presentUniforms.presentMode, mode.depth ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }
