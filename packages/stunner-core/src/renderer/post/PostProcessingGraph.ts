@@ -34,15 +34,22 @@ export type PostProcessFrameResult = {
 type PostProcessState = {
   input: PostProcessFrameInput | null;
   previousCameraLocation: Vec3 | null;
+  emissiveHistory: Vec3 | null;
 };
 const clamp01 = (value: number): number => {
   return Math.min(1, Math.max(0, value));
 };
+
+const clamp = (value: number, min: number, max: number): number => {
+  return Math.min(max, Math.max(min, value));
+};
+
 export class PostProcessingGraph {
   private readonly graph: RenderGraph;
   private readonly state: PostProcessState = {
     input: null,
     previousCameraLocation: null,
+    emissiveHistory: null,
   };
   constructor(device: GPUDevice | null) {
     this.graph = new RenderGraph(device);
@@ -333,6 +340,205 @@ export class PostProcessingGraph {
         if (!context.resources.has('motion-blur-result')) {
           context.resources.set('motion-blur-result', null);
         }
+      },
+    });
+    this.graph.addPass({
+      name: 'screen-space-reflections',
+      enabled: (config) => config.screenSpaceReflections.enabled,
+      reads: [
+        { name: 'hdr-color', usage: 'read' },
+        { name: 'scene-local-contrast', usage: 'read' },
+        { name: 'scene-highlight', usage: 'read' },
+      ],
+      writes: [
+        { name: 'screen-space-reflections-result', usage: 'write' },
+        { name: 'hdr-color', usage: 'write' },
+      ],
+      execute: (context) => {
+        const hdrColor = context.resources.get<Vec3>('hdr-color');
+        if (!hdrColor) {
+          return;
+        }
+
+        const localContrast = context.resources.get<number>('scene-local-contrast') ?? 0;
+        const highlight = context.resources.get<number>('scene-highlight') ?? 0;
+        const ssr = context.config.screenSpaceReflections;
+        const qualityFactor = ssr.quality === 'high' ? 1 : ssr.quality === 'medium' ? 0.7 : 0.45;
+        const stageFactor = ssr.stage === 2 ? 1 : ssr.stage === 1 ? 0.65 : 0.35;
+        const enabledFactor = ssr.experimentalEnabled ? 1 : 0.75;
+        const blend = clamp01(
+          ssr.resolve * 0.35 * qualityFactor * stageFactor * enabledFactor * (0.5 + localContrast * 0.5),
+        );
+        const reflectionTint: Vec3 = [
+          clamp01(hdrColor[2] * 0.7 + highlight * 0.3),
+          clamp01(hdrColor[1] * 0.85 + highlight * 0.18),
+          clamp01(hdrColor[0] * 0.45 + localContrast * 0.2),
+        ];
+        context.resources.set('screen-space-reflections-result', {
+          blend,
+          quality: ssr.quality,
+        });
+        context.resources.set('hdr-color', [
+          hdrColor[0] * (1 - blend) + reflectionTint[0] * blend,
+          hdrColor[1] * (1 - blend) + reflectionTint[1] * blend,
+          hdrColor[2] * (1 - blend) + reflectionTint[2] * blend,
+        ] satisfies Vec3);
+      },
+    });
+    this.graph.addPass({
+      name: 'screen-space-reflections-bypass',
+      enabled: (config) => !config.screenSpaceReflections.enabled,
+      reads: [{ name: 'hdr-color', usage: 'read' }],
+      execute: (context) => {
+        if (!context.resources.has('screen-space-reflections-result')) {
+          context.resources.set('screen-space-reflections-result', null);
+        }
+      },
+    });
+    this.graph.addPass({
+      name: 'light-shafts',
+      enabled: (config) => config.lightShafts.enabled,
+      reads: [
+        { name: 'hdr-color', usage: 'read' },
+        { name: 'scene-highlight', usage: 'read' },
+      ],
+      writes: [
+        { name: 'light-shafts-result', usage: 'write' },
+        { name: 'hdr-color', usage: 'write' },
+      ],
+      execute: (context) => {
+        const hdrColor = context.resources.get<Vec3>('hdr-color');
+        if (!hdrColor) {
+          return;
+        }
+        const highlight = context.resources.get<number>('scene-highlight') ?? 0;
+        const shafts = context.config.lightShafts;
+        const thresholdWindow = Math.max(0.0001, 1 + shafts.threshold);
+        const source = clamp01((highlight * 2 - shafts.threshold) / thresholdWindow);
+        const shaftEnergy = clamp01(source * shafts.intensity * 0.22);
+        const decayMix = clamp01(1 / (1 + Math.max(0, shafts.decay) * 0.5));
+        context.resources.set('light-shafts-result', {
+          source,
+          energy: shaftEnergy,
+        });
+        context.resources.set('hdr-color', [
+          clamp01(hdrColor[0] + shaftEnergy * (0.85 + decayMix * 0.15)),
+          clamp01(hdrColor[1] + shaftEnergy * (0.75 + decayMix * 0.2)),
+          clamp01(hdrColor[2] + shaftEnergy * (0.55 + decayMix * 0.25)),
+        ] satisfies Vec3);
+      },
+    });
+    this.graph.addPass({
+      name: 'light-shafts-bypass',
+      enabled: (config) => !config.lightShafts.enabled,
+      reads: [{ name: 'hdr-color', usage: 'read' }],
+      execute: (context) => {
+        if (!context.resources.has('light-shafts-result')) {
+          context.resources.set('light-shafts-result', null);
+        }
+      },
+    });
+    this.graph.addPass({
+      name: 'emissive-effects',
+      enabled: (config) => config.emissiveEffects.enabled,
+      reads: [
+        { name: 'hdr-color', usage: 'read' },
+        { name: 'scene-highlight', usage: 'read' },
+      ],
+      writes: [
+        { name: 'emissive-effects-result', usage: 'write' },
+        { name: 'hdr-color', usage: 'write' },
+      ],
+      execute: (context) => {
+        const hdrColor = context.resources.get<Vec3>('hdr-color');
+        if (!hdrColor) {
+          return;
+        }
+
+        const emissive = context.config.emissiveEffects;
+        const highlight = context.resources.get<number>('scene-highlight') ?? 0;
+        const trailLength = clamp(emissive.trailLength, 0, 0.9995);
+        const blurMix = clamp01(emissive.blur / 4);
+        const boost = Math.max(0, emissive.boost);
+
+        const currentEmissive: Vec3 = [
+          clamp01((hdrColor[0] * 0.08 + highlight * 0.92) * boost * 0.08),
+          clamp01((hdrColor[1] * 0.1 + highlight * 0.8) * boost * 0.07),
+          clamp01((hdrColor[2] * 0.14 + highlight * 0.65) * boost * 0.06),
+        ];
+
+        const history = this.state.emissiveHistory ?? [0, 0, 0] satisfies Vec3;
+        const accumulated: Vec3 = [
+          history[0] * trailLength + currentEmissive[0] * (1 - trailLength),
+          history[1] * trailLength + currentEmissive[1] * (1 - trailLength),
+          history[2] * trailLength + currentEmissive[2] * (1 - trailLength),
+        ];
+        const avg = (accumulated[0] + accumulated[1] + accumulated[2]) / 3;
+        const blurred: Vec3 = [
+          accumulated[0] * (1 - blurMix) + avg * blurMix,
+          accumulated[1] * (1 - blurMix) + avg * blurMix,
+          accumulated[2] * (1 - blurMix) + avg * blurMix,
+        ];
+        this.state.emissiveHistory = blurred;
+
+        context.resources.set('emissive-effects-result', {
+          emissive: blurred,
+          historyReady: true,
+        });
+        context.resources.set('hdr-color', [
+          clamp01(hdrColor[0] + blurred[0]),
+          clamp01(hdrColor[1] + blurred[1]),
+          clamp01(hdrColor[2] + blurred[2]),
+        ] satisfies Vec3);
+      },
+    });
+    this.graph.addPass({
+      name: 'emissive-effects-bypass',
+      enabled: (config) => !config.emissiveEffects.enabled,
+      reads: [{ name: 'hdr-color', usage: 'read' }],
+      execute: (context) => {
+        this.state.emissiveHistory = null;
+        if (!context.resources.has('emissive-effects-result')) {
+          context.resources.set('emissive-effects-result', null);
+        }
+      },
+    });
+    this.graph.addPass({
+      name: 'environment-shaping',
+      reads: [{ name: 'hdr-color', usage: 'read' }],
+      writes: [{ name: 'hdr-color', usage: 'write' }],
+      execute: (context) => {
+        const hdrColor = context.resources.get<Vec3>('hdr-color');
+        if (!hdrColor || !this.state.input) {
+          return;
+        }
+
+        const environment = context.config.environment;
+        const lighting = context.config.lightingTuning;
+        const horizonRange = Math.max(0.001, environment.horizonBlendEnd - environment.horizonBlendStart);
+        const forwardY = this.state.input.cameraForward[1] + environment.groundLift;
+        const horizonMix = clamp01((forwardY - environment.horizonBlendStart) / horizonRange);
+        const skyColor: Vec3 = [
+          environment.skyColorBelowHorizon[0] * (1 - horizonMix) + environment.skyColorAboveHorizon[0] * horizonMix,
+          environment.skyColorBelowHorizon[1] * (1 - horizonMix) + environment.skyColorAboveHorizon[1] * horizonMix,
+          environment.skyColorBelowHorizon[2] * (1 - horizonMix) + environment.skyColorAboveHorizon[2] * horizonMix,
+        ];
+
+        const fogInfluence = clamp01(environment.horizonFogInfluence * 0.22);
+        const fogColor = environment.horizonFogColor;
+        const environmentSpecular = clamp01(Math.max(0, lighting.environmentSpecularStrength) * 0.08);
+        const ambientLift = clamp01(Math.max(0, lighting.ambientStrength) * 0.03);
+
+        const skyBlended: Vec3 = [
+          hdrColor[0] * (1 - fogInfluence) + skyColor[0] * fogInfluence,
+          hdrColor[1] * (1 - fogInfluence) + skyColor[1] * fogInfluence,
+          hdrColor[2] * (1 - fogInfluence) + skyColor[2] * fogInfluence,
+        ];
+        context.resources.set('hdr-color', [
+          clamp01(skyBlended[0] + fogColor[0] * 0.05 + environmentSpecular + ambientLift),
+          clamp01(skyBlended[1] + fogColor[1] * 0.05 + environmentSpecular + ambientLift),
+          clamp01(skyBlended[2] + fogColor[2] * 0.05 + environmentSpecular + ambientLift),
+        ] satisfies Vec3);
       },
     });
     this.graph.addPass({

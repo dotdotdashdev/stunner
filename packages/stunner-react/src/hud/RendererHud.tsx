@@ -48,6 +48,7 @@ const SHADOW_POINT_RESOLUTIONS: Array<ShadowConfig['pointResolution']> = [256, 5
 const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'high'];
 const SSR_QUALITIES: ScreenSpaceReflectionsConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
+const BACKEND_OPTIONS: RenderBackend[] = ['webgpu', 'webgl2'];
 
 type SliderBounds = {
   min: number;
@@ -82,9 +83,13 @@ type SettingsPayload = {
 
 type RendererHudProps = {
   renderBackend: RenderBackend;
+  activeRenderBackend?: RenderBackend;
+  availableRenderBackends?: RenderBackend[];
+  backendSelectionHint?: string | null;
   perfTelemetry: PerformanceTelemetry;
   cameraTelemetry: CameraTelemetry;
   onRendererConfigChange: (config: RendererConfig) => void;
+  onRenderBackendChange?: (backend: RenderBackend) => void;
   autoImportSettingsUrl?: string | null;
 };
 
@@ -301,12 +306,19 @@ const formatVec3 = (value: [number, number, number]): string => {
 
 export const RendererHud = ({
   renderBackend,
+  activeRenderBackend,
+  availableRenderBackends = BACKEND_OPTIONS,
+  backendSelectionHint,
   perfTelemetry,
   cameraTelemetry,
   onRendererConfigChange,
+  onRenderBackendChange,
   autoImportSettingsUrl,
 }: RendererHudProps) => {
   const [debugView, setDebugView] = useState<DebugView>('off');
+  const [displayedActiveBackend, setDisplayedActiveBackend] = useState<RenderBackend>(
+    activeRenderBackend ?? renderBackend,
+  );
   const [panelSettings, setPanelSettings] = useState<PanelSettings>(createDefaultPanelSettings());
   const [sliderBounds, setSliderBounds] = useState<Record<string, SliderBounds>>({
     ...DEFAULT_SLIDER_BOUNDS,
@@ -314,7 +326,7 @@ export const RendererHud = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const setBoundsValue = useCallback((key: string, side: 'min' | 'max', value: number) => {
-    setSliderBounds((current) => {
+    setSliderBounds((current: Record<string, SliderBounds>) => {
       const defaultBounds = DEFAULT_SLIDER_BOUNDS[key];
       const active = current[key] ?? defaultBounds;
       if (!active || !defaultBounds || !Number.isFinite(value)) {
@@ -332,8 +344,8 @@ export const RendererHud = ({
     });
   }, []);
 
-  const updatePanelSettings = useCallback((updater: (current: PanelSettings) => PanelSettings) => {
-    setPanelSettings((current) => {
+  const updatePanelSettings: (updater: (current: PanelSettings) => PanelSettings) => void = useCallback((updater: (current: PanelSettings) => PanelSettings) => {
+    setPanelSettings((current: PanelSettings) => {
       return updater(current);
     });
   }, []);
@@ -491,7 +503,7 @@ export const RendererHud = ({
       }));
     }
     if (parsed.sliderBounds) {
-      setSliderBounds((current) => {
+      setSliderBounds((current: Record<string, SliderBounds>) => {
         const next: Record<string, SliderBounds> = { ...current };
         for (const [key, defaultBounds] of Object.entries(DEFAULT_SLIDER_BOUNDS)) {
           const incoming = parsed.sliderBounds?.[key];
@@ -625,14 +637,18 @@ export const RendererHud = ({
     onRendererConfigChange(rendererConfig);
   }, [onRendererConfigChange, rendererConfig]);
 
+  useEffect(() => {
+    setDisplayedActiveBackend(activeRenderBackend ?? renderBackend);
+  }, [activeRenderBackend, renderBackend]);
+
   return (
     <aside className="settings-hud" aria-label="Renderer settings controls">
       <h1>Stunner Sandbox</h1>
 
       <dl>
         <div>
-          <dt>Backend</dt>
-          <dd>{renderBackend.toUpperCase()}</dd>
+          <dt>Active Backend</dt>
+          <dd>{displayedActiveBackend.toUpperCase()}</dd>
         </div>
         <div>
           <dt>FPS</dt>
@@ -647,6 +663,35 @@ export const RendererHud = ({
           <dd>{formatVec3(cameraTelemetry.forward)}</dd>
         </div>
       </dl>
+
+      <div className="control-group">
+        <label htmlFor="render-backend">Backend</label>
+        <select
+          id="render-backend"
+          value={renderBackend}
+          onChange={(event) => {
+            const nextBackend = event.target.value as RenderBackend;
+            if (!availableRenderBackends.includes(nextBackend)) {
+              return;
+            }
+            setDisplayedActiveBackend(nextBackend);
+            onRenderBackendChange?.(nextBackend);
+          }}
+        >
+          {BACKEND_OPTIONS.map((backend) => (
+            <option
+              key={backend}
+              value={backend}
+              disabled={!availableRenderBackends.includes(backend)}
+            >
+              {backend.toUpperCase()}
+            </option>
+          ))}
+        </select>
+        {backendSelectionHint ? (
+          <small>{backendSelectionHint}</small>
+        ) : null}
+      </div>
 
       <div className="control-group">
         <label htmlFor="debug-view">Debug View</label>

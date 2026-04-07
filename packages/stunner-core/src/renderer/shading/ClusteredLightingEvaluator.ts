@@ -121,6 +121,17 @@ export const evaluateClusteredLighting = (
       activeLightCount: count,
     };
   }
+  if (config.clustered.debugView === 'emissive') {
+    const emissiveEnergy = config.emissiveEffects.enabled
+      ? Math.min(1, config.emissiveEffects.boost * 0.08 + (1 - config.emissiveEffects.trailLength) * 0.65)
+      : 0;
+    const emissiveBloom = config.bloom.enabled ? Math.min(0.5, config.bloom.intensity * 0.2) : 0;
+    return {
+      color: [0.08 + emissiveEnergy * 0.92, 0.06 + emissiveBloom * 0.45, 0.12 + emissiveEnergy * 0.38],
+      assignment,
+      activeLightCount: count,
+    };
+  }
   if (config.bloom.enabled) {
     r *= 1 + config.bloom.intensity * 0.05;
     g *= 1 + config.bloom.intensity * 0.04;
@@ -138,6 +149,20 @@ export const evaluateClusteredLighting = (
   r += config.colorGrading.exposure * 0.02;
   g += config.colorGrading.exposure * 0.02;
   b += config.colorGrading.exposure * 0.02;
+
+  const fill = Math.max(0, config.lightingTuning.fillLightStrength);
+  const ambient = Math.max(0, config.lightingTuning.ambientStrength);
+  const specular = Math.max(0, config.lightingTuning.environmentSpecularStrength);
+  const lift = 0.92 + fill * 0.04 + ambient * 0.03 + specular * 0.01;
+  r *= lift;
+  g *= lift;
+  b *= lift;
+
+  const shadowFloor = clamp01(config.lightingTuning.shadowMinVisibility);
+  r = shadowFloor + (1 - shadowFloor) * r;
+  g = shadowFloor + (1 - shadowFloor) * g;
+  b = shadowFloor + (1 - shadowFloor) * b;
+
   return {
     color: [clamp01(r), clamp01(g), clamp01(b)],
     assignment,

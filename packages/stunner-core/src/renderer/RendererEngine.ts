@@ -2,6 +2,7 @@ import { createRendererConfig, type RendererConfig } from './config/RendererConf
 import { Camera } from '../camera/Camera';
 import { RendererMetricsStore, type FrameMetrics } from './metrics/RendererMetrics';
 import { PostProcessingGraph } from './post/PostProcessingGraph';
+import { WebGl2PreviewRenderer } from './webgl/WebGl2PreviewRenderer';
 import {
   WebGpuPostGraph,
   type WebGpuPostGraphShaderOverrides,
@@ -39,6 +40,8 @@ type GpuContext = {
 
 export type RendererEngineOptions = {
   webGpuOnly?: boolean;
+  webGl2Only?: boolean;
+  preferredBackend?: RenderBackend;
   webGpuShaderOverrides?: WebGpuPostGraphShaderOverrides;
   frameHooks?: RendererFrameHooks;
   webGpuStages?: WebGpuStage[];
@@ -63,9 +66,13 @@ export class RendererEngine {
   private scene: RenderScene | null = null;
   private cpuPostGraph: PostProcessingGraph | null = null;
   private webGpuPostGraph: WebGpuPostGraph | null = null;
+  private webGl2PreviewRenderer: WebGl2PreviewRenderer | null = null;
   private lastTimestamp = 0;
   private readonly options: RendererEngineOptions;
   private readonly frameHooks: RendererFrameHooks;
+  private lastWebGpuInitFailureReason: string | null = null;
+  private lastWebGl2InitFailureReason: string | null = null;
+
   constructor(
     canvas: HTMLCanvasElement,
     config?: RendererConfig,
@@ -99,8 +106,32 @@ export class RendererEngine {
     }
     const initialized = await this.initializeBackend();
     if (!initialized || !this.backend) {
-      throw new Error('No supported rendering backend found (WebGPU or WebGL2).');
+      if (this.options.webGl2Only) {
+        const reason = this.lastWebGl2InitFailureReason ?? 'Unknown WebGL2 initialization failure.';
+        console.error(`[RendererEngine] WebGL2 backend startup failed: ${reason}`);
+        throw new Error(`WebGL2 backend is not supported in this environment. ${reason}`);
+      }
+      if (this.options.webGpuOnly) {
+        const reason = this.lastWebGpuInitFailureReason ?? 'Unknown WebGPU initialization failure.';
+        console.error(`[RendererEngine] WebGPU backend startup failed: ${reason}`);
+        throw new Error(`WebGPU backend is not supported in this environment. ${reason}`);
+      }
+      const webGpuReason = this.lastWebGpuInitFailureReason ?? 'not attempted';
+      const webGl2Reason = this.lastWebGl2InitFailureReason ?? 'not attempted';
+      const compositeReason = `WebGPU: ${webGpuReason}; WebGL2: ${webGl2Reason}`;
+      console.error(`[RendererEngine] Backend startup failed: ${compositeReason}`);
+      throw new Error(`No supported rendering backend found (WebGPU or WebGL2). ${compositeReason}`);
     }
+
+    console.info(
+      `[RendererEngine] Started with ${this.backend.toUpperCase()} (${this.canvas.width}x${this.canvas.height}).`,
+    );
+    if (this.backend === 'webgl2') {
+      console.warn(
+        '[RendererEngine] WebGL2 is running the preview raster path with reduced feature parity compared to WebGPU.',
+      );
+    }
+
     this.running = true;
     this.startTime = performance.now();
     this.lastTimestamp = this.startTime;
@@ -126,9 +157,11 @@ export class RendererEngine {
         this.webGpuPostGraph.setScene(this.scene);
       }
       this.cpuPostGraph = null;
+      this.webGl2PreviewRenderer = null;
     } else {
       this.cpuPostGraph = new PostProcessingGraph(null);
       this.webGpuPostGraph = null;
+      this.webGl2PreviewRenderer = this.gl ? new WebGl2PreviewRenderer(this.gl, this.camera) : null;
     }
     this.animationFrameId = requestAnimationFrame(this.loop);
     return this.backend;
@@ -148,29 +181,63 @@ export class RendererEngine {
     this.gl = null;
     this.cpuPostGraph = null;
     this.webGpuPostGraph = null;
+    this.webGl2PreviewRenderer?.dispose();
+    this.webGl2PreviewRenderer = null;
     this.backend = null;
   }
   private async initializeBackend(): Promise<boolean> {
+    if (this.options.webGpuOnly && this.options.webGl2Only) {
+      throw new Error('RendererEngine options conflict: webGpuOnly and webGl2Only cannot both be true.');
+    }
+
     if (this.options.webGpuOnly) {
       return this.initializeWebGpu();
     }
+
+    if (this.options.webGl2Only) {
+      return this.initializeWebGl2();
+    }
+
+    if (this.options.preferredBackend === 'webgl2') {
+      if (this.initializeWebGl2()) {
+        return true;
+      }
+      return this.initializeWebGpu();
+    }
+
+    if (this.options.preferredBackend === 'webgpu') {
+      if (await this.initializeWebGpu()) {
+        return true;
+      }
+      return this.initializeWebGl2();
+    }
+
     if (await this.initializeWebGpu()) {
       return true;
     }
+
     return this.initializeWebGl2();
   }
   private async initializeWebGpu(): Promise<boolean> {
+    this.lastWebGpuInitFailureReason = null;
     const gpuApi = navigator.gpu;
     if (!gpuApi) {
+      this.lastWebGpuInitFailureReason = 'navigator.gpu is unavailable.';
       return false;
     }
     const adapter = await gpuApi.requestAdapter();
     if (!adapter) {
+      this.lastWebGpuInitFailureReason = 'No GPU adapter was returned by navigator.gpu.requestAdapter().';
       return false;
     }
     const device = await adapter.requestDevice();
+    if (!device) {
+      this.lastWebGpuInitFailureReason = 'No GPU device was returned by adapter.requestDevice().';
+      return false;
+    }
     const context = this.canvas.getContext('webgpu');
     if (!context) {
+      this.lastWebGpuInitFailureReason = 'Canvas could not provide a WebGPU context.';
       return false;
     }
     const format = gpuApi.getPreferredCanvasFormat();
@@ -184,12 +251,14 @@ export class RendererEngine {
     return true;
   }
   private initializeWebGl2(): boolean {
+    this.lastWebGl2InitFailureReason = null;
     const gl = this.canvas.getContext('webgl2', {
       alpha: false,
       antialias: true,
       powerPreference: 'high-performance',
     });
     if (!gl) {
+      this.lastWebGl2InitFailureReason = 'Canvas could not provide a WebGL2 rendering context.';
       return false;
     }
     gl.disable(gl.DEPTH_TEST);
@@ -301,6 +370,14 @@ export class RendererEngine {
       return this.webGpuPostGraph.render(this.config, timeSeconds, deltaTimeMs, this.frameIndex);
     }
     if (this.backend === 'webgl2' && this.gl && this.cpuPostGraph) {
+      if (this.webGl2PreviewRenderer) {
+        try {
+          return this.webGl2PreviewRenderer.render(this.scene, this.config);
+        } catch (error: unknown) {
+          console.warn('[RendererEngine] WebGL2 scene renderer failed; falling back to CPU clear path.', error);
+        }
+      }
+
       const pipeline = this.cpuPostGraph.execute(this.config, this.frameIndex, deltaTimeMs, {
         lights: this.scene?.lights ?? [],
         timeSeconds,
