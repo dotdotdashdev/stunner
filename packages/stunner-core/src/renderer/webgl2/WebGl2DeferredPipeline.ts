@@ -59,6 +59,7 @@ export class WebGl2DeferredPipeline {
   private readonly emissiveEffectsPass: EmissiveEffectsPass;
   private readonly presentProgram: WebGLProgram;
   private readonly presentUniforms: PresentUniforms;
+  private latestPostTexture: WebGLTexture | null = null;
   private warnedNoFloatSupport = false;
   private readonly camera: Camera;
   private width = 1;
@@ -152,6 +153,7 @@ export class WebGl2DeferredPipeline {
           pointSpotEntries,
         );
       }
+      let postTexture = this.lightingPass.getColorTexture();
       timings.push({
         passName: 'webgl2-lighting',
         cpuTimeMs: performance.now() - lightingStart,
@@ -163,16 +165,16 @@ export class WebGl2DeferredPipeline {
         && this.gBufferPass.getDepthTexture();
       if (shouldRunAo) {
         const aoStart = performance.now();
-        const lightingTexture = this.lightingPass.getColorTexture();
         const depthTexture = this.gBufferPass.getDepthTexture();
-        if (lightingTexture && depthTexture) {
+        if (postTexture && depthTexture) {
           this.ambientOcclusionPass.render(
             config,
             this.camera,
-            lightingTexture,
+            postTexture,
             normalRoughnessTexture,
             depthTexture,
           );
+          postTexture = this.ambientOcclusionPass.getCompositedTexture() ?? postTexture;
         }
         timings.push({
           passName: 'webgl2-ssao',
@@ -182,9 +184,9 @@ export class WebGl2DeferredPipeline {
 
       if (config.bloom.enabled) {
         const bloomStart = performance.now();
-        const bloomSource = this.ambientOcclusionPass.getCompositedTexture() ?? this.lightingPass.getColorTexture();
-        if (bloomSource) {
-          this.bloomPass.render(config, bloomSource);
+        if (postTexture) {
+          this.bloomPass.render(config, postTexture);
+          postTexture = this.bloomPass.getCompositedTexture() ?? postTexture;
         }
         timings.push({
           passName: 'webgl2-bloom',
@@ -194,18 +196,20 @@ export class WebGl2DeferredPipeline {
 
       if (config.emissiveEffects.enabled) {
         const emissiveStart = performance.now();
-        const emissiveSource = this.bloomPass.getCompositedTexture()
-          ?? this.ambientOcclusionPass.getCompositedTexture()
-          ?? this.lightingPass.getColorTexture();
         const lightUv = this.resolveKeyLightUv(scene, config);
-        if (emissiveSource && emissiveAoTexture) {
-          this.emissiveEffectsPass.render(config, emissiveSource, emissiveAoTexture, lightUv);
+        if (postTexture && emissiveAoTexture) {
+          this.emissiveEffectsPass.render(config, postTexture, emissiveAoTexture, lightUv);
+          postTexture = this.emissiveEffectsPass.getCompositedTexture() ?? postTexture;
         }
         timings.push({
           passName: 'webgl2-emissive-effects',
           cpuTimeMs: performance.now() - emissiveStart,
         });
       }
+
+      this.latestPostTexture = postTexture;
+    } else {
+      this.latestPostTexture = null;
     }
 
     const presentStart = performance.now();
@@ -245,16 +249,7 @@ export class WebGl2DeferredPipeline {
     }
 
     const mode = WEBGL2_DEBUG_MODES[config.clustered.debugView] ?? { attachment: 0 as const, depth: false };
-    const aoTexture = config.ambientOcclusion.enabled
-      ? this.ambientOcclusionPass.getCompositedTexture()
-      : null;
-    const bloomTexture = config.bloom.enabled
-      ? this.bloomPass.getCompositedTexture()
-      : null;
-    const emissiveTexture = config.emissiveEffects.enabled
-      ? this.emissiveEffectsPass.getCompositedTexture()
-      : null;
-    const deferredColorTexture = emissiveTexture ?? bloomTexture ?? aoTexture ?? this.lightingPass.getColorTexture();
+    const deferredColorTexture = this.latestPostTexture ?? this.lightingPass.getColorTexture();
     const selectedColorTexture = config.clustered.debugView === 'off'
       ? deferredColorTexture
       : config.clustered.debugView === 'deferred-lighting'

@@ -33,6 +33,7 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Light shafts now use projected key-light screen UV derived from camera view-projection and active directional light/config direction, replacing the fixed placeholder UV.
 - SSAO depth relation was corrected to occlude only when neighbor samples are closer than the center sample; this prevents whole-scene darkening in large enclosed scenes (for example Sponza).
 - `deferred-lighting` debug view now shows raw lighting target output (pre post-stack) while `off` continues to show the post-processed chain.
+- Post-stack routing now chains an explicit per-frame current texture (Lighting -> AO -> Bloom -> Emissive), avoiding stale disabled-pass textures that could produce black output when enabling emissive effects.
 
 ## Design goals
 

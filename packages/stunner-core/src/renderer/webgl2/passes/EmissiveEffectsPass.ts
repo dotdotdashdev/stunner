@@ -210,7 +210,7 @@ export class EmissiveEffectsPass {
     if (config.emissiveEffects.lightShafts.enabled) {
       gl.useProgram(this.shaftsProgram);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, sourceTexture);
+      gl.bindTexture(gl.TEXTURE_2D, this.historyReadTexture);
       gl.uniform1i(this.shaftsUniforms.source, 0);
       gl.uniform2f(this.shaftsUniforms.lightUv, lightUv[0], lightUv[1]);
       gl.uniform1f(this.shaftsUniforms.intensity, Math.max(0, config.emissiveEffects.lightShafts.intensity));
