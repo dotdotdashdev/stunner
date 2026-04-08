@@ -1,3 +1,5 @@
+/// <reference path="./external-modules.d.ts" />
+
 import { WebIO } from '@gltf-transform/core';
 import { KHRDracoMeshCompression } from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
@@ -31,12 +33,10 @@ const isGlbBinary = (source: ArrayBuffer): boolean => {
 };
 
 const getDecoderDependencies = async (): Promise<DracoDecoderDependencyMap> => {
-  if (!decoderDependenciesPromise) {
-    decoderDependenciesPromise = draco3d
-      .createDecoderModule()
-      .then((decoder: unknown) => ({ 'draco3d.decoder': decoder as DracoModule }));
-  }
-  const pending = decoderDependenciesPromise;
+  const pending = decoderDependenciesPromise ?? draco3d
+    .createDecoderModule()
+    .then((decoder: unknown) => ({ 'draco3d.decoder': decoder as DracoModule }));
+  decoderDependenciesPromise = pending;
   return await pending;
 };
 
