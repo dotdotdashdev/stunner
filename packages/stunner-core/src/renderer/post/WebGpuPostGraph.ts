@@ -2230,7 +2230,10 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   let aspect = max(1.0, frame.width) / max(1.0, frame.height);
   let ndcX = x / (z * aspect * max(0.0001, tanFov));
   let ndcY = y / (z * max(0.0001, tanFov));
-  return vec2f(ndcX, ndcY) * 0.5 + vec2f(0.5);
+  let uv = vec2f(ndcX, ndcY) * 0.5 + vec2f(0.5);
+  // Composite texture sampling uses Y-flipped UVs (sampleUv), so projected
+  // world-space points must be converted into the same convention.
+  return vec2f(uv.x, 1.0 - uv.y);
 }
 @fragment fn fsMain(in: VsOut) -> @location(0) vec4f {
   let sampleUv = vec2f(in.uv.x, 1.0 - in.uv.y);
@@ -2248,7 +2251,7 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   let transmission = clamp(normalInfo.w, 0.0, 1.0);
   let roughness = clamp(matInfo.z, 0.0, 1.0);
   let metallic = clamp(matInfo.w, 0.0, 1.0);
-  let ndc = in.uv * 2.0 - vec2f(1.0);
+  let ndc = sampleUv * 2.0 - vec2f(1.0);
   let aspect = max(1.0, frame.width) / max(1.0, frame.height);
   let tanFov = tan(frame.cameraFovY * 0.5);
   let viewDir = normalize(
@@ -2303,7 +2306,32 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
         continue;
       }
       let attenuation = 1.0 - clamp(distanceToProbe / probeRadius, 0.0, 1.0);
-      let probeWeight = baseProbeWeight * attenuation * max(0.0, probeTintStrength.w) * max(0.0, frame.probeReflectionStrength);
+      let probeExpectedDepth = clamp(distance(probeSamplePosition, frame.cameraPosition) / max(0.0001, frame.cameraFar), 0.0, 1.0);
+      let probeDepth = clamp(textureSampleLevel(matTex, samp, probeUv, 0.0).y, 0.0, 1.0);
+      let probeDepthTolerance = mix(0.0035, 0.018, roughness);
+      let probeDepthMatch = 1.0 - smoothstep(probeDepthTolerance, probeDepthTolerance * 2.5, abs(probeDepth - probeExpectedDepth));
+      let probeGeometryMask = 1.0 - smoothstep(0.995, 0.9999, probeDepth);
+      let probeMat = textureSampleLevel(matTex, samp, probeUv, 0.0);
+      let probeTransmission = clamp(textureSampleLevel(normTex, samp, probeUv, 0.0).w, 0.0, 1.0);
+      let probeReflectiveMask = max(smoothstep(0.2, 0.62, probeMat.w), smoothstep(0.18, 0.9, probeTransmission));
+      let probeNonReflectiveMask = 1.0 - probeReflectiveMask;
+      let probeUvDelta = distance(probeUv, sampleUv);
+      let probeReprojectionMask = smoothstep(0.018, 0.085, probeUvDelta);
+      let probeNormal = normalize(textureSampleLevel(normTex, samp, probeUv, 0.0).xyz * 2.0 - vec3f(1.0));
+      let probeFacing = smoothstep(0.06, 0.5, max(dot(probeNormal, -probeDir), 0.0));
+      let probeWeight =
+        baseProbeWeight *
+        attenuation *
+        max(0.0, probeTintStrength.w) *
+        max(0.0, frame.probeReflectionStrength) *
+        probeDepthMatch *
+        probeGeometryMask *
+        probeFacing *
+        probeNonReflectiveMask *
+        probeReprojectionMask;
+      if (probeWeight <= 0.0001) {
+        continue;
+      }
       let probeColor = textureSampleLevel(motionTex, samp, probeUv, 0.0).xyz * max(vec3f(0.0), probeTintStrength.xyz);
       reflectionAccum += probeColor * probeWeight;
       reflectionWeight += probeWeight;
@@ -2328,7 +2356,35 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
       if (fadeEnd > fadeStart + 0.0001) {
         fade = 1.0 - smoothstep(fadeStart, fadeEnd, abs(planeDistance));
       }
-      let planarWeight = baseProbeWeight * fade * max(0.0, planeParams.z) * max(0.0, frame.planarReflectionStrength);
+      let planarExpectedDepth = clamp(distance(reflectedPosition, frame.cameraPosition) / max(0.0001, frame.cameraFar), 0.0, 1.0);
+      let planarDepth = clamp(textureSampleLevel(matTex, samp, planarUv, 0.0).y, 0.0, 1.0);
+      let planarDepthTolerance = mix(0.0035, 0.018, roughness);
+      let planarDepthMatch = 1.0 - smoothstep(planarDepthTolerance, planarDepthTolerance * 2.5, abs(planarDepth - planarExpectedDepth));
+      let planarGeometryMask = 1.0 - smoothstep(0.995, 0.9999, planarDepth);
+      let planarMat = textureSampleLevel(matTex, samp, planarUv, 0.0);
+      let planarTransmission = clamp(textureSampleLevel(normTex, samp, planarUv, 0.0).w, 0.0, 1.0);
+      let planarReflectiveMask = max(smoothstep(0.2, 0.62, planarMat.w), smoothstep(0.18, 0.9, planarTransmission));
+      let planarNonReflectiveMask = 1.0 - planarReflectiveMask;
+      let planarUvDelta = distance(planarUv, sampleUv);
+      let planarReprojectionMask = smoothstep(0.018, 0.085, planarUvDelta);
+      let planarNormal = normalize(textureSampleLevel(normTex, samp, planarUv, 0.0).xyz * 2.0 - vec3f(1.0));
+      let planarIncoming = normalize(reflectedPosition - worldPosition);
+      let planarFacing = smoothstep(0.06, 0.5, max(dot(planarNormal, -planarIncoming), 0.0));
+      let receiverPlanarity = smoothstep(0.9, 0.985, abs(dot(normal, planeNormal)));
+      let planarWeight =
+        baseProbeWeight *
+        fade *
+        max(0.0, planeParams.z) *
+        max(0.0, frame.planarReflectionStrength) *
+        planarDepthMatch *
+        planarGeometryMask *
+        planarFacing *
+        planarNonReflectiveMask *
+        planarReprojectionMask *
+        receiverPlanarity;
+      if (planarWeight <= 0.0001) {
+        continue;
+      }
       let planarColor = textureSampleLevel(motionTex, samp, planarUv, 0.0).xyz;
       reflectionAccum += planarColor * planarWeight;
       reflectionWeight += planarWeight;
