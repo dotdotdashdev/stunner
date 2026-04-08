@@ -16,6 +16,8 @@ uniform vec3 uDirectionalLightDirection;
 uniform vec3 uDirectionalLightColor;
 uniform float uDirectionalLightIntensity;
 uniform float uAmbientStrength;
+uniform float uFillLightStrength;
+uniform float uEnvironmentSpecularStrength;
 uniform mat4 uDirectionalShadowMatrix0;
 uniform mat4 uDirectionalShadowMatrix1;
 uniform mat4 uDirectionalShadowMatrix2;
@@ -27,6 +29,7 @@ uniform vec3 uCameraPosition;
 uniform float uDirectionalShadowEnabled;
 uniform float uShadowBias;
 uniform float uShadowStrength;
+uniform float uShadowMinVisibility;
 uniform float uPcfRadius;
 
 uniform vec2 uPointSpotShadowTexelSize;
@@ -130,12 +133,23 @@ void main() {
   float roughness = clamp(normalRoughness.a, 0.04, 1.0);
 
   vec3 lightDirection = normalize(-uDirectionalLightDirection);
+  vec3 viewDirection = normalize(uCameraPosition - worldPos);
   float ndl = max(dot(normal, lightDirection), 0.0);
+  float ndv = max(dot(normal, viewDirection), 0.0);
+  float fillNdl = max(dot(normal, -lightDirection), 0.0);
 
   vec3 diffuse = albedo * (1.0 - metallic * 0.6);
   float specPower = mix(8.0, 96.0, 1.0 - roughness);
   float specFactor = pow(ndl, specPower) * mix(0.04, 1.0, metallic);
   vec3 specular = specFactor * uDirectionalLightColor;
+  vec3 fillDiffuse = diffuse * fillNdl * clamp(uFillLightStrength, 0.0, 2.0) * 0.5 * uDirectionalLightColor;
+
+  float fresnel = pow(1.0 - ndv, 5.0);
+  float envSpecStrength = clamp(uEnvironmentSpecularStrength, 0.0, 2.0);
+  float envSpecBase = mix(0.08, 0.9, metallic) * mix(0.2, 1.0, 1.0 - roughness);
+  float envSpecAngular = 0.35 + 0.65 * fresnel;
+  vec3 envSpecColor = mix(vec3(0.06, 0.08, 0.1), uDirectionalLightColor, 0.6);
+  vec3 envSpecular = envSpecColor * envSpecBase * envSpecAngular * envSpecStrength * 1.8;
 
   float shadowFactor = 1.0;
   if (uDirectionalShadowEnabled > 0.5 && ndl > 0.0001) {
@@ -184,10 +198,16 @@ void main() {
       }
       shadowed = weight > 0.0 ? shadowed / weight : 0.0;
       shadowFactor = mix(1.0, 1.0 - shadowed, clamp(uShadowStrength, 0.0, 1.0));
+      shadowFactor = max(clamp(uShadowMinVisibility, 0.0, 1.0), shadowFactor);
     }
   }
 
-  vec3 lighting = diffuse * (uAmbientStrength + ndl * uDirectionalLightIntensity * shadowFactor) * uDirectionalLightColor;
+  vec3 lighting =
+    diffuse * uAmbientStrength * uDirectionalLightColor +
+    diffuse * (ndl * uDirectionalLightIntensity * shadowFactor) * uDirectionalLightColor +
+    fillDiffuse +
+    specular * shadowFactor +
+    envSpecular;
 
   int clustersX = int(max(1.0, uClusterGrid.x));
   int clustersY = int(max(1.0, uClusterGrid.y));
@@ -272,6 +292,7 @@ void main() {
           clamp(uPcfRadius, 0.0, 2.0)
         );
         localShadowFactor = mix(1.0, 1.0 - shadowed, clamp(uShadowStrength, 0.0, 1.0));
+        localShadowFactor = max(clamp(uShadowMinVisibility, 0.0, 1.0), localShadowFactor);
       }
     }
 
@@ -279,7 +300,7 @@ void main() {
     float localIntensity = extra.y;
     lighting += diffuse * ndlLocal * attenuation * localIntensity * localShadowFactor * localColor;
   }
-  vec3 finalColor = lighting + specular + emissiveAo.rgb;
+  vec3 finalColor = lighting + emissiveAo.rgb;
 
   outColor = vec4(finalColor, 1.0);
 }

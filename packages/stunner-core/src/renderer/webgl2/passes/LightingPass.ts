@@ -18,6 +18,8 @@ type LightingUniforms = {
   directionalLightColor: WebGLUniformLocation;
   directionalLightIntensity: WebGLUniformLocation;
   ambientStrength: WebGLUniformLocation;
+  fillLightStrength: WebGLUniformLocation;
+  environmentSpecularStrength: WebGLUniformLocation;
   directionalShadowMatrix0: WebGLUniformLocation;
   directionalShadowMatrix1: WebGLUniformLocation;
   directionalShadowMatrix2: WebGLUniformLocation;
@@ -29,6 +31,7 @@ type LightingUniforms = {
   directionalShadowEnabled: WebGLUniformLocation;
   shadowBias: WebGLUniformLocation;
   shadowStrength: WebGLUniformLocation;
+  shadowMinVisibility: WebGLUniformLocation;
   pcfRadius: WebGLUniformLocation;
   pointSpotShadowAtlas: WebGLUniformLocation;
   pointSpotShadowTexelSize: WebGLUniformLocation;
@@ -156,6 +159,8 @@ export class LightingPass {
       directionalLightColor: getUniformLocation(gl, this.program, 'uDirectionalLightColor'),
       directionalLightIntensity: getUniformLocation(gl, this.program, 'uDirectionalLightIntensity'),
       ambientStrength: getUniformLocation(gl, this.program, 'uAmbientStrength'),
+      fillLightStrength: getUniformLocation(gl, this.program, 'uFillLightStrength'),
+      environmentSpecularStrength: getUniformLocation(gl, this.program, 'uEnvironmentSpecularStrength'),
       directionalShadowMatrix0: getUniformLocation(gl, this.program, 'uDirectionalShadowMatrix0'),
       directionalShadowMatrix1: getUniformLocation(gl, this.program, 'uDirectionalShadowMatrix1'),
       directionalShadowMatrix2: getUniformLocation(gl, this.program, 'uDirectionalShadowMatrix2'),
@@ -167,6 +172,7 @@ export class LightingPass {
       directionalShadowEnabled: getUniformLocation(gl, this.program, 'uDirectionalShadowEnabled'),
       shadowBias: getUniformLocation(gl, this.program, 'uShadowBias'),
       shadowStrength: getUniformLocation(gl, this.program, 'uShadowStrength'),
+      shadowMinVisibility: getUniformLocation(gl, this.program, 'uShadowMinVisibility'),
       pcfRadius: getUniformLocation(gl, this.program, 'uPcfRadius'),
       pointSpotShadowAtlas: getUniformLocation(gl, this.program, 'uPointSpotShadowAtlas'),
       pointSpotShadowTexelSize: getUniformLocation(gl, this.program, 'uPointSpotShadowTexelSize'),
@@ -296,6 +302,8 @@ export class LightingPass {
     );
     gl.uniform1f(this.uniforms.directionalLightIntensity, directionalLight.intensity);
     gl.uniform1f(this.uniforms.ambientStrength, Math.max(0, config.globalIllumination.ambientStrength * 0.35));
+    gl.uniform1f(this.uniforms.fillLightStrength, Math.max(0, config.globalIllumination.fillLightStrength));
+    gl.uniform1f(this.uniforms.environmentSpecularStrength, Math.max(0, config.globalIllumination.environmentSpecularStrength));
     const cascade0 = directionalCascades[0]?.lightViewProjection ?? IDENTITY_MATRIX;
     const cascade1 = directionalCascades[1]?.lightViewProjection ?? cascade0;
     const cascade2 = directionalCascades[2]?.lightViewProjection ?? cascade1;
@@ -327,6 +335,7 @@ export class LightingPass {
     gl.uniform1f(this.uniforms.directionalShadowEnabled, directionalShadowTexture && directionalCascades.length > 0 ? 1 : 0);
     gl.uniform1f(this.uniforms.shadowBias, Math.max(0.00001, config.shadows.shadowMapBias));
     gl.uniform1f(this.uniforms.shadowStrength, Math.max(0, Math.min(1, config.shadows.shadowMapStrength)));
+    gl.uniform1f(this.uniforms.shadowMinVisibility, Math.max(0, Math.min(1, config.globalIllumination.shadowMinVisibility)));
 
     const entryByLight = new Map<number, SpotPointShadowRenderEntry[]>();
     for (const entry of pointSpotEntries) {

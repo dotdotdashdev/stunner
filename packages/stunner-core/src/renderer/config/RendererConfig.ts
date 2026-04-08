@@ -37,9 +37,9 @@ export type ShadowConfig = {
   atlasSize: 1024 | 2048 | 4096 | 8192;
   filter: ShadowFilter;
   cascadeCount: 1 | 2 | 3 | 4;
-  directionalResolution: 512 | 1024 | 2048 | 4096;
-  spotResolution: 256 | 512 | 1024 | 2048;
-  pointResolution: 256 | 512 | 1024 | 2048;
+  directionalResolution: 512 | 1024 | 2048 | 4096 | 8192;
+  spotResolution: 256 | 512 | 1024 | 2048 | 4096 | 8192;
+  pointResolution: 256 | 512 | 1024 | 2048 | 4096 | 8192;
   shadowMapBias: number;
   shadowMapSoftness: number;
   shadowMapStrength: number;
