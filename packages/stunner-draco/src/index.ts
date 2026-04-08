@@ -3,6 +3,7 @@
 import { WebIO } from '@gltf-transform/core';
 import { KHRDracoMeshCompression } from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
+import decoderWasmUrl from 'draco3dgltf/draco_decoder_gltf.wasm?url';
 import {
   loadGltfSceneFromArrayBuffer,
   type GltfLoadResult,
@@ -34,7 +35,14 @@ const isGlbBinary = (source: ArrayBuffer): boolean => {
 
 const getDecoderDependencies = async (): Promise<DracoDecoderDependencyMap> => {
   const pending = decoderDependenciesPromise ?? draco3d
-    .createDecoderModule()
+    .createDecoderModule({
+      locateFile: (path: string): string => {
+        if (path.endsWith('.wasm')) {
+          return decoderWasmUrl;
+        }
+        return path;
+      },
+    })
     .then((decoder: unknown) => ({ 'draco3d.decoder': decoder as DracoModule }));
   decoderDependenciesPromise = pending;
   return await pending;

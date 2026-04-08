@@ -23,8 +23,17 @@ declare module '@gltf-transform/extensions' {
 }
 
 declare module 'draco3dgltf' {
+  type DracoModuleOptions = {
+    locateFile?: (path: string) => string;
+  };
+
   const draco3d: {
-    createDecoderModule(): Promise<unknown>;
+    createDecoderModule(options?: DracoModuleOptions): Promise<unknown>;
   };
   export default draco3d;
+}
+
+declare module 'draco3dgltf/draco_decoder_gltf.wasm?url' {
+  const url: string;
+  export default url;
 }
