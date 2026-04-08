@@ -250,6 +250,15 @@
   width: 100%;
 }
 
+.settings-hud .slider-control select {
+  width: 100%;
+  border-radius: 0.34rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(5, 8, 14, 0.55);
+  color: #f2f4fb;
+  padding: 0.32rem 0.4rem;
+}
+
 .settings-hud .slider-control input[type='number'] {
   width: 100%;
   border-radius: 0.34rem;
