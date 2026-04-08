@@ -41,5 +41,6 @@ Agent target: load animated/rigged glTF assets, drive playback, and support runt
 
 ## Asset notes
 
-- Draco-compressed glTF is currently not decoded at runtime in this path.
-- Loaders explicitly reject Draco assets and emit guidance.
+- Core loaders explicitly reject Draco assets and emit guidance.
+- Optional add-on package `@stunner/draco` provides Draco GLB decode + handoff into core loader APIs.
+- See: `packages/stunner-core/documentation/draco-addon.md`.

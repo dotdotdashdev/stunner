@@ -53,6 +53,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/shadow-filtering-overrides.md`
 - glTF assets, animation, and rigging:
 	- `packages/stunner-core/documentation/gltf-animation-and-rigging.md`
+	- `packages/stunner-core/documentation/draco-addon.md`
 - Camera/input:
 	- `packages/stunner-core/documentation/camera-and-controllers.md`
 - React integration:
