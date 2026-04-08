@@ -387,6 +387,22 @@ struct VsOut {
   @location(3) worldTangent: vec3f,
   @location(4) tangentSign: f32,
 }
+fn computeNormalMatrix(model: mat4x4f) -> mat3x3f {
+  let linear = mat3x3f(model[0].xyz, model[1].xyz, model[2].xyz);
+  let c0 = linear[0];
+  let c1 = linear[1];
+  let c2 = linear[2];
+  let r0 = cross(c1, c2);
+  let r1 = cross(c2, c0);
+  let r2 = cross(c0, c1);
+  let det = dot(c0, r0);
+  if (abs(det) < 1e-8) {
+    return linear;
+  }
+  let invDet = 1.0 / det;
+  let inv = mat3x3f(r0 * invDet, r1 * invDet, r2 * invDet);
+  return transpose(inv);
+}
 @vertex fn vsMain(
   @location(0) pos: vec3f, @location(1) norm: vec3f,
   @location(2) uv: vec2f,  @location(3) tangent: vec4f,
@@ -394,7 +410,8 @@ struct VsOut {
   let wp4 = transform.model * vec4f(pos, 1.0);
   let wp = wp4.xyz;
   let m = transform.model;
-  let wn = normalize((m * vec4f(norm, 0.0)).xyz);
+  let normalMatrix = computeNormalMatrix(m);
+  let wn = normalize(normalMatrix * norm);
   let wt = normalize((m * vec4f(tangent.xyz, 0.0)).xyz);
 
   let r = frame.cameraRight;
@@ -936,6 +953,22 @@ struct VsOut {
   @location(6) instanceCustom1: vec4f,
   @location(7) instanceMaterialIndex: f32,
 }
+fn computeNormalMatrix(model: mat4x4f) -> mat3x3f {
+  let linear = mat3x3f(model[0].xyz, model[1].xyz, model[2].xyz);
+  let c0 = linear[0];
+  let c1 = linear[1];
+  let c2 = linear[2];
+  let r0 = cross(c1, c2);
+  let r1 = cross(c2, c0);
+  let r2 = cross(c0, c1);
+  let det = dot(c0, r0);
+  if (abs(det) < 1e-8) {
+    return linear;
+  }
+  let invDet = 1.0 / det;
+  let inv = mat3x3f(r0 * invDet, r1 * invDet, r2 * invDet);
+  return transpose(inv);
+}
 
 fn loadRigPaletteMatrix(matrixIndex: u32) -> mat4x4f {
   let base = matrixIndex * 4u;
@@ -959,7 +992,8 @@ fn loadRigPaletteMatrix(matrixIndex: u32) -> mat4x4f {
   let model = mat4x4f(model0, model1, model2, model3);
   let wp4 = model * vec4f(pos, 1.0);
   let wp = wp4.xyz;
-  let wn = normalize((model * vec4f(norm, 0.0)).xyz);
+  let normalMatrix = computeNormalMatrix(model);
+  let wn = normalize(normalMatrix * norm);
   let wt = normalize((model * vec4f(tangent.xyz, 0.0)).xyz);
 
   let r = frame.cameraRight;
@@ -1068,7 +1102,8 @@ fn loadRigPaletteMatrix(matrixIndex: u32) -> mat4x4f {
 
   let wp4 = model * vec4f(localPosition, 1.0);
   let wp = wp4.xyz;
-  let wn = normalize((model * vec4f(localNormal, 0.0)).xyz);
+  let normalMatrix = computeNormalMatrix(model);
+  let wn = normalize(normalMatrix * localNormal);
   let wt = normalize((model * vec4f(localTangent, 0.0)).xyz);
 
   let r = frame.cameraRight;

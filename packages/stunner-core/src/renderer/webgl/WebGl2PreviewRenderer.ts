@@ -131,7 +131,7 @@ out vec4 vWorldTangent;
 
 void main() {
   vec4 worldPos = uModel * vec4(aPosition, 1.0);
-  mat3 normalMatrix = mat3(uModel);
+  mat3 normalMatrix = transpose(inverse(mat3(uModel)));
   vWorldNormal = normalize(normalMatrix * aNormal);
   vWorldPos = worldPos.xyz;
   vUv = aUv * uUvScaleOffset.xy + uUvScaleOffset.zw;
