@@ -42,6 +42,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/screen-space-reflections.md`
 - Lighting and clustering:
 	- `packages/stunner-core/documentation/light-buffers.md`
+	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
 	- `packages/stunner-core/documentation/cluster-grid.md`
 	- `packages/stunner-core/documentation/cluster-assignment.md`
 	- `packages/stunner-core/documentation/clustered-lighting-integration.md`

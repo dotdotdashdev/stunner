@@ -17,7 +17,7 @@ out vec3 vWorldPos;
 void main() {
   mat4 model = mat4(aInstanceModel0, aInstanceModel1, aInstanceModel2, aInstanceModel3);
   vec4 worldPos = model * vec4(aPosition, 1.0);
-  mat3 normalMatrix = mat3(model);
+  mat3 normalMatrix = transpose(inverse(mat3(model)));
   vWorldNormal = normalize(normalMatrix * aNormal);
   vUv = aUv * uUvScaleOffset.xy + uUvScaleOffset.zw;
   vWorldPos = worldPos.xyz;
