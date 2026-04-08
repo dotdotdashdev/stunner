@@ -32,6 +32,8 @@ type GBufferUniforms = {
   transparent: WebGLUniformLocation;
   useBaseColorTexture: WebGLUniformLocation;
   baseColorTexture: WebGLUniformLocation;
+  useEmissiveTexture: WebGLUniformLocation;
+  emissiveTexture: WebGLUniformLocation;
 };
 
 type GBufferInstancedUniforms = Omit<GBufferUniforms, 'model'>;
@@ -95,6 +97,8 @@ export class GBufferPass {
       transparent: getUniformLocation(gl, this.program, 'uTransparent'),
       useBaseColorTexture: getUniformLocation(gl, this.program, 'uUseBaseColorTexture'),
       baseColorTexture: getUniformLocation(gl, this.program, 'uBaseColorTexture'),
+      useEmissiveTexture: getUniformLocation(gl, this.program, 'uUseEmissiveTexture'),
+      emissiveTexture: getUniformLocation(gl, this.program, 'uEmissiveTexture'),
     };
     this.instancedUniforms = {
       viewProjection: getUniformLocation(gl, this.instancedProgram, 'uViewProjection'),
@@ -106,6 +110,8 @@ export class GBufferPass {
       transparent: getUniformLocation(gl, this.instancedProgram, 'uTransparent'),
       useBaseColorTexture: getUniformLocation(gl, this.instancedProgram, 'uUseBaseColorTexture'),
       baseColorTexture: getUniformLocation(gl, this.instancedProgram, 'uBaseColorTexture'),
+      useEmissiveTexture: getUniformLocation(gl, this.instancedProgram, 'uUseEmissiveTexture'),
+      emissiveTexture: getUniformLocation(gl, this.instancedProgram, 'uEmissiveTexture'),
     };
 
     const fallbackWhiteTexture = gl.createTexture();
@@ -154,6 +160,7 @@ export class GBufferPass {
     gl.useProgram(this.program);
     gl.uniformMatrix4fv(this.uniforms.viewProjection, false, camera.getViewProjectionMatrix());
     gl.uniform1i(this.uniforms.baseColorTexture, 0);
+    gl.uniform1i(this.uniforms.emissiveTexture, 1);
 
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
@@ -421,10 +428,15 @@ export class GBufferPass {
     const textureUrl = this.resolveBaseColorTextureUrl(scene, material);
     const baseColorTexture = textureUrl ? this.getOrCreateTexture(textureUrl) : this.fallbackWhiteTexture;
     const useBaseColorTexture = textureUrl ? 1 : 0;
+    const emissiveTextureUrl = this.resolveEmissiveTextureUrl(scene, material);
+    const emissiveTexture = emissiveTextureUrl ? this.getOrCreateTexture(emissiveTextureUrl) : this.fallbackWhiteTexture;
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, baseColorTexture);
     gl.uniform1f(this.uniforms.useBaseColorTexture, useBaseColorTexture);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, emissiveTexture);
+    gl.uniform1f(this.uniforms.useEmissiveTexture, emissiveTextureUrl ? 1 : 0);
 
     if (material.twoSided) {
       gl.disable(gl.CULL_FACE);
@@ -462,6 +474,7 @@ export class GBufferPass {
     gl.useProgram(this.instancedProgram);
     gl.uniformMatrix4fv(this.instancedUniforms.viewProjection, false, camera.getViewProjectionMatrix());
     gl.uniform1i(this.instancedUniforms.baseColorTexture, 0);
+    gl.uniform1i(this.instancedUniforms.emissiveTexture, 1);
 
     gl.bindVertexArray(cachedGeometry.vao);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cachedGeometry.indexBuffer);
@@ -499,9 +512,14 @@ export class GBufferPass {
 
     const textureUrl = this.resolveBaseColorTextureUrl(scene, material);
     const baseColorTexture = textureUrl ? this.getOrCreateTexture(textureUrl) : this.fallbackWhiteTexture;
+    const emissiveTextureUrl = this.resolveEmissiveTextureUrl(scene, material);
+    const emissiveTexture = emissiveTextureUrl ? this.getOrCreateTexture(emissiveTextureUrl) : this.fallbackWhiteTexture;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, baseColorTexture);
     gl.uniform1f(this.instancedUniforms.useBaseColorTexture, textureUrl ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, emissiveTexture);
+    gl.uniform1f(this.instancedUniforms.useEmissiveTexture, emissiveTextureUrl ? 1 : 0);
 
     if (material.twoSided) {
       gl.disable(gl.CULL_FACE);
@@ -554,6 +572,14 @@ export class GBufferPass {
       return scene.textureLibrary[textureId];
     }
     return material.textures.baseColor ?? null;
+  }
+
+  private resolveEmissiveTextureUrl(scene: RenderScene, material: PbrMaterial): string | null {
+    const textureId = material.textureIds?.emissive;
+    if (textureId && scene.textureLibrary?.[textureId]) {
+      return scene.textureLibrary[textureId];
+    }
+    return material.textures.emissive ?? null;
   }
 
   private getOrCreateTexture(url: string): WebGLTexture {
