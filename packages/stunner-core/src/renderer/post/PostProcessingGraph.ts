@@ -515,6 +515,7 @@ export class PostProcessingGraph {
 
         const environment = context.config.environment;
         const lighting = context.config.globalIllumination;
+        const skyEnabled = environment.skyEnabled;
         const horizonRange = Math.max(0.001, environment.horizonBlendEnd - environment.horizonBlendStart);
         const forwardY = this.state.input.cameraForward[1] + environment.groundLift;
         const horizonMix = clamp01((forwardY - environment.horizonBlendStart) / horizonRange);
@@ -524,9 +525,11 @@ export class PostProcessingGraph {
           environment.skyColorBelowHorizon[2] * (1 - horizonMix) + environment.skyColorAboveHorizon[2] * horizonMix,
         ];
 
-        const fogInfluence = clamp01(environment.horizonFogInfluence * 0.22);
-        const fogColor = environment.horizonFogColor;
-        const environmentSpecular = clamp01(Math.max(0, lighting.environmentSpecularStrength) * 0.08);
+        const fogInfluence = skyEnabled ? clamp01(environment.horizonFogInfluence * 0.22) : 0;
+        const fogColor = skyEnabled ? environment.horizonFogColor : ([0, 0, 0] as Vec3);
+        const environmentSpecular = skyEnabled
+          ? clamp01(Math.max(0, lighting.environmentSpecularStrength) * 0.08)
+          : 0;
         const ambientLift = clamp01(Math.max(0, lighting.ambientStrength) * 0.03);
 
         const skyBlended: Vec3 = [

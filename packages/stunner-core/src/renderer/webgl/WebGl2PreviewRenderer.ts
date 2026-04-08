@@ -358,7 +358,9 @@ export class WebGl2PreviewRenderer {
   render(scene: RenderScene | null, config: RendererConfig): RenderPassTimingResult[] {
     const timings: RenderPassTimingResult[] = [];
     const clearStart = performance.now();
-    const clearColor = config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY;
+    const clearColor = config.environment.skyEnabled
+      ? (config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY)
+      : ([0, 0, 0] as [number, number, number]);
 
     this.gl.enable(this.gl.DEPTH_TEST);
     this.gl.depthMask(true);

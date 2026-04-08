@@ -168,13 +168,29 @@ export class CompositePass {
     gl.uniform1f(this.uniforms.fogDensity, config.fog.density);
     gl.uniform1f(this.uniforms.fogHeightFalloff, config.fog.heightFalloff);
 
+    const skyEnabled = config.environment.skyEnabled;
     gl.uniform1f(this.uniforms.horizonBlendStart, config.environment.horizonBlendStart);
     gl.uniform1f(this.uniforms.horizonBlendEnd, config.environment.horizonBlendEnd);
-    gl.uniform1f(this.uniforms.horizonFogInfluence, config.environment.horizonFogInfluence);
-    gl.uniform1f(this.uniforms.groundLift, config.environment.groundLift);
-    gl.uniform3f(this.uniforms.skyColorAbove, config.environment.skyColorAboveHorizon[0], config.environment.skyColorAboveHorizon[1], config.environment.skyColorAboveHorizon[2]);
-    gl.uniform3f(this.uniforms.skyColorBelow, config.environment.skyColorBelowHorizon[0], config.environment.skyColorBelowHorizon[1], config.environment.skyColorBelowHorizon[2]);
-    gl.uniform3f(this.uniforms.horizonFogColor, config.environment.horizonFogColor[0], config.environment.horizonFogColor[1], config.environment.horizonFogColor[2]);
+    gl.uniform1f(this.uniforms.horizonFogInfluence, skyEnabled ? config.environment.horizonFogInfluence : 0);
+    gl.uniform1f(this.uniforms.groundLift, skyEnabled ? config.environment.groundLift : 0);
+    gl.uniform3f(
+      this.uniforms.skyColorAbove,
+      skyEnabled ? config.environment.skyColorAboveHorizon[0] : 0,
+      skyEnabled ? config.environment.skyColorAboveHorizon[1] : 0,
+      skyEnabled ? config.environment.skyColorAboveHorizon[2] : 0,
+    );
+    gl.uniform3f(
+      this.uniforms.skyColorBelow,
+      skyEnabled ? config.environment.skyColorBelowHorizon[0] : 0,
+      skyEnabled ? config.environment.skyColorBelowHorizon[1] : 0,
+      skyEnabled ? config.environment.skyColorBelowHorizon[2] : 0,
+    );
+    gl.uniform3f(
+      this.uniforms.horizonFogColor,
+      skyEnabled ? config.environment.horizonFogColor[0] : 0,
+      skyEnabled ? config.environment.horizonFogColor[1] : 0,
+      skyEnabled ? config.environment.horizonFogColor[2] : 0,
+    );
 
     gl.uniform1f(this.uniforms.keyLightEnabled, config.globalIllumination.keyLightEnabled ? 1 : 0);
     gl.uniform1f(this.uniforms.keyLightSourceVisible, config.globalIllumination.keyLightSourceVisible ? 1 : 0);

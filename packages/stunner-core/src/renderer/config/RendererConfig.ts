@@ -130,6 +130,7 @@ export type FogConfig = {
   heightFalloff: number;
 };
 export type EnvironmentConfig = {
+  skyEnabled: boolean;
   horizonBlendStart: number;
   horizonBlendEnd: number;
   horizonFogInfluence: number;
@@ -285,6 +286,7 @@ const ARTISTIC_BASE_CONFIG: Pick<
     heightFalloff: 0.531,
   },
   environment: {
+    skyEnabled: true,
     horizonBlendStart: -0.14,
     horizonBlendEnd: 0.09,
     horizonFogInfluence: 0.18,

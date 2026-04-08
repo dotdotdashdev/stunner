@@ -911,6 +911,7 @@ export const RendererHud = ({
       },
       environment: {
         ...panelSettings.environment,
+        skyEnabled: Boolean(panelSettings.environment.skyEnabled),
         horizonBlendStart: Math.min(panelSettings.environment.horizonBlendStart, panelSettings.environment.horizonBlendEnd - 0.001),
         horizonBlendEnd: Math.max(panelSettings.environment.horizonBlendEnd, panelSettings.environment.horizonBlendStart + 0.001),
         horizonFogInfluence: clamp(panelSettings.environment.horizonFogInfluence, 0, 1),
@@ -1242,6 +1243,21 @@ export const RendererHud = ({
       <details className="hud-disclosure">
         <DisclosureSummary label="Environment" onExport={() => { void exportDisclosure('Environment'); }} />
         <div className="disclosure-content">
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={panelSettings.environment.skyEnabled}
+              onChange={(event) => updatePanelSettings((current) => ({
+                ...current,
+                environment: {
+                  ...current.environment,
+                  skyEnabled: event.target.checked,
+                },
+              }))}
+            />
+            <span>Sky enabled</span>
+          </label>
+
           <details className="hud-sub-disclosure">
             <DisclosureSummary label="Horizon Shape" onExport={() => { void exportDisclosure('Horizon Shape'); }} />
             <div className="sub-disclosure-content">
@@ -1921,7 +1937,7 @@ export const RendererHud = ({
             <ExportableSelectControl
               onExportSelect={exportSliderById}
               id="webgl2-anti-aliasing"
-              label="Post AA (FXAA)"
+              label="Anti-Aliasing"
               value={panelSettings.webgl2.antiAliasing}
               options={WEBGL2_ANTI_ALIASING_MODES.map((mode) => ({
                 value: mode,

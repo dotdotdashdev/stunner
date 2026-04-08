@@ -387,7 +387,9 @@ export class WebGl2DeferredPipeline {
     gl.viewport(0, 0, this.canvasWidth, this.canvasHeight);
 
     if (!scene) {
-      const clearColor = config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY;
+      const clearColor = config.environment.skyEnabled
+        ? (config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY)
+        : ([0, 0, 0] as [number, number, number]);
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(false);
       gl.disable(gl.BLEND);
@@ -409,7 +411,9 @@ export class WebGl2DeferredPipeline {
           : this.gBufferPass.getAttachment(mode.attachment);
     const depthTexture = this.gBufferPass.getDepthTexture();
     if (!selectedColorTexture || !depthTexture) {
-      const clearColor = config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY;
+      const clearColor = config.environment.skyEnabled
+        ? (config.environment.skyColorAboveHorizon ?? DEFAULT_UPPER_SKY)
+        : ([0, 0, 0] as [number, number, number]);
       gl.clearColor(clearColor[0], clearColor[1], clearColor[2], 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       return;
@@ -457,9 +461,8 @@ export class WebGl2DeferredPipeline {
   }
 
   private resolveKeyLightUv(scene: RenderScene, config: RendererConfig): [number, number] {
-    const sceneDirectional = scene.lights.find((light) => light.type === 'directional');
-    const direction = sceneDirectional && sceneDirectional.type === 'directional'
-      ? normalize(sceneDirectional.direction)
+    const direction = scene.keyLightDirection
+      ? normalize(scene.keyLightDirection)
       : directionFromAngles(config.globalIllumination.keyLightAzimuthDeg, config.globalIllumination.keyLightElevationDeg);
 
     const cameraLocation = this.camera.getLocation();

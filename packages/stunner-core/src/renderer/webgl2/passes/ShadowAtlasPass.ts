@@ -333,9 +333,8 @@ export class ShadowAtlasPass {
       practicalLambda: 0.7,
     });
 
-    const directionalLight = scene.lights.find((light) => light.type === 'directional' && light.castsShadows);
-    const lightDirection = directionalLight && directionalLight.type === 'directional'
-      ? normalize(directionalLight.direction)
+    const lightDirection = scene.keyLightDirection
+      ? normalize(scene.keyLightDirection)
       : directionFromAngles(config.globalIllumination.keyLightAzimuthDeg, config.globalIllumination.keyLightElevationDeg);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.directionalFramebuffer);

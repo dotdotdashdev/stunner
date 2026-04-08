@@ -286,14 +286,19 @@ struct VsOut { @builtin(position) position: vec4f, @location(0) uv: vec2f, }
     frame.cameraUp * (ndc.y * tanFov)
   );
   let origin = frame.cameraPosition;
+  let skyEnabled = frame.skyHorizonFogInfluence >= 0.0;
   let horizon = clamp(rayDir.y * 0.5 + 0.5, 0.0, 1.0);
   let ground = vec3f(0.02, 0.025, 0.03) + vec3f(frame.skyGroundLift, frame.skyGroundLift, frame.skyGroundLift);
   var sky = mix(frame.skyColorBelowHorizon, frame.skyColorAboveHorizon, horizon);
-  let cp = rayDir.x * 5.5 + rayDir.z * 4.5 + origin.x * 0.22 + origin.z * 0.17 + frame.time * 0.08;
-  let cloud = sin(cp) * 0.5 + 0.5;
-  sky = sky + vec3f(cloud * 0.025, cloud * 0.018, cloud * 0.012);
-  let azimuth = clamp(rayDir.x * 0.5 + 0.5, 0.0, 1.0);
-  sky = sky + vec3f(0.018, 0.012, 0.008) * (azimuth - 0.5);
+  if (skyEnabled) {
+    let cp = rayDir.x * 5.5 + rayDir.z * 4.5 + origin.x * 0.22 + origin.z * 0.17 + frame.time * 0.08;
+    let cloud = sin(cp) * 0.5 + 0.5;
+    sky = sky + vec3f(cloud * 0.025, cloud * 0.018, cloud * 0.012);
+    let azimuth = clamp(rayDir.x * 0.5 + 0.5, 0.0, 1.0);
+    sky = sky + vec3f(0.018, 0.012, 0.008) * (azimuth - 0.5);
+  } else {
+    sky = vec3f(0.0, 0.0, 0.0);
+  }
   let sunExponent = 220.0 / max(0.05, frame.keyLightSourceSize);
   let sunVisible = step(0.5, frame.keyLightSourceVisible);
   let sunCos = max(dot(rayDir, normalize(frame.keyLightDir)), 0.0);
@@ -304,8 +309,10 @@ struct VsOut { @builtin(position) position: vec4f, @location(0) uv: vec2f, }
   let sunContribution = frame.keyLightColor * sunAmount * max(0.0, frame.directionalLightingEnabled);
   let sunEmissive = sunContribution * step(0.5, frame.keyLightSourceEmissive);
   sky = sky + sunContribution;
-  sky = mix(ground, sky, smoothstep(frame.skyHorizonBlendStart, frame.skyHorizonBlendEnd, rayDir.y));
-  if (frame.fogEnabled > 0.5) {
+  if (skyEnabled) {
+    sky = mix(ground, sky, smoothstep(frame.skyHorizonBlendStart, frame.skyHorizonBlendEnd, rayDir.y));
+  }
+  if (skyEnabled && frame.fogEnabled > 0.5) {
     sky = mix(sky, frame.skyHorizonFogColor, clamp((1.0 - horizon) * frame.skyHorizonFogInfluence, 0.0, 1.0));
   }
   var o: SkyOut;
@@ -526,6 +533,9 @@ fn evalClearCoat(clearCoatFactor: f32, clearCoatRoughness: f32, N: vec3f, V: vec
 }
 
 fn sampleEnvironment(rayDir: vec3f, origin: vec3f, keyDir: vec3f, sunStrength: f32) -> vec3f {
+  if (frame.skyHorizonFogInfluence < 0.0) {
+    return vec3f(0.0);
+  }
   let horizon = clamp(rayDir.y * 0.5 + 0.5, 0.0, 1.0);
   var sky = mix(frame.skyColorBelowHorizon, frame.skyColorAboveHorizon, horizon);
   let cp = rayDir.x * 5.5 + rayDir.z * 4.5 + origin.x * 0.22 + origin.z * 0.17 + frame.time * 0.08;
@@ -1224,6 +1234,9 @@ fn evalClearCoat(clearCoatFactor: f32, clearCoatRoughness: f32, N: vec3f, V: vec
 }
 
 fn sampleEnvironment(rayDir: vec3f, origin: vec3f, keyDir: vec3f, sunStrength: f32) -> vec3f {
+  if (frame.skyHorizonFogInfluence < 0.0) {
+    return vec3f(0.0);
+  }
   let horizon = clamp(rayDir.y * 0.5 + 0.5, 0.0, 1.0);
   var sky = mix(frame.skyColorBelowHorizon, frame.skyColorAboveHorizon, horizon);
   let cp = rayDir.x * 5.5 + rayDir.z * 4.5 + origin.x * 0.22 + origin.z * 0.17 + frame.time * 0.08;
@@ -2187,6 +2200,9 @@ fn sampleEmissiveEffects(uv: vec2f) -> vec3f {
   return max(vec3f(0.0), accum);
 }
 fn sampleCompositeEnvironment(rayDir: vec3f) -> vec3f {
+  if (frame.skyHorizonFogInfluence < 0.0) {
+    return vec3f(0.0);
+  }
   let horizon = clamp(rayDir.y * 0.5 + 0.5, 0.0, 1.0);
   let sky = mix(frame.skyColorBelowHorizon, frame.skyColorAboveHorizon, horizon);
   let ground = mix(vec3f(0.02, 0.022, 0.024), vec3f(0.08, 0.085, 0.09), clamp(-rayDir.y * 0.9, 0.0, 1.0)) + vec3f(frame.skyGroundLift, frame.skyGroundLift, frame.skyGroundLift);
@@ -2888,13 +2904,22 @@ export class WebGpuPostGraph {
       ];
     };
 
+    const skyEnabled = env.skyEnabled;
     const environmentHorizonBlendStart = sanitizeScalar(env.horizonBlendStart, -0.14, -1, 1);
     const environmentHorizonBlendEnd = sanitizeScalar(env.horizonBlendEnd, 0.09, -1, 1);
-    const environmentHorizonFogInfluence = sanitizeScalar(env.horizonFogInfluence, 0.18, 0, 1);
-    const environmentGroundLift = sanitizeScalar(env.groundLift, 0.012, 0, 0.5);
-    const environmentSkyColorAbove = sanitizeColor(env.skyColorAboveHorizon, [0.12, 0.18, 0.28]);
-    const environmentSkyColorBelow = sanitizeColor(env.skyColorBelowHorizon, [0.03, 0.05, 0.09]);
-    const environmentHorizonFogColor = sanitizeColor(env.horizonFogColor, [0.08, 0.12, 0.14]);
+    const environmentHorizonFogInfluence = skyEnabled
+      ? sanitizeScalar(env.horizonFogInfluence, 0.18, 0, 1)
+      : -1;
+    const environmentGroundLift = skyEnabled ? sanitizeScalar(env.groundLift, 0.012, 0, 0.5) : 0;
+    const environmentSkyColorAbove = skyEnabled
+      ? sanitizeColor(env.skyColorAboveHorizon, [0.12, 0.18, 0.28])
+      : ([0, 0, 0] as [number, number, number]);
+    const environmentSkyColorBelow = skyEnabled
+      ? sanitizeColor(env.skyColorBelowHorizon, [0.03, 0.05, 0.09])
+      : ([0, 0, 0] as [number, number, number]);
+    const environmentHorizonFogColor = skyEnabled
+      ? sanitizeColor(env.horizonFogColor, [0.08, 0.12, 0.14])
+      : ([0, 0, 0] as [number, number, number]);
 
     const keyLight = (() => {
       const azimuthRadians = (config.globalIllumination.keyLightAzimuthDeg * Math.PI) / 180;
@@ -2932,7 +2957,9 @@ export class WebGpuPostGraph {
     );
     const fillLightStrength = Math.max(0, config.globalIllumination.fillLightStrength);
     const ambientStrength = Math.max(0, config.globalIllumination.ambientStrength);
-    const environmentSpecularStrength = Math.max(0, config.globalIllumination.environmentSpecularStrength);
+    const environmentSpecularStrength = skyEnabled
+      ? Math.max(0, config.globalIllumination.environmentSpecularStrength)
+      : 0;
     const shadowMinVisibility = Math.max(0, Math.min(1, config.globalIllumination.shadowMinVisibility));
 
     const shafts = config.emissiveEffects.lightShafts;
@@ -3285,7 +3312,11 @@ export class WebGpuPostGraph {
         depthStencilAttachment: { view: depth.view, depthClearValue:1, depthLoadOp:'clear', depthStoreOp:'store' },
       });
 
-      if (this.skyBindGroup) { pass.setPipeline(this.skyPipeline); pass.setBindGroup(0, this.skyBindGroup); pass.draw(3); }
+      if (this.skyBindGroup) {
+        pass.setPipeline(this.skyPipeline);
+        pass.setBindGroup(0, this.skyBindGroup);
+        pass.draw(3);
+      }
       if (this.gpuMeshes.length > 0) {
         const frameGroupOpaque = this.device.createBindGroup({
           layout: this.scenePipeline.getBindGroupLayout(0),

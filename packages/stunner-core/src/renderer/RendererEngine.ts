@@ -395,7 +395,9 @@ export class RendererEngine {
       }
 
       const clearStart = performance.now();
-      const clearColor = effectiveConfig.environment.skyColorAboveHorizon;
+      const clearColor = effectiveConfig.environment.skyEnabled
+        ? effectiveConfig.environment.skyColorAboveHorizon
+        : ([0, 0, 0] as [number, number, number]);
       this.gl.clearColor(clearColor[0], clearColor[1], clearColor[2], 1);
       this.gl.clear(this.gl.COLOR_BUFFER_BIT);
       return [
