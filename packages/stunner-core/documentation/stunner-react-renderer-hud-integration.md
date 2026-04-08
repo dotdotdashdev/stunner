@@ -38,7 +38,7 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 
 `RendererHud` requires:
 
-- `renderBackend`: backend label from renderer initialization (`'webgl2'` or `'webgpu'`).
+- `renderBackend`: requested/preferred backend selection value (`'webgl2'` or `'webgpu'`).
 - `perfTelemetry`: `{ fps, frameIntervalMs, frameTimeMs }`.
 - `cameraTelemetry`: `{ location, forward }`.
 - `onRendererConfigChange(config)`: callback receiving live `RendererConfig` updates.
@@ -46,7 +46,7 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 Optional:
 
 - `autoImportSettingsUrl`: URL to JSON settings payload auto-loaded by the HUD.
-- `activeRenderBackend`: backend currently active at runtime.
+- `activeRenderBackend`: backend currently active at runtime after capability fallback.
 - `availableRenderBackends`: allowed options for backend picker.
 - `backendSelectionHint`: optional UX hint text for backend constraints.
 - `onRenderBackendChange(backend)`: callback when user requests a backend change.
@@ -122,7 +122,7 @@ This allows a mixed setup where only selected examples define backend-specific v
 - The HUD imports its own CSS (`RendererHud.css`) internally.
 - Debug view options are backend-specific and switch with active backend.
 - WebGPU debug views: `off`, `clusters`, `lights`, `shadows`, `emissive`.
-- WebGL2 debug views: `off`, `gbuffer-albedo`, `gbuffer-normals`, `gbuffer-depth`, `deferred-lighting`, `emissive-buffer`.
+- WebGL2 debug views: `off`, `gbuffer-albedo`, `gbuffer-normals`, `gbuffer-depth`, `deferred-lighting`, `ssao-buffer`, `emissive-buffer`.
 - The HUD emits `createRendererConfig('custom', overrides)` output, not preset ladder switching.
 - `Global Illumination` includes nested `Key Light` controls in the HUD.
 - `Lights` is a standalone disclosure section (separate from `Clustering`).

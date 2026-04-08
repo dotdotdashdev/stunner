@@ -64,4 +64,6 @@ Behavior notes:
 - Example HUD (`stunner-demo/src/App.tsx`) exposes pointLights-specific controls including:
   - point light count
   - point light speed
+  - point light range
+  - point light intensity
   - toggle to enable/disable shadow casting for all dynamic point lights

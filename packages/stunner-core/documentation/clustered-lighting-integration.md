@@ -10,7 +10,8 @@ Agent target: understand what the current clustered evaluator is used for in-fra
 ## Current role
 
 - The evaluator computes a heuristic RGB lighting result plus cluster assignment metadata.
-- Engine uses this result as a frame color influence path (not full physically based shading).
+- Current runtime engines do not consume this evaluator directly.
+- Evaluator output is consumed by `PostProcessingGraph` reference flow.
 
 ## Debug modes
 

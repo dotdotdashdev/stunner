@@ -17,4 +17,5 @@ Agent target: assign lights to cluster depth bands and produce compact index buf
 
 - Directional lights are assigned across the full depth range.
 - Non-directional lights with non-positive view depth are skipped.
-- Current implementation assigns across all X/Y cells for the computed Z range.
+- When `tanHalfFovX` and `tanHalfFovY` are provided, non-directional lights use frustum-aware projected X/Y tile ranges.
+- If FOV projection inputs are missing, non-directional lights fall back to full X/Y coverage for the computed Z range.

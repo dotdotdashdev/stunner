@@ -7,13 +7,13 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - `packages/stunner-core/src/renderer/RendererEngine.ts`
 - `packages/stunner-core/src/renderer/webgl2/WebGl2DeferredPipeline.ts`
 - `packages/stunner-core/src/renderer/webgl2/WebGl2ResourceManager.ts`
-- `packages/stunner-core/src/renderer/webgl/WebGl2PreviewRenderer.ts` (transition fallback only)
+- `packages/stunner-core/src/renderer/webgl/WebGl2PreviewRenderer.ts` (deprecated reference only)
 
 ## Current status
 
 - Phase 0 is active.
 - WebGL2 mode initializes `WebGl2DeferredPipeline` first.
-- If deferred rendering fails, engine falls back to `WebGl2PreviewRenderer`, then CPU clear path.
+- If deferred rendering fails, engine falls back to CPU clear path.
 - Phase 1 foundation is active: a `GBufferPass` renders MRT attachments and depth, and debug presentation samples real G-buffer textures.
 - Phase 2 foundation is active: a `ShadowAtlasPass` renders directional cascade depth maps and spot/point atlas depth slots.
 - Phase 3 foundation is active: a `LightingPass` shades from G-buffer attachments into a dedicated lighting target.
@@ -71,7 +71,6 @@ The WebGL2 HUD exposes deferred-buffer-oriented debug views:
 - `ssao-buffer`
 - `emissive-buffer`
 
-During Phase 0 scaffolding these views are currently represented with distinct fallback clear output while full pass-level visualizations are implemented incrementally.
 Current behavior has moved beyond fallback clear colors: WebGL2 debug views now sample actual G-buffer attachments (albedo, normals, emissive) and depth visualization.
 
 ## Agent guidance
