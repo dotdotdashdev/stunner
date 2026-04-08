@@ -3,7 +3,17 @@ import {
   type QualityPreset,
   type RendererConfig,
 } from '../config/RendererConfig';
-export type DebugView = 'off' | 'clusters' | 'lights' | 'shadows' | 'emissive';
+export type RuntimeDebugBackend = 'webgpu' | 'webgl2';
+export type WebGpuDebugView = 'off' | 'clusters' | 'lights' | 'shadows' | 'emissive';
+export type WebGl2DebugView =
+  | 'off'
+  | 'gbuffer-albedo'
+  | 'gbuffer-normals'
+  | 'gbuffer-depth'
+  | 'deferred-lighting'
+  | 'ssao-buffer'
+  | 'emissive-buffer';
+export type DebugView = WebGpuDebugView | WebGl2DebugView;
 export type RuntimeFeatureToggles = {
   shadows: boolean;
   ambientOcclusion: boolean;
@@ -16,7 +26,21 @@ export type RuntimeFeatureToggles = {
   frustumCulling: boolean;
 };
 export const QUALITY_PRESETS: QualityPreset[] = ['low', 'medium', 'high', 'ultra', 'custom'];
-export const DEBUG_VIEWS: DebugView[] = ['off', 'clusters', 'lights', 'shadows', 'emissive'];
+export const WEBGPU_DEBUG_VIEWS: WebGpuDebugView[] = ['off', 'clusters', 'lights', 'shadows', 'emissive'];
+export const WEBGL2_DEBUG_VIEWS: WebGl2DebugView[] = [
+  'off',
+  'gbuffer-albedo',
+  'gbuffer-normals',
+  'gbuffer-depth',
+  'deferred-lighting',
+  'ssao-buffer',
+  'emissive-buffer',
+];
+export const DEBUG_VIEWS: DebugView[] = [...new Set<DebugView>([...WEBGPU_DEBUG_VIEWS, ...WEBGL2_DEBUG_VIEWS])];
+
+export const getDebugViewsForBackend = (backend: RuntimeDebugBackend): DebugView[] => {
+  return backend === 'webgl2' ? WEBGL2_DEBUG_VIEWS : WEBGPU_DEBUG_VIEWS;
+};
 export const createDefaultRuntimeToggles = (): RuntimeFeatureToggles => {
   return {
     shadows: true,
@@ -43,6 +67,8 @@ export const buildRuntimeRendererConfig = (
     },
     shadows: {
       enabled: toggles.shadows,
+    },
+    globalIllumination: {
       keyLightAzimuthDeg,
       keyLightElevationDeg,
     },

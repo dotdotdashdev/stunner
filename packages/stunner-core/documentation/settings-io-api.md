@@ -28,8 +28,10 @@ type SettingsPayload = {
 Schema notes:
 
 - Global illumination fields are under `panelSettings.globalIllumination`.
+- Key light azimuth/elevation are under `panelSettings.globalIllumination.keyLightAzimuthDeg` and `panelSettings.globalIllumination.keyLightElevationDeg`.
 - Light shafts are nested under `panelSettings.emissiveEffects.lightShafts`.
 - Deprecated aliases (for example `lightingTuning`) are not part of this API.
+- `RendererHud` import path supports legacy files that still place key light azimuth/elevation under `panelSettings.shadows`.
 
 ## Default constructors
 
@@ -51,6 +53,7 @@ Behavior:
 - Import/merge is patch-based and deep-merges object branches.
 - Missing keys do not reset existing state.
 - `debugView` is validated against supported `DEBUG_VIEWS`; invalid values are ignored.
+- `RendererHud` additionally filters `debugView` by active backend (`WebGPU` vs `WebGL2`) and falls back to `off` when a value is unsupported for the current backend.
 
 ## Export helpers
 

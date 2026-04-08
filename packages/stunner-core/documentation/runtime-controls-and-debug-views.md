@@ -13,11 +13,36 @@ Agent target: build runtime renderer config variants from preset + debug mode + 
 
 ## Debug view values
 
+WebGPU debug views:
+
 - `off`
 - `clusters`
 - `lights`
 - `shadows`
 - `emissive`
+
+WebGL2 debug views:
+
+- `off`
+- `gbuffer-albedo`
+- `gbuffer-normals`
+- `gbuffer-depth`
+- `deferred-lighting`
+- `ssao-buffer`
+- `emissive-buffer`
+
+Runtime API helpers:
+
+- `WEBGPU_DEBUG_VIEWS`
+- `WEBGL2_DEBUG_VIEWS`
+- `getDebugViewsForBackend(backend)`
+
+Behavior notes:
+
+- `RendererHud` uses `getDebugViewsForBackend(activeBackend)` so the debug selector always matches the active runtime backend.
+- WebGL2 debug modes map to deferred-buffer outputs and are presented from live G-buffer attachments/depth.
+- `screenSpaceReflections` runtime toggles are effective on WebGPU; WebGL2 deferred does not include an SSR stage.
+- For glass/transmission behavior on WebGL2, use transparent alpha + Fresnel material tuning as fallback.
 
 ## Agent guidance
 

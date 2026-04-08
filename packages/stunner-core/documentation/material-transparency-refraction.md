@@ -2,6 +2,11 @@
 
 Agent target: configure physically plausible glass-like surfaces using the existing WebGPU material pipeline.
 
+## Backend scope
+
+- WebGPU path: supports SSR-assisted reflection/refraction workflows described below.
+- WebGL2 deferred path: intentionally does not include SSR. Use transparent alpha + Fresnel refraction tuning as the glass fallback behavior.
+
 ## Source of truth
 
 - `packages/stunner-core/src/renderer/mesh/MaterialTypes.ts`

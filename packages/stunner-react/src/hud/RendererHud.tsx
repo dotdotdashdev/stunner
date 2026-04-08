@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './RendererHud.css';
 import type { RenderBackend } from '@stunner/core/renderer/RendererEngine';
 import {
-  DEBUG_VIEWS,
+  getDebugViewsForBackend,
   type DebugView,
+  type RuntimeDebugBackend,
 } from '@stunner/core/renderer/debug/RuntimeControls';
 import {
   createRendererConfig,
@@ -14,6 +15,7 @@ import {
   type ShadowFilter,
   type ShadowTechnique,
   type Tonemapper,
+  type WebGl2Config,
 } from '@stunner/core/renderer/config/RendererConfig';
 import {
   createDefaultPanelSettings,
@@ -44,7 +46,13 @@ const SHADOW_POINT_RESOLUTIONS: Array<ShadowConfig['pointResolution']> = [256, 5
 const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'high'];
 const SSR_QUALITIES: ScreenSpaceReflectionsConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
+const WEBGL2_ANTI_ALIASING_MODES: WebGl2Config['antiAliasing'][] = ['none', 'fxaa'];
 const BACKEND_OPTIONS: RenderBackend[] = ['webgpu', 'webgl2'];
+const WEBGL2_LIGHT_LIMITS = {
+  maxPointLights: 256,
+  maxSpotLights: 128,
+  maxAreaLights: 16,
+};
 
 type RendererHudProps = {
   renderBackend: RenderBackend;
@@ -117,10 +125,11 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   motionBlurShutterAngle: { min: 0, max: 720, step: 1 },
   motionBlurSampleCount: { min: 1, max: 64, step: 1 },
   lightShaftsIntensity: { min: 0, max: 4, step: 0.01 },
-  lightShaftsDecay: { min: 0, max: 4, step: 0.01 },
+  lightShaftsDecay: { min: 0, max: 1, step: 0.01 },
   lightShaftsSampleCount: { min: 4, max: 96, step: 1 },
   lightShaftsThreshold: { min: 0, max: 4, step: 0.01 },
   keyLightSourceRadius: { min: 0.01, max: 1, step: 0.01 },
+  keyLightSourceEdgeSoftness: { min: 0, max: 1, step: 0.01 },
   keyLightIntensity: { min: 0, max: 20, step: 0.01 },
   keyLightColorR: { min: 0, max: 1, step: 0.01 },
   keyLightColorG: { min: 0, max: 1, step: 0.01 },
@@ -150,6 +159,8 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   envFogG: { min: 0, max: 1, step: 0.001 },
   envFogB: { min: 0, max: 1, step: 0.001 },
   frustumPadding: { min: 1, max: 3, step: 0.01 },
+  webgl2RenderScale: { min: 0.25, max: 1, step: 0.05 },
+  webgl2AntiAliasingIndex: { min: 0, max: WEBGL2_ANTI_ALIASING_MODES.length - 1, step: 1 },
 };
 
 const clamp = (value: number, min: number, max: number): number => {
@@ -190,6 +201,24 @@ type SliderControlProps = {
 
 type ExportableSliderControlProps = SliderControlProps & {
   onExportSlider: (id: string) => void | Promise<void>;
+};
+
+type SelectOption = {
+  value: string;
+  label: string;
+};
+
+type SelectControlProps = {
+  id: string;
+  label: string;
+  value: string;
+  options: SelectOption[];
+  onValueChange: (value: string) => void;
+  onExport?: () => void;
+};
+
+type ExportableSelectControlProps = SelectControlProps & {
+  onExportSelect: (id: string) => void | Promise<void>;
 };
 
 const ExportIconButton = ({ onClick, title }: { onClick: () => void; title: string }) => {
@@ -298,6 +327,35 @@ const ExportableSliderControl = ({ onExportSlider, ...props }: ExportableSliderC
   return <SliderControl {...props} onExport={() => { void onExportSlider(props.id); }} />;
 };
 
+const SelectControl = ({
+  id,
+  label,
+  value,
+  options,
+  onValueChange,
+  onExport,
+}: SelectControlProps) => {
+  return (
+    <div className="slider-control">
+      <label htmlFor={id} className="slider-label-row">
+        <span>{label}</span>
+        {onExport ? <ExportIconButton onClick={onExport} title={`Export ${label}`} /> : null}
+      </label>
+      <select id={id} value={value} onChange={(event) => onValueChange(event.target.value)}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+};
+
+const ExportableSelectControl = ({ onExportSelect, ...props }: ExportableSelectControlProps) => {
+  return <SelectControl {...props} onExport={() => { void onExportSelect(props.id); }} />;
+};
+
 const formatVec3 = (value: [number, number, number]): string => {
   return `${value[0].toFixed(2)}, ${value[1].toFixed(2)}, ${value[2].toFixed(2)}`;
 };
@@ -321,6 +379,10 @@ export const RendererHud = ({
   const [sliderBounds, setSliderBounds] = useState<Record<string, SliderBounds>>({
     ...DEFAULT_SLIDER_BOUNDS,
   });
+  const activeDebugBackend: RuntimeDebugBackend = displayedActiveBackend;
+  const availableDebugViews = useMemo(() => {
+    return getDebugViewsForBackend(activeDebugBackend);
+  }, [activeDebugBackend]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const setBoundsValue = useCallback((key: string, side: 'min' | 'max', value: number) => {
@@ -478,8 +540,9 @@ export const RendererHud = ({
       'shadow-area-strength': { path: ['shadows', 'areaShadowStrength'], value: panelSettings.shadows.areaShadowStrength },
       'shadow-area-softness': { path: ['shadows', 'areaShadowSoftness'], value: panelSettings.shadows.areaShadowSoftness },
       'key-light-source-radius': { path: ['globalIllumination', 'keyLightSourceRadius'], value: panelSettings.globalIllumination.keyLightSourceRadius },
-      'key-light-azimuth': { path: ['shadows', 'keyLightAzimuthDeg'], value: panelSettings.shadows.keyLightAzimuthDeg },
-      'key-light-elevation': { path: ['shadows', 'keyLightElevationDeg'], value: panelSettings.shadows.keyLightElevationDeg },
+      'key-light-edge-softness': { path: ['globalIllumination', 'keyLightSourceEdgeSoftness'], value: panelSettings.globalIllumination.keyLightSourceEdgeSoftness },
+      'key-light-azimuth': { path: ['globalIllumination', 'keyLightAzimuthDeg'], value: panelSettings.globalIllumination.keyLightAzimuthDeg },
+      'key-light-elevation': { path: ['globalIllumination', 'keyLightElevationDeg'], value: panelSettings.globalIllumination.keyLightElevationDeg },
       'key-light-intensity': { path: ['globalIllumination', 'keyLightIntensity'], value: panelSettings.globalIllumination.keyLightIntensity },
       'key-light-color-r': { path: ['globalIllumination', 'keyLightColor'], value: panelSettings.globalIllumination.keyLightColor },
       'key-light-color-g': { path: ['globalIllumination', 'keyLightColor'], value: panelSettings.globalIllumination.keyLightColor },
@@ -509,6 +572,8 @@ export const RendererHud = ({
       'env-fog-g': { path: ['environment', 'horizonFogColor'], value: panelSettings.environment.horizonFogColor },
       'env-fog-b': { path: ['environment', 'horizonFogColor'], value: panelSettings.environment.horizonFogColor },
       'frustum-padding': { path: ['visibility', 'frustumCullingPadding'], value: panelSettings.visibility.frustumCullingPadding },
+      'webgl2-render-scale': { path: ['webgl2', 'renderScale'], value: panelSettings.webgl2.renderScale },
+      'webgl2-anti-aliasing': { path: ['webgl2', 'antiAliasing'], value: panelSettings.webgl2.antiAliasing },
     };
     const mapped = pathById[id];
     if (mapped) {
@@ -530,7 +595,19 @@ export const RendererHud = ({
       legacyShadowTechniqueCandidate === 'approximate' || legacyShadowTechniqueCandidate === 'shadow-map'
         ? legacyShadowTechniqueCandidate
         : null;
-    if (parsed.debugView && DEBUG_VIEWS.includes(parsed.debugView)) {
+    const legacyKeyLightAzimuthDegCandidate = (parsed as {
+      panelSettings?: { shadows?: { keyLightAzimuthDeg?: unknown } };
+    }).panelSettings?.shadows?.keyLightAzimuthDeg;
+    const legacyKeyLightElevationDegCandidate = (parsed as {
+      panelSettings?: { shadows?: { keyLightElevationDeg?: unknown } };
+    }).panelSettings?.shadows?.keyLightElevationDeg;
+    const legacyKeyLightAzimuthDeg = Number.isFinite(legacyKeyLightAzimuthDegCandidate)
+      ? Number(legacyKeyLightAzimuthDegCandidate)
+      : null;
+    const legacyKeyLightElevationDeg = Number.isFinite(legacyKeyLightElevationDegCandidate)
+      ? Number(legacyKeyLightElevationDegCandidate)
+      : null;
+    if (parsed.debugView && availableDebugViews.includes(parsed.debugView)) {
       setDebugView(parsed.debugView);
     }
     if (parsed.panelSettings) {
@@ -608,10 +685,22 @@ export const RendererHud = ({
         globalIllumination: {
           ...current.globalIllumination,
           ...parsed.panelSettings?.globalIllumination,
+          keyLightAzimuthDeg:
+            parsed.panelSettings?.globalIllumination?.keyLightAzimuthDeg ??
+            legacyKeyLightAzimuthDeg ??
+            current.globalIllumination.keyLightAzimuthDeg,
+          keyLightElevationDeg:
+            parsed.panelSettings?.globalIllumination?.keyLightElevationDeg ??
+            legacyKeyLightElevationDeg ??
+            current.globalIllumination.keyLightElevationDeg,
         },
         visibility: {
           ...current.visibility,
           ...parsed.panelSettings?.visibility,
+        },
+        webgl2: {
+          ...current.webgl2,
+          ...parsed.panelSettings?.webgl2,
         },
       }));
     }
@@ -628,7 +717,7 @@ export const RendererHud = ({
         return next;
       });
     }
-  }, [updatePanelSettings]);
+  }, [availableDebugViews, updatePanelSettings]);
 
   const importSettings = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -675,16 +764,24 @@ export const RendererHud = ({
   }, [applyImportedSettings, autoImportSettingsUrl]);
 
   const rendererConfig = useMemo(() => {
+    const isWebGl2Backend = displayedActiveBackend === 'webgl2';
+
     return createRendererConfig('custom', {
       clustered: {
         ...panelSettings.clustered,
         debugView,
       },
       lights: {
-        maxPointLights: Math.max(1, Math.round(panelSettings.lights.maxPointLights)),
-        maxSpotLights: Math.max(0, Math.round(panelSettings.lights.maxSpotLights)),
+        maxPointLights: isWebGl2Backend
+          ? Math.min(WEBGL2_LIGHT_LIMITS.maxPointLights, Math.max(1, Math.round(panelSettings.lights.maxPointLights)))
+          : Math.max(1, Math.round(panelSettings.lights.maxPointLights)),
+        maxSpotLights: isWebGl2Backend
+          ? Math.min(WEBGL2_LIGHT_LIMITS.maxSpotLights, Math.max(0, Math.round(panelSettings.lights.maxSpotLights)))
+          : Math.max(0, Math.round(panelSettings.lights.maxSpotLights)),
         maxDirectionalLights: Math.max(0, Math.round(panelSettings.lights.maxDirectionalLights)),
-        maxAreaLights: Math.max(0, Math.round(panelSettings.lights.maxAreaLights)),
+        maxAreaLights: isWebGl2Backend
+          ? Math.min(WEBGL2_LIGHT_LIMITS.maxAreaLights, Math.max(0, Math.round(panelSettings.lights.maxAreaLights)))
+          : Math.max(0, Math.round(panelSettings.lights.maxAreaLights)),
       },
       shadows: panelSettings.shadows,
       ambientOcclusion: panelSettings.ambientOcclusion,
@@ -704,16 +801,25 @@ export const RendererHud = ({
       },
       screenSpaceReflections: {
         ...panelSettings.screenSpaceReflections,
-        experimentalEnabled: panelSettings.screenSpaceReflections.enabled,
+        enabled: isWebGl2Backend ? false : panelSettings.screenSpaceReflections.enabled,
+        experimentalEnabled: isWebGl2Backend ? false : panelSettings.screenSpaceReflections.enabled,
       },
       depthOfField: panelSettings.depthOfField,
       colorGrading: panelSettings.colorGrading,
       motionBlur: panelSettings.motionBlur,
+      webgl2: {
+        ...panelSettings.webgl2,
+        renderScale: clamp(panelSettings.webgl2.renderScale, 0.25, 1),
+        antiAliasing: panelSettings.webgl2.antiAliasing,
+      },
       globalIllumination: {
         keyLightEnabled: panelSettings.globalIllumination.keyLightEnabled,
+        keyLightAzimuthDeg: clamp(panelSettings.globalIllumination.keyLightAzimuthDeg, -180, 180),
+        keyLightElevationDeg: clamp(panelSettings.globalIllumination.keyLightElevationDeg, -89, 89),
         keyLightSourceVisible: panelSettings.globalIllumination.keyLightSourceVisible,
         keyLightSourceEmissive: panelSettings.globalIllumination.keyLightSourceEmissive,
         keyLightSourceRadius: clamp(panelSettings.globalIllumination.keyLightSourceRadius, 0.01, 1),
+        keyLightSourceEdgeSoftness: clamp(panelSettings.globalIllumination.keyLightSourceEdgeSoftness, 0, 1),
         keyLightIntensity: Math.max(0, panelSettings.globalIllumination.keyLightIntensity),
         keyLightColor: [
           clamp(panelSettings.globalIllumination.keyLightColor[0], 0, 1),
@@ -754,7 +860,9 @@ export const RendererHud = ({
       },
       visibility: panelSettings.visibility,
     });
-  }, [debugView, panelSettings]);
+  }, [debugView, displayedActiveBackend, panelSettings]);
+
+  const isWebGl2Backend = displayedActiveBackend === 'webgl2';
 
   useEffect(() => {
     onRendererConfigChange(rendererConfig);
@@ -763,6 +871,12 @@ export const RendererHud = ({
   useEffect(() => {
     setDisplayedActiveBackend(activeRenderBackend ?? renderBackend);
   }, [activeRenderBackend, renderBackend]);
+
+  useEffect(() => {
+    if (!availableDebugViews.includes(debugView)) {
+      setDebugView('off');
+    }
+  }, [availableDebugViews, debugView]);
 
   const exportDisclosure = useCallback(async (label: string) => {
     switch (label) {
@@ -805,15 +919,14 @@ export const RendererHud = ({
           panelSettings: {
             globalIllumination: {
               keyLightEnabled: panelSettings.globalIllumination.keyLightEnabled,
+              keyLightAzimuthDeg: panelSettings.globalIllumination.keyLightAzimuthDeg,
+              keyLightElevationDeg: panelSettings.globalIllumination.keyLightElevationDeg,
               keyLightSourceVisible: panelSettings.globalIllumination.keyLightSourceVisible,
               keyLightSourceEmissive: panelSettings.globalIllumination.keyLightSourceEmissive,
               keyLightSourceRadius: panelSettings.globalIllumination.keyLightSourceRadius,
+              keyLightSourceEdgeSoftness: panelSettings.globalIllumination.keyLightSourceEdgeSoftness,
               keyLightIntensity: panelSettings.globalIllumination.keyLightIntensity,
               keyLightColor: panelSettings.globalIllumination.keyLightColor,
-            },
-            shadows: {
-              keyLightAzimuthDeg: panelSettings.shadows.keyLightAzimuthDeg,
-              keyLightElevationDeg: panelSettings.shadows.keyLightElevationDeg,
             },
           },
         }, 'stunner-key-light.json');
@@ -829,6 +942,9 @@ export const RendererHud = ({
         return;
       case 'Motion Blur':
         await exportPanelSettingsPath(['motionBlur'], panelSettings.motionBlur, 'motion-blur');
+        return;
+      case 'WebGL2':
+        await exportPanelSettingsPath(['webgl2'], panelSettings.webgl2, 'webgl2');
         return;
       case 'Screen-Space Reflections':
         await exportPanelSettingsPath(['screenSpaceReflections'], panelSettings.screenSpaceReflections, 'screen-space-reflections');
@@ -901,14 +1017,27 @@ export const RendererHud = ({
         ) : null}
       </div>
 
+      {isWebGl2Backend ? (
+        <div className="capability-note capability-warning" role="note" aria-live="polite">
+          WebGL2 deferred fallback is active. This pipeline does not include SSR or compute-driven GPU draw sources.
+          For glass-like surfaces use transparent alpha + Fresnel refraction tuning; advanced effects may run at reduced visual fidelity and lower light budgets for stability.
+        </div>
+      ) : null}
+
       <div className="control-group">
         <label htmlFor="debug-view">Debug View</label>
         <select
           id="debug-view"
           value={debugView}
-          onChange={(event) => setDebugView(event.target.value as DebugView)}
+          onChange={(event) => {
+            const nextDebugView = event.target.value as DebugView;
+            if (!availableDebugViews.includes(nextDebugView)) {
+              return;
+            }
+            setDebugView(nextDebugView);
+          }}
         >
-          {DEBUG_VIEWS.map((view) => (
+          {availableDebugViews.map((view: DebugView) => (
             <option key={view} value={view}>
               {view}
             </option>
@@ -944,19 +1073,21 @@ export const RendererHud = ({
             />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl onExportSlider={exportSliderById}
+          <ExportableSelectControl
+            onExportSelect={exportSliderById}
             id="ao-quality"
-            label={`Quality: ${panelSettings.ambientOcclusion.quality}`}
-            value={AO_QUALITIES.indexOf(panelSettings.ambientOcclusion.quality)}
-            bounds={sliderBounds.aoQualityIndex}
-            onBoundsChange={(side, value) => setBoundsValue('aoQualityIndex', side, value)}
+            label="Quality"
+            value={panelSettings.ambientOcclusion.quality}
+            options={AO_QUALITIES.map((quality) => ({ value: quality, label: quality }))}
             onValueChange={(value) => {
-              const index = clampInt(value, 0, AO_QUALITIES.length - 1);
+              if (!AO_QUALITIES.includes(value as AmbientOcclusionConfig['quality'])) {
+                return;
+              }
               updatePanelSettings((current) => ({
                 ...current,
                 ambientOcclusion: {
                   ...current.ambientOcclusion,
-                  quality: AO_QUALITIES[index],
+                  quality: value as AmbientOcclusionConfig['quality'],
                 },
               }));
             }}
@@ -1210,8 +1341,9 @@ export const RendererHud = ({
                 <span>Render Source as Emissive</span>
               </label>
               <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-source-radius" label="Source Radius" value={panelSettings.globalIllumination.keyLightSourceRadius} bounds={sliderBounds.keyLightSourceRadius} onBoundsChange={(side, value) => setBoundsValue('keyLightSourceRadius', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightSourceRadius: clamp(value, 0.01, 1) } }))} />
-              <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-azimuth" label="Azimuth" value={panelSettings.shadows.keyLightAzimuthDeg} bounds={sliderBounds.keyLightAzimuthDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightAzimuthDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, shadows: { ...current.shadows, keyLightAzimuthDeg: clamp(value, -180, 180) } }))} />
-              <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-elevation" label="Elevation" value={panelSettings.shadows.keyLightElevationDeg} bounds={sliderBounds.keyLightElevationDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightElevationDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, shadows: { ...current.shadows, keyLightElevationDeg: clamp(value, -89, 89) } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-edge-softness" label="Edge Softness" value={panelSettings.globalIllumination.keyLightSourceEdgeSoftness} bounds={sliderBounds.keyLightSourceEdgeSoftness} onBoundsChange={(side, value) => setBoundsValue('keyLightSourceEdgeSoftness', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightSourceEdgeSoftness: clamp(value, 0, 1) } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-azimuth" label="Azimuth" value={panelSettings.globalIllumination.keyLightAzimuthDeg} bounds={sliderBounds.keyLightAzimuthDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightAzimuthDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightAzimuthDeg: clamp(value, -180, 180) } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-elevation" label="Elevation" value={panelSettings.globalIllumination.keyLightElevationDeg} bounds={sliderBounds.keyLightElevationDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightElevationDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightElevationDeg: clamp(value, -89, 89) } }))} />
               <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-intensity" label="Intensity" value={panelSettings.globalIllumination.keyLightIntensity} bounds={sliderBounds.keyLightIntensity} onBoundsChange={(side, value) => setBoundsValue('keyLightIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightIntensity: Math.max(0, value) } }))} />
               <details className="hud-sub-disclosure">
                 <DisclosureSummary label="Color" onExport={() => { void exportDisclosure('Color'); }} />
@@ -1233,10 +1365,25 @@ export const RendererHud = ({
             <input type="checkbox" checked={panelSettings.colorGrading.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
-          <ExportableSliderControl onExportSlider={exportSliderById} id="grading-tonemapper" label={`Tonemapper: ${panelSettings.colorGrading.tonemapper}`} value={TONEMAPPERS.indexOf(panelSettings.colorGrading.tonemapper)} bounds={sliderBounds.gradingTonemapperIndex} onBoundsChange={(side, value) => setBoundsValue('gradingTonemapperIndex', side, value)} onValueChange={(value) => {
-            const index = clampInt(value, 0, TONEMAPPERS.length - 1);
-            updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, tonemapper: TONEMAPPERS[index] } }));
-          }} />
+          <ExportableSelectControl
+            onExportSelect={exportSliderById}
+            id="grading-tonemapper"
+            label="Tonemapper"
+            value={panelSettings.colorGrading.tonemapper}
+            options={TONEMAPPERS.map((tonemapper) => ({ value: tonemapper, label: tonemapper }))}
+            onValueChange={(value) => {
+              if (!TONEMAPPERS.includes(value as Tonemapper)) {
+                return;
+              }
+              updatePanelSettings((current) => ({
+                ...current,
+                colorGrading: {
+                  ...current.colorGrading,
+                  tonemapper: value as Tonemapper,
+                },
+              }));
+            }}
+          />
           <ExportableSliderControl onExportSlider={exportSliderById} id="grading-exposure" label="Exposure" value={panelSettings.colorGrading.exposure} bounds={sliderBounds.gradingExposure} onBoundsChange={(side, value) => setBoundsValue('gradingExposure', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, exposure: value } }))} />
           <ExportableSliderControl onExportSlider={exportSliderById} id="grading-contrast" label="Contrast" value={panelSettings.colorGrading.contrast} bounds={sliderBounds.gradingContrast} onBoundsChange={(side, value) => setBoundsValue('gradingContrast', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, contrast: Math.max(0, value) } }))} />
           <ExportableSliderControl onExportSlider={exportSliderById} id="grading-saturation" label="Saturation" value={panelSettings.colorGrading.saturation} bounds={sliderBounds.gradingSaturation} onBoundsChange={(side, value) => setBoundsValue('gradingSaturation', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, saturation: Math.max(0, value) } }))} />
@@ -1271,21 +1418,41 @@ export const RendererHud = ({
       <details className="hud-disclosure">
         <DisclosureSummary label="Screen-Space Reflections" onExport={() => { void exportDisclosure('Screen-Space Reflections'); }} />
         <div className="disclosure-content">
-          <label className="checkbox-row">
-            <input type="checkbox" checked={panelSettings.screenSpaceReflections.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, enabled: event.target.checked, experimentalEnabled: event.target.checked } }))} />
-            <span>Enabled</span>
-          </label>
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-quality" label={`Quality: ${panelSettings.screenSpaceReflections.quality}`} value={SSR_QUALITIES.indexOf(panelSettings.screenSpaceReflections.quality)} bounds={sliderBounds.ssrQualityIndex} onBoundsChange={(side, value) => setBoundsValue('ssrQualityIndex', side, value)} onValueChange={(value) => {
-            const index = clampInt(value, 0, SSR_QUALITIES.length - 1);
-            updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, quality: SSR_QUALITIES[index] } }));
-          }} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stage" label="Stage" value={panelSettings.screenSpaceReflections.stage} bounds={sliderBounds.ssrStage} onBoundsChange={(side, value) => setBoundsValue('ssrStage', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stage: clampInt(value, 0, 2) as ScreenSpaceReflectionsConfig['stage'] } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-steps" label="Max Steps" value={panelSettings.screenSpaceReflections.maxSteps} bounds={sliderBounds.ssrMaxSteps} onBoundsChange={(side, value) => setBoundsValue('ssrMaxSteps', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxSteps: Math.max(1, Math.round(value)) } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-distance" label="Max Distance" value={panelSettings.screenSpaceReflections.maxDistance} bounds={sliderBounds.ssrMaxDistance} onBoundsChange={(side, value) => setBoundsValue('ssrMaxDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxDistance: Math.max(0.001, value) } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-thickness" label="Thickness" value={panelSettings.screenSpaceReflections.thickness} bounds={sliderBounds.ssrThickness} onBoundsChange={(side, value) => setBoundsValue('ssrThickness', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, thickness: Math.max(0.0001, value) } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stride" label="Stride" value={panelSettings.screenSpaceReflections.stride} bounds={sliderBounds.ssrStride} onBoundsChange={(side, value) => setBoundsValue('ssrStride', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stride: Math.max(0.0001, value) } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-resolve" label="Resolve" value={panelSettings.screenSpaceReflections.resolve} bounds={sliderBounds.ssrResolve} onBoundsChange={(side, value) => setBoundsValue('ssrResolve', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, resolve: clamp(value, 0, 1) } }))} />
-          <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-roughness" label="Roughness Cutoff" value={panelSettings.screenSpaceReflections.roughnessCutoff} bounds={sliderBounds.ssrRoughnessCutoff} onBoundsChange={(side, value) => setBoundsValue('ssrRoughnessCutoff', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, roughnessCutoff: clamp(value, 0, 1) } }))} />
+          <fieldset className="capability-fieldset" disabled={isWebGl2Backend}>
+            {isWebGl2Backend ? (
+              <small className="capability-note">SSR is unavailable on the WebGL2 deferred fallback path.</small>
+            ) : null}
+            <label className="checkbox-row">
+              <input type="checkbox" checked={panelSettings.screenSpaceReflections.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, enabled: event.target.checked, experimentalEnabled: event.target.checked } }))} />
+              <span>Enabled</span>
+            </label>
+            <ExportableSelectControl
+              onExportSelect={exportSliderById}
+              id="ssr-quality"
+              label="Quality"
+              value={panelSettings.screenSpaceReflections.quality}
+              options={SSR_QUALITIES.map((quality) => ({ value: quality, label: quality }))}
+              onValueChange={(value) => {
+                if (!SSR_QUALITIES.includes(value as ScreenSpaceReflectionsConfig['quality'])) {
+                  return;
+                }
+                updatePanelSettings((current) => ({
+                  ...current,
+                  screenSpaceReflections: {
+                    ...current.screenSpaceReflections,
+                    quality: value as ScreenSpaceReflectionsConfig['quality'],
+                  },
+                }));
+              }}
+            />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stage" label="Stage" value={panelSettings.screenSpaceReflections.stage} bounds={sliderBounds.ssrStage} onBoundsChange={(side, value) => setBoundsValue('ssrStage', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stage: clampInt(value, 0, 2) as ScreenSpaceReflectionsConfig['stage'] } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-steps" label="Max Steps" value={panelSettings.screenSpaceReflections.maxSteps} bounds={sliderBounds.ssrMaxSteps} onBoundsChange={(side, value) => setBoundsValue('ssrMaxSteps', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxSteps: Math.max(1, Math.round(value)) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-distance" label="Max Distance" value={panelSettings.screenSpaceReflections.maxDistance} bounds={sliderBounds.ssrMaxDistance} onBoundsChange={(side, value) => setBoundsValue('ssrMaxDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxDistance: Math.max(0.001, value) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-thickness" label="Thickness" value={panelSettings.screenSpaceReflections.thickness} bounds={sliderBounds.ssrThickness} onBoundsChange={(side, value) => setBoundsValue('ssrThickness', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, thickness: Math.max(0.0001, value) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stride" label="Stride" value={panelSettings.screenSpaceReflections.stride} bounds={sliderBounds.ssrStride} onBoundsChange={(side, value) => setBoundsValue('ssrStride', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stride: Math.max(0.0001, value) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-resolve" label="Resolve" value={panelSettings.screenSpaceReflections.resolve} bounds={sliderBounds.ssrResolve} onBoundsChange={(side, value) => setBoundsValue('ssrResolve', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, resolve: clamp(value, 0, 1) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-roughness" label="Roughness Cutoff" value={panelSettings.screenSpaceReflections.roughnessCutoff} bounds={sliderBounds.ssrRoughnessCutoff} onBoundsChange={(side, value) => setBoundsValue('ssrRoughnessCutoff', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, roughnessCutoff: clamp(value, 0, 1) } }))} />
+          </fieldset>
         </div>
       </details>
 
@@ -1309,36 +1476,41 @@ export const RendererHud = ({
           <details className="hud-sub-disclosure">
             <DisclosureSummary label="Shared" onExport={() => { void exportDisclosure('Shared'); }} />
             <div className="sub-disclosure-content">
-              <ExportableSliderControl onExportSlider={exportSliderById}
+              <ExportableSelectControl
+                onExportSelect={exportSliderById}
                 id="shadow-filter"
-                label={`Filter: ${panelSettings.shadows.filter}`}
-                value={SHADOW_FILTERS.indexOf(panelSettings.shadows.filter)}
-                bounds={sliderBounds.shadowFilterIndex}
-                onBoundsChange={(side, value) => setBoundsValue('shadowFilterIndex', side, value)}
+                label="Filter"
+                value={panelSettings.shadows.filter}
+                options={SHADOW_FILTERS.map((filter) => ({ value: filter, label: filter }))}
                 onValueChange={(value) => {
-                  const index = clampInt(value, 0, SHADOW_FILTERS.length - 1);
+                  if (!SHADOW_FILTERS.includes(value as ShadowFilter)) {
+                    return;
+                  }
                   updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
                       ...current.shadows,
-                      filter: SHADOW_FILTERS[index],
+                      filter: value as ShadowFilter,
                     },
                   }));
                 }}
               />
-              <ExportableSliderControl onExportSlider={exportSliderById}
+              <ExportableSelectControl
+                onExportSelect={exportSliderById}
                 id="shadow-atlas"
-                label={`Atlas Size: ${panelSettings.shadows.atlasSize}`}
-                value={SHADOW_ATLAS_SIZES.indexOf(panelSettings.shadows.atlasSize)}
-                bounds={sliderBounds.shadowAtlasSizeIndex}
-                onBoundsChange={(side, value) => setBoundsValue('shadowAtlasSizeIndex', side, value)}
+                label="Atlas Size"
+                value={String(panelSettings.shadows.atlasSize)}
+                options={SHADOW_ATLAS_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
                 onValueChange={(value) => {
-                  const index = clampInt(value, 0, SHADOW_ATLAS_SIZES.length - 1);
+                  const nextAtlasSize = Number(value);
+                  if (!SHADOW_ATLAS_SIZES.includes(nextAtlasSize as ShadowConfig['atlasSize'])) {
+                    return;
+                  }
                   updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
                       ...current.shadows,
-                      atlasSize: SHADOW_ATLAS_SIZES[index],
+                      atlasSize: nextAtlasSize as ShadowConfig['atlasSize'],
                     },
                   }));
                 }}
@@ -1400,19 +1572,22 @@ export const RendererHud = ({
                   }));
                 }}
               />
-              <ExportableSliderControl onExportSlider={exportSliderById}
+              <ExportableSelectControl
+                onExportSelect={exportSliderById}
                 id="shadow-directional-resolution"
-                label={`Directional Resolution: ${panelSettings.shadows.directionalResolution}`}
-                value={SHADOW_DIRECTIONAL_RESOLUTIONS.indexOf(panelSettings.shadows.directionalResolution)}
-                bounds={sliderBounds.shadowDirectionalResolutionIndex}
-                onBoundsChange={(side, value) => setBoundsValue('shadowDirectionalResolutionIndex', side, value)}
+                label="Directional Resolution"
+                value={String(panelSettings.shadows.directionalResolution)}
+                options={SHADOW_DIRECTIONAL_RESOLUTIONS.map((resolution) => ({ value: String(resolution), label: String(resolution) }))}
                 onValueChange={(value) => {
-                  const index = clampInt(value, 0, SHADOW_DIRECTIONAL_RESOLUTIONS.length - 1);
+                  const nextResolution = Number(value);
+                  if (!SHADOW_DIRECTIONAL_RESOLUTIONS.includes(nextResolution as ShadowConfig['directionalResolution'])) {
+                    return;
+                  }
                   updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
                       ...current.shadows,
-                      directionalResolution: SHADOW_DIRECTIONAL_RESOLUTIONS[index],
+                      directionalResolution: nextResolution as ShadowConfig['directionalResolution'],
                     },
                   }));
                 }}
@@ -1471,19 +1646,22 @@ export const RendererHud = ({
                   ))}
                 </select>
               </div>
-              <ExportableSliderControl onExportSlider={exportSliderById}
+              <ExportableSelectControl
+                onExportSelect={exportSliderById}
                 id="shadow-point-resolution"
-                label={`Resolution: ${panelSettings.shadows.pointResolution}`}
-                value={SHADOW_POINT_RESOLUTIONS.indexOf(panelSettings.shadows.pointResolution)}
-                bounds={sliderBounds.shadowPointResolutionIndex}
-                onBoundsChange={(side, value) => setBoundsValue('shadowPointResolutionIndex', side, value)}
+                label="Resolution"
+                value={String(panelSettings.shadows.pointResolution)}
+                options={SHADOW_POINT_RESOLUTIONS.map((resolution) => ({ value: String(resolution), label: String(resolution) }))}
                 onValueChange={(value) => {
-                  const index = clampInt(value, 0, SHADOW_POINT_RESOLUTIONS.length - 1);
+                  const nextResolution = Number(value);
+                  if (!SHADOW_POINT_RESOLUTIONS.includes(nextResolution as ShadowConfig['pointResolution'])) {
+                    return;
+                  }
                   updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
                       ...current.shadows,
-                      pointResolution: SHADOW_POINT_RESOLUTIONS[index],
+                      pointResolution: nextResolution as ShadowConfig['pointResolution'],
                     },
                   }));
                 }}
@@ -1542,19 +1720,22 @@ export const RendererHud = ({
                   ))}
                 </select>
               </div>
-              <ExportableSliderControl onExportSlider={exportSliderById}
+              <ExportableSelectControl
+                onExportSelect={exportSliderById}
                 id="shadow-spot-resolution"
-                label={`Resolution: ${panelSettings.shadows.spotResolution}`}
-                value={SHADOW_SPOT_RESOLUTIONS.indexOf(panelSettings.shadows.spotResolution)}
-                bounds={sliderBounds.shadowSpotResolutionIndex}
-                onBoundsChange={(side, value) => setBoundsValue('shadowSpotResolutionIndex', side, value)}
+                label="Resolution"
+                value={String(panelSettings.shadows.spotResolution)}
+                options={SHADOW_SPOT_RESOLUTIONS.map((resolution) => ({ value: String(resolution), label: String(resolution) }))}
                 onValueChange={(value) => {
-                  const index = clampInt(value, 0, SHADOW_SPOT_RESOLUTIONS.length - 1);
+                  const nextResolution = Number(value);
+                  if (!SHADOW_SPOT_RESOLUTIONS.includes(nextResolution as ShadowConfig['spotResolution'])) {
+                    return;
+                  }
                   updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
                       ...current.shadows,
-                      spotResolution: SHADOW_SPOT_RESOLUTIONS[index],
+                      spotResolution: nextResolution as ShadowConfig['spotResolution'],
                     },
                   }));
                 }}
@@ -1645,6 +1826,50 @@ export const RendererHud = ({
           </details>
         </div>
       </details>
+
+      {isWebGl2Backend ? (
+        <details className="hud-disclosure">
+          <DisclosureSummary label="WebGL2" onExport={() => { void exportDisclosure('WebGL2'); }} />
+          <div className="disclosure-content">
+            <ExportableSliderControl onExportSlider={exportSliderById}
+              id="webgl2-render-scale"
+              label="Render Scale"
+              value={panelSettings.webgl2.renderScale}
+              bounds={sliderBounds.webgl2RenderScale}
+              onBoundsChange={(side, value) => setBoundsValue('webgl2RenderScale', side, value)}
+              onValueChange={(value) => updatePanelSettings((current) => ({
+                ...current,
+                webgl2: {
+                  ...current.webgl2,
+                  renderScale: clamp(value, 0.25, 1),
+                },
+              }))}
+            />
+            <ExportableSelectControl
+              onExportSelect={exportSliderById}
+              id="webgl2-anti-aliasing"
+              label="Post AA (FXAA)"
+              value={panelSettings.webgl2.antiAliasing}
+              options={WEBGL2_ANTI_ALIASING_MODES.map((mode) => ({
+                value: mode,
+                label: mode === 'none' ? 'none' : 'fxaa',
+              }))}
+              onValueChange={(value) => {
+                if (!WEBGL2_ANTI_ALIASING_MODES.includes(value as WebGl2Config['antiAliasing'])) {
+                  return;
+                }
+                updatePanelSettings((current) => ({
+                  ...current,
+                  webgl2: {
+                    ...current.webgl2,
+                    antiAliasing: value as WebGl2Config['antiAliasing'],
+                  },
+                }));
+              }}
+            />
+          </div>
+        </details>
+      ) : null}
     </aside>
   );
 };

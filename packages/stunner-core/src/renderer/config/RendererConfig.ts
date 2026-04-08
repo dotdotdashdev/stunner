@@ -1,5 +1,16 @@
 export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
-export type ClusterDebugView = 'off' | 'clusters' | 'lights' | 'shadows' | 'emissive';
+export type ClusterDebugView =
+  | 'off'
+  | 'clusters'
+  | 'lights'
+  | 'shadows'
+  | 'emissive'
+  | 'gbuffer-albedo'
+  | 'gbuffer-normals'
+  | 'gbuffer-depth'
+  | 'deferred-lighting'
+  | 'ssao-buffer'
+  | 'emissive-buffer';
 export type ShadowFilter = 'hard' | 'pcf-3x3' | 'pcf-5x5';
 export type ShadowTechnique = 'approximate' | 'shadow-map';
 export type Tonemapper = 'aces' | 'filmic' | 'reinhard';
@@ -29,8 +40,6 @@ export type ShadowConfig = {
   directionalResolution: 512 | 1024 | 2048 | 4096;
   spotResolution: 256 | 512 | 1024 | 2048;
   pointResolution: 256 | 512 | 1024 | 2048;
-  keyLightAzimuthDeg: number;
-  keyLightElevationDeg: number;
   shadowMapBias: number;
   shadowMapSoftness: number;
   shadowMapStrength: number;
@@ -103,6 +112,15 @@ export type ScreenSpaceReflectionsConfig = {
   resolve: number;
   roughnessCutoff: number;
 };
+export type WebGl2Config = {
+  renderScale: number;
+  antiAliasing: 'none' | 'fxaa';
+  maxTextureUnits: number;
+  deferredMrtEnabled: boolean;
+  maxPointLights: number;
+  maxSpotLights: number;
+  maxAreaLights: number;
+};
 export type FogConfig = {
   enabled: boolean;
   color: [number, number, number];
@@ -122,9 +140,12 @@ export type EnvironmentConfig = {
 };
 export type GlobalIlluminationConfig = {
   keyLightEnabled: boolean;
+  keyLightAzimuthDeg: number;
+  keyLightElevationDeg: number;
   keyLightSourceVisible: boolean;
   keyLightSourceEmissive: boolean;
   keyLightSourceRadius: number;
+  keyLightSourceEdgeSoftness: number;
   keyLightIntensity: number;
   keyLightColor: [number, number, number];
   fillLightStrength: number;
@@ -148,6 +169,7 @@ export type RendererConfig = {
   colorGrading: ColorGradingConfig;
   motionBlur: MotionBlurConfig;
   screenSpaceReflections: ScreenSpaceReflectionsConfig;
+  webgl2: WebGl2Config;
   fog: FogConfig;
   environment: EnvironmentConfig;
   globalIllumination: GlobalIlluminationConfig;
@@ -187,6 +209,7 @@ const ARTISTIC_BASE_CONFIG: Pick<
   | 'colorGrading'
   | 'motionBlur'
   | 'screenSpaceReflections'
+  | 'webgl2'
   | 'fog'
   | 'environment'
 > = {
@@ -244,6 +267,15 @@ const ARTISTIC_BASE_CONFIG: Pick<
     resolve: 0.56,
     roughnessCutoff: 0.58,
   },
+  webgl2: {
+    renderScale: 0.5,
+    antiAliasing: 'fxaa',
+    maxTextureUnits: 16,
+    deferredMrtEnabled: true,
+    maxPointLights: 256,
+    maxSpotLights: 128,
+    maxAreaLights: 16,
+  },
   fog: {
     enabled: true,
     color: [0.08, 0.12, 0.14],
@@ -292,8 +324,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       directionalResolution: 1024,
       spotResolution: 512,
       pointResolution: 256,
-      keyLightAzimuthDeg: 150,
-      keyLightElevationDeg: 55,
       ...SHADOW_TUNING_DEFAULTS,
     },
     ambientOcclusion: {
@@ -309,13 +339,17 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
       keyLightEnabled: true,
+      keyLightAzimuthDeg: 150,
+      keyLightElevationDeg: 55,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,
+      keyLightSourceEdgeSoftness: 0.6,
       keyLightIntensity: 1,
       keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
@@ -356,8 +390,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       directionalResolution: 2048,
       spotResolution: 1024,
       pointResolution: 512,
-      keyLightAzimuthDeg: 150,
-      keyLightElevationDeg: 55,
       ...SHADOW_TUNING_DEFAULTS,
     },
     ambientOcclusion: {
@@ -373,13 +405,17 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
       keyLightEnabled: true,
+      keyLightAzimuthDeg: 150,
+      keyLightElevationDeg: 55,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,
+      keyLightSourceEdgeSoftness: 0.6,
       keyLightIntensity: 1,
       keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
@@ -420,8 +456,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       directionalResolution: 4096,
       spotResolution: 2048,
       pointResolution: 1024,
-      keyLightAzimuthDeg: 150,
-      keyLightElevationDeg: 55,
       ...SHADOW_TUNING_DEFAULTS,
     },
     ambientOcclusion: {
@@ -437,13 +471,17 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
       keyLightEnabled: true,
+      keyLightAzimuthDeg: 150,
+      keyLightElevationDeg: 55,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,
+      keyLightSourceEdgeSoftness: 0.6,
       keyLightIntensity: 1,
       keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
@@ -484,8 +522,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       directionalResolution: 4096,
       spotResolution: 2048,
       pointResolution: 2048,
-      keyLightAzimuthDeg: 150,
-      keyLightElevationDeg: 55,
       ...SHADOW_TUNING_DEFAULTS,
     },
     ambientOcclusion: {
@@ -501,13 +537,17 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
       keyLightEnabled: true,
+      keyLightAzimuthDeg: 150,
+      keyLightElevationDeg: 55,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,
+      keyLightSourceEdgeSoftness: 0.6,
       keyLightIntensity: 1,
       keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,

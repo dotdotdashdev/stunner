@@ -1,4 +1,4 @@
-import type { RendererConfig } from '../config/RendererConfig';
+import type { RendererConfig, Tonemapper } from '../config/RendererConfig';
 import { Camera } from '../../camera/Camera';
 import { FrameResourceStore } from '../graph/FrameResourceStore';
 import type { RenderPassTimingResult } from '../graph/RenderGraphTypes';
@@ -186,6 +186,16 @@ const INSTANCED_MATERIAL_RECORD_FLOAT_COUNT = 28;
 const SKIN_JOINT_STRIDE_BYTES = 8;
 const SKIN_WEIGHT_STRIDE_BYTES = 16;
 
+const tonemapperToIndex = (tonemapper: Tonemapper): number => {
+  if (tonemapper === 'filmic') {
+    return 1;
+  }
+  if (tonemapper === 'reinhard') {
+    return 2;
+  }
+  return 0;
+};
+
 const SCENE_UNIFORMS_WGSL = /* wgsl */ `
 struct FrameUniforms {
   time: f32, width: f32, height: f32, _pad0: f32,
@@ -203,7 +213,7 @@ struct FrameUniforms {
   skyHorizonFogInfluence: f32, skyGroundLift: f32, keyLightSourceSize: f32, keyLightSourceEmissive: f32,
   skyColorAboveHorizon: vec3f, _pad8: f32,
   skyColorBelowHorizon: vec3f, _pad9: f32,
-  skyHorizonFogColor: vec3f, _pad10: f32,
+  skyHorizonFogColor: vec3f, keyLightSourceEdgeSoftness: f32,
   globalIllumination: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -213,7 +223,7 @@ const POST_UNIFORMS_WGSL = /* wgsl */ `
 struct FrameUniforms {
   time: f32, width: f32, height: f32, bloomIntensity: f32,
   bloomThreshold: f32, bloomKnee: f32, dofFocusDistance: f32, dofFocusRange: f32,
-  dofAperture: f32, dofMaxCoc: f32, _padDof0: f32, exposure: f32,
+  dofAperture: f32, dofMaxCoc: f32, tonemapper: f32, exposure: f32,
   contrast: f32, saturation: f32, temperature: f32, tint: f32,
   aoEnabled: f32, _padA: f32, _padB: f32, _padC: f32,
   bloomEnabled: f32, dofEnabled: f32, _padDof1: f32, debugView: f32,
@@ -286,7 +296,11 @@ struct VsOut { @builtin(position) position: vec4f, @location(0) uv: vec2f, }
   sky = sky + vec3f(0.018, 0.012, 0.008) * (azimuth - 0.5);
   let sunExponent = 220.0 / max(0.05, frame.keyLightSourceSize);
   let sunVisible = step(0.5, frame.keyLightSourceVisible);
-  let sunAmount = pow(max(dot(rayDir, normalize(frame.keyLightDir)), 0.0), sunExponent) * sunVisible;
+  let sunCos = max(dot(rayDir, normalize(frame.keyLightDir)), 0.0);
+  let hardDisk = step(pow(0.5, 1.0 / sunExponent), sunCos);
+  let softDisk = pow(sunCos, sunExponent);
+  let edgeSoftness = clamp(frame.keyLightSourceEdgeSoftness, 0.0, 1.0);
+  let sunAmount = mix(hardDisk, softDisk, edgeSoftness) * sunVisible;
   let sunContribution = frame.keyLightColor * sunAmount * max(0.0, frame.directionalLightingEnabled);
   let sunEmissive = sunContribution * step(0.5, frame.keyLightSourceEmissive);
   sky = sky + sunContribution;
@@ -505,7 +519,11 @@ fn sampleEnvironment(rayDir: vec3f, origin: vec3f, keyDir: vec3f, sunStrength: f
   var env = mix(ground, sky, smoothstep(frame.skyHorizonBlendStart, frame.skyHorizonBlendEnd, rayDir.y));
 
   let sunExponent = 220.0 / max(0.05, frame.keyLightSourceSize);
-  let sunAmount = pow(max(dot(rayDir, keyDir), 0.0), sunExponent);
+  let sunCos = max(dot(rayDir, keyDir), 0.0);
+  let hardDisk = step(pow(0.5, 1.0 / sunExponent), sunCos);
+  let softDisk = pow(sunCos, sunExponent);
+  let edgeSoftness = clamp(frame.keyLightSourceEdgeSoftness, 0.0, 1.0);
+  let sunAmount = mix(hardDisk, softDisk, edgeSoftness);
   env = env + vec3f(1.2, 1.05, 0.9) * sunAmount * 1.3 * max(0.0, sunStrength);
 
   if (frame.fogEnabled > 0.5) {
@@ -1179,7 +1197,11 @@ fn sampleEnvironment(rayDir: vec3f, origin: vec3f, keyDir: vec3f, sunStrength: f
   var env = mix(ground, sky, smoothstep(frame.skyHorizonBlendStart, frame.skyHorizonBlendEnd, rayDir.y));
 
   let sunExponent = 220.0 / max(0.05, frame.keyLightSourceSize);
-  let sunAmount = pow(max(dot(rayDir, keyDir), 0.0), sunExponent);
+  let sunCos = max(dot(rayDir, keyDir), 0.0);
+  let hardDisk = step(pow(0.5, 1.0 / sunExponent), sunCos);
+  let softDisk = pow(sunCos, sunExponent);
+  let edgeSoftness = clamp(frame.keyLightSourceEdgeSoftness, 0.0, 1.0);
+  let sunAmount = mix(hardDisk, softDisk, edgeSoftness);
   env = env + vec3f(1.2, 1.05, 0.9) * sunAmount * 1.3 * max(0.0, sunStrength);
 
   if (frame.fogEnabled > 0.5) {
@@ -2081,6 +2103,22 @@ ${FULLSCREEN_VS_WGSL}
 fn aces(x: vec3f) -> vec3f {
   return clamp((x * (2.51 * x + vec3f(0.03))) / (x * (2.43 * x + vec3f(0.59)) + vec3f(0.14)), vec3f(0), vec3f(1));
 }
+fn reinhard(x: vec3f) -> vec3f {
+  return x / (x + vec3f(1.0));
+}
+fn filmic(x: vec3f) -> vec3f {
+  let y = max(vec3f(0.0), x - vec3f(0.004));
+  return (y * (6.2 * y + vec3f(0.5))) / (y * (6.2 * y + vec3f(1.7)) + vec3f(0.06));
+}
+fn tonemapColor(x: vec3f, tonemapperIndex: f32) -> vec3f {
+  if (tonemapperIndex > 1.5) {
+    return clamp(reinhard(x), vec3f(0.0), vec3f(1.0));
+  }
+  if (tonemapperIndex > 0.5) {
+    return clamp(filmic(x), vec3f(0.0), vec3f(1.0));
+  }
+  return aces(x);
+}
 fn hash12(p: vec2f) -> f32 {
   let h = dot(p, vec2f(127.1, 311.7));
   return fract(sin(h) * 43758.5453123);
@@ -2259,7 +2297,7 @@ fn sampleCompositeEnvironment(rayDir: vec3f) -> vec3f {
     col = vec3f(luma) + (col - vec3f(luma)) * frame.saturation;
     col = (col - vec3f(0.5)) * frame.contrast + vec3f(0.5);
     col += vec3f(frame.temperature * 0.02 + frame.tint * 0.01, -frame.tint * 0.01, -frame.temperature * 0.02);
-    return vec4f(aces(max(col, vec3f(0))), 1);
+    return vec4f(tonemapColor(max(col, vec3f(0)), frame.tonemapper), 1);
   }
   return vec4f(clamp(col, vec3f(0), vec3f(1)), 1);
 }
@@ -2820,8 +2858,8 @@ export class WebGpuPostGraph {
     const environmentHorizonFogColor = sanitizeColor(env.horizonFogColor, [0.08, 0.12, 0.14]);
 
     const keyLight = (() => {
-      const azimuthRadians = (config.shadows.keyLightAzimuthDeg * Math.PI) / 180;
-      const elevationRadians = (config.shadows.keyLightElevationDeg * Math.PI) / 180;
+      const azimuthRadians = (config.globalIllumination.keyLightAzimuthDeg * Math.PI) / 180;
+      const elevationRadians = (config.globalIllumination.keyLightElevationDeg * Math.PI) / 180;
       const horizontal = Math.cos(elevationRadians);
       return [
         Math.cos(azimuthRadians) * horizontal,
@@ -2847,6 +2885,12 @@ export class WebGpuPostGraph {
       0.01,
       1,
     );
+    const keyLightSourceEdgeSoftness = sanitizeScalar(
+      config.globalIllumination.keyLightSourceEdgeSoftness,
+      0.6,
+      0,
+      1,
+    );
     const fillLightStrength = Math.max(0, config.globalIllumination.fillLightStrength);
     const ambientStrength = Math.max(0, config.globalIllumination.ambientStrength);
     const environmentSpecularStrength = Math.max(0, config.globalIllumination.environmentSpecularStrength);
@@ -2867,7 +2911,7 @@ export class WebGpuPostGraph {
     const postData = new Float32Array([
       timeSeconds, this.width, this.height, config.bloom.intensity,
       config.bloom.threshold, config.bloom.knee, config.depthOfField.focusDistance, config.depthOfField.focusRange,
-      config.depthOfField.aperture, config.depthOfField.maxCoC, 0, config.colorGrading.exposure,
+      config.depthOfField.aperture, config.depthOfField.maxCoC, tonemapperToIndex(config.colorGrading.tonemapper), config.colorGrading.exposure,
       config.colorGrading.contrast, config.colorGrading.saturation, config.colorGrading.temperature, config.colorGrading.tint,
       config.ambientOcclusion.enabled ? 1 : 0, 0, 0, 0,
       config.bloom.enabled ? 1 : 0, config.depthOfField.enabled ? 1 : 0, 0, debugViewIndex,
@@ -2932,7 +2976,7 @@ export class WebGpuPostGraph {
       environmentHorizonFogColor[0],
       environmentHorizonFogColor[1],
       environmentHorizonFogColor[2],
-      0,
+      keyLightSourceEdgeSoftness,
       fillLightStrength,
       ambientStrength,
       environmentSpecularStrength,
