@@ -73,8 +73,8 @@ void main() {
 
   float ndv = max(dot(normal, viewDirection), 0.0);
   float fresnel = pow(1.0 - ndv, 5.0);
-  float metallicWeight = metallic * (1.0 - roughness);
-  float baseWeight = metallicWeight * (0.35 + 0.65 * fresnel);
+  float metallicWeight = metallic * (1.0 - roughness * 0.82);
+  float baseWeight = clamp(metallicWeight * (0.55 + 0.45 * fresnel), 0.0, 0.92);
   if (baseWeight <= 0.0001) {
     outColor = vec4(sourceColor, 1.0);
     return;
@@ -96,7 +96,18 @@ void main() {
       continue;
     }
 
-    vec3 probeSamplePosition = probePositionRadius.xyz + reflectionDirection * probeRadius;
+    // Trace from the shaded surface along the reflected ray to the probe boundary.
+    // Sampling from probe-center direction biases heavily toward sky-only results.
+    vec3 toProbeCenter = worldPosition - probePositionRadius.xyz;
+    float sphereB = dot(toProbeCenter, reflectionDirection);
+    float sphereC = dot(toProbeCenter, toProbeCenter) - probeRadius * probeRadius;
+    float sphereH = sphereB * sphereB - sphereC;
+    if (sphereH <= 0.0) {
+      continue;
+    }
+
+    float probeHitDistance = max(0.0, -sphereB + sqrt(sphereH));
+    vec3 probeSamplePosition = worldPosition + reflectionDirection * probeHitDistance;
     vec2 probeUv = projectWorldToUv(probeSamplePosition);
     if (!isUvInBounds(probeUv)) {
       continue;

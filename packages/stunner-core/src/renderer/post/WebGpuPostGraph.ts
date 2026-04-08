@@ -2267,13 +2267,14 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   let probeDir = reflect(-viewDir, normal);
   let environmentProbe = sampleCompositeEnvironment(probeDir);
   let dielectricProbeWeight = smoothstep(0.18, 0.9, transmission) * (1.0 - metallic);
-  let metallicProbeWeight = smoothstep(0.22, 0.62, metallic);
-  let baseProbeWeight = clamp((dielectricProbeWeight * 0.55 + metallicProbeWeight * 0.45) * (1.0 - roughness * 0.7), 0.0, 0.85);
+  let metallicProbeWeight = smoothstep(0.12, 0.55, metallic) * (1.0 - roughness * 0.82);
+  let baseProbeWeight = clamp((dielectricProbeWeight * 0.35 + metallicProbeWeight * 0.65) * (0.55 + 0.45 * fresnel), 0.0, 0.92);
   var reflectionColor = motion;
 
   if (frame.reflectionMode > 0.5) {
-    var reflectionAccum = environmentProbe * baseProbeWeight * max(0.0, frame.probeReflectionStrength);
-    var reflectionWeight = baseProbeWeight * max(0.0, frame.probeReflectionStrength);
+    let environmentBaseWeight = baseProbeWeight * max(0.0, frame.probeReflectionStrength) * 0.22;
+    var reflectionAccum = environmentProbe * environmentBaseWeight;
+    var reflectionWeight = environmentBaseWeight;
 
     for (var probeIndex = 0; probeIndex < ${MAX_REFLECTION_PROBES}; probeIndex = probeIndex + 1) {
       if (f32(probeIndex) >= frame.reflectionProbeCount) {
@@ -2286,7 +2287,17 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
       if (distanceToProbe > probeRadius) {
         continue;
       }
-      let probeSamplePosition = probe.xyz + probeDir * probeRadius;
+      // Trace from the shaded surface along the reflected ray to the probe boundary.
+      // Sampling from probe-center direction biases heavily toward sky-only results.
+      let toProbeCenter = worldPosition - probe.xyz;
+      let sphereB = dot(toProbeCenter, probeDir);
+      let sphereC = dot(toProbeCenter, toProbeCenter) - probeRadius * probeRadius;
+      let sphereH = sphereB * sphereB - sphereC;
+      if (sphereH <= 0.0) {
+        continue;
+      }
+      let probeHitDistance = max(0.0, -sphereB + sqrt(sphereH));
+      let probeSamplePosition = worldPosition + probeDir * probeHitDistance;
       let probeUv = projectWorldToUv(probeSamplePosition);
       if (probeUv.x < 0.0 || probeUv.x > 1.0 || probeUv.y < 0.0 || probeUv.y > 1.0) {
         continue;
