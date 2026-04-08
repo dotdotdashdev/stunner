@@ -105,3 +105,14 @@ const partial = exportPanelSettingsPathJson(
 - Prefer `SettingsIO` for non-UI settings workflows so app code and HUD behavior stay aligned.
 - Keep partial files scoped to minimal keys to reduce accidental drift.
 - Validate imported JSON source before persisting to project defaults.
+
+## Backend-specific preset files (integration note)
+
+`SettingsIO` itself is backend-agnostic and only merges payload objects. Backend-specific preset selection is an integration concern (for example how `autoImportSettingsUrl` is built).
+
+Recommended convention for integrations that support per-backend presets:
+
+- Primary: `<example>.<backend>.json`
+- Fallback: `<example>.json`
+
+Where `<backend>` is typically `webgpu` or `webgl2`.

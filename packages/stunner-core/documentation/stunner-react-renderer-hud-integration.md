@@ -101,6 +101,22 @@ const App = () => {
 - Partial import payloads merge onto current HUD state (only provided keys are patched).
 - No legacy compatibility mapping is documented for deprecated field names.
 
+### Backend-specific auto-load convention
+
+When using `autoImportSettingsUrl`, the demo integration supports a backend-specific filename convention:
+
+- Primary: `<example>.<backend>.json`
+  - Example: `pointLights.webgpu.json`
+  - Example: `pointLights.webgl2.json`
+- Fallback: `<example>.json`
+
+Resolution order:
+
+1. Try backend-specific URL.
+2. If not found, retry with the backend-agnostic URL.
+
+This allows a mixed setup where only selected examples define backend-specific variants, while all others continue to use a single `<example>.json` file.
+
 ## Integration notes
 
 - The HUD imports its own CSS (`RendererHud.css`) internally.
