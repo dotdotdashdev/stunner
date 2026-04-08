@@ -28,6 +28,9 @@ void main() {
 
   if (isSky && uKeyLightEnabled > 0.5 && uKeyLightSourceVisible > 0.5 && uKeyLightSourceEmissive > 0.5) {
     vec2 delta = vUv - uKeyLightUv;
+    vec2 depthSize = vec2(textureSize(uDepth, 0));
+    float aspect = depthSize.x / max(1.0, depthSize.y);
+    delta.x *= aspect;
     float radius = max(0.001, uKeyLightSourceRadius * 0.08);
     float distanceToCenter = length(delta);
     float hardDisk = step(distanceToCenter, radius);
