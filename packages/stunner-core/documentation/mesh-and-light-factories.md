@@ -31,6 +31,32 @@ These geometries can be used for both:
 - `RenderScene.meshes` (`SceneMeshInstance`)
 - `RenderScene.instancedMeshes` (`SceneInstancedMesh`)
 
+## MeshFactory option behavior
+
+Segment options are clamped internally to safe minimums:
+
+- sphere:
+  - `widthSegments >= 3`
+  - `heightSegments >= 2`
+- box:
+  - `widthSegments >= 1`
+  - `heightSegments >= 1`
+  - `depthSegments >= 1`
+- plane:
+  - `widthSegments >= 1`
+  - `depthSegments >= 1`
+- circle:
+  - `radialSegments >= 3`
+  - `ringSegments >= 1`
+- cylinder:
+  - `radialSegments >= 3`
+  - `heightSegments >= 1`
+
+Cylinder-specific behaviors:
+
+- `topRadius = 0` produces a cone.
+- `openEnded = true` skips cap generation.
+
 ## MeshFactory usage pattern
 
 1. Create geometry from MeshFactory.
@@ -71,6 +97,20 @@ const scene: RenderScene = {
 
 Counts are clamped to configured maximums.
 
+Current internal request counts in `createExampleLights(config)`:
+
+- directional: `1`
+- point: `6`
+- spot: `2`
+- area: `2`
+
+Clamp budgets used:
+
+- `config.lights.maxDirectionalLights`
+- `config.lights.maxPointLights`
+- `config.lights.maxSpotLights`
+- `config.lights.maxAreaLights`
+
 Use this for:
 
 - smoke tests
@@ -90,9 +130,51 @@ applyScene({
 });
 ```
 
+## Custom light arrays with MeshFactory geometry
+
+Use `createExampleLights` for quick defaults, then switch to explicit `RenderLight[]` definitions for deterministic authored scenes.
+
+```ts
+import { createBox } from '@stunner/core/renderer/mesh/MeshFactory';
+import { createDefaultMaterial } from '@stunner/core/renderer/mesh/MaterialTypes';
+
+const mesh = {
+  geometry: createBox({ width: 1, height: 1, depth: 1 }),
+  material: createDefaultMaterial({ name: 'lit-box', roughness: 0.35, metallic: 0.85 }),
+};
+
+const lights = [
+  {
+    id: 1,
+    type: 'directional' as const,
+    color: [1, 0.97, 0.9] as [number, number, number],
+    intensity: 1.1,
+    direction: [0.3, -1, -0.25] as [number, number, number],
+    castsShadows: true,
+    shadowIndex: 0,
+  },
+  {
+    id: 2,
+    type: 'point' as const,
+    color: [0.45, 0.7, 1] as [number, number, number],
+    intensity: 22,
+    position: [2.5, 2.0, -6.5] as [number, number, number],
+    range: 10,
+    castsShadows: false,
+    shadowIndex: -1,
+  },
+];
+
+applyScene({
+  meshes: [mesh],
+  lights,
+});
+```
+
 ## Practical guidance
 
 - Prefer geometry parameters over extreme transform scaling when practical (for example a wider box via `createBox({ width })`).
+- `createExampleLights` is ideal for fast visual sanity checks, but production scenes should usually provide curated light arrays.
 - Non-uniform scales are supported for MeshFactory geometry in current shader paths; normals use inverse-transpose transform handling.
 - For shiny materials (`roughness <= 0.2`), keep normals and tangents intact and avoid mutating raw interleaved vertex buffers unless you also preserve the declared layout.
 - Transparent meshes (`material.transparent = true`) follow the transparent scene pass behavior documented in `material-transparency-refraction.md`.
