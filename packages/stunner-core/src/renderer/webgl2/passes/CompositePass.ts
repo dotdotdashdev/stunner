@@ -27,6 +27,7 @@ type CompositeUniforms = {
   keyLightSourceEmissive: WebGLUniformLocation;
   keyLightUv: WebGLUniformLocation;
   keyLightSourceRadius: WebGLUniformLocation;
+  keyLightSourceEdgeSoftness: WebGLUniformLocation;
   keyLightIntensity: WebGLUniformLocation;
   keyLightColor: WebGLUniformLocation;
   colorGradingEnabled: WebGLUniformLocation;
@@ -83,6 +84,7 @@ export class CompositePass {
       keyLightSourceEmissive: getUniformLocation(gl, this.program, 'uKeyLightSourceEmissive'),
       keyLightUv: getUniformLocation(gl, this.program, 'uKeyLightUv'),
       keyLightSourceRadius: getUniformLocation(gl, this.program, 'uKeyLightSourceRadius'),
+      keyLightSourceEdgeSoftness: getUniformLocation(gl, this.program, 'uKeyLightSourceEdgeSoftness'),
       keyLightIntensity: getUniformLocation(gl, this.program, 'uKeyLightIntensity'),
       keyLightColor: getUniformLocation(gl, this.program, 'uKeyLightColor'),
       colorGradingEnabled: getUniformLocation(gl, this.program, 'uColorGradingEnabled'),
@@ -161,6 +163,7 @@ export class CompositePass {
     gl.uniform1f(this.uniforms.keyLightSourceEmissive, config.globalIllumination.keyLightSourceEmissive ? 1 : 0);
     gl.uniform2f(this.uniforms.keyLightUv, keyLightUv[0], keyLightUv[1]);
     gl.uniform1f(this.uniforms.keyLightSourceRadius, config.globalIllumination.keyLightSourceRadius);
+    gl.uniform1f(this.uniforms.keyLightSourceEdgeSoftness, config.globalIllumination.keyLightSourceEdgeSoftness);
     gl.uniform1f(this.uniforms.keyLightIntensity, config.globalIllumination.keyLightIntensity);
     gl.uniform3f(this.uniforms.keyLightColor, config.globalIllumination.keyLightColor[0], config.globalIllumination.keyLightColor[1], config.globalIllumination.keyLightColor[2]);
 

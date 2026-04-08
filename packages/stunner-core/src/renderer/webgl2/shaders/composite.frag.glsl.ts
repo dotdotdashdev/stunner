@@ -28,6 +28,7 @@ uniform float uKeyLightSourceVisible;
 uniform float uKeyLightSourceEmissive;
 uniform vec2 uKeyLightUv;
 uniform float uKeyLightSourceRadius;
+uniform float uKeyLightSourceEdgeSoftness;
 uniform float uKeyLightIntensity;
 uniform vec3 uKeyLightColor;
 
@@ -128,8 +129,11 @@ void main() {
   if (uKeyLightEnabled > 0.5 && uKeyLightSourceVisible > 0.5) {
     vec2 delta = vUv - uKeyLightUv;
     float radius = max(0.001, uKeyLightSourceRadius * 0.08);
-    float dist2 = dot(delta, delta);
-    float disk = exp(-dist2 / (radius * radius));
+    float distanceToCenter = length(delta);
+    float hardDisk = step(distanceToCenter, radius);
+    float radialGradient = 1.0 - clamp01(distanceToCenter / radius);
+    float edgeSoftness = clamp01(uKeyLightSourceEdgeSoftness);
+    float disk = mix(hardDisk, radialGradient, edgeSoftness);
     float emissiveScale = uKeyLightSourceEmissive > 0.5 ? 1.0 : 0.35;
     color += uKeyLightColor * uKeyLightIntensity * disk * emissiveScale;
   }

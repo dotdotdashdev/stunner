@@ -145,6 +145,7 @@ export type GlobalIlluminationConfig = {
   keyLightSourceVisible: boolean;
   keyLightSourceEmissive: boolean;
   keyLightSourceRadius: number;
+  keyLightSourceEdgeSoftness: number;
   keyLightIntensity: number;
   keyLightColor: [number, number, number];
   fillLightStrength: number;
@@ -348,6 +349,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,
+      keyLightSourceEdgeSoftness: 0.6,
       keyLightIntensity: 1,
       keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
@@ -413,6 +415,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,
+      keyLightSourceEdgeSoftness: 0.6,
       keyLightIntensity: 1,
       keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
@@ -478,6 +481,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,
+      keyLightSourceEdgeSoftness: 0.6,
       keyLightIntensity: 1,
       keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,
@@ -543,6 +547,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,
+      keyLightSourceEdgeSoftness: 0.6,
       keyLightIntensity: 1,
       keyLightColor: [1.0, 0.98, 0.95],
       fillLightStrength: 1,

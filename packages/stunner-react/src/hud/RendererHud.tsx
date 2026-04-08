@@ -129,6 +129,7 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   lightShaftsSampleCount: { min: 4, max: 96, step: 1 },
   lightShaftsThreshold: { min: 0, max: 4, step: 0.01 },
   keyLightSourceRadius: { min: 0.01, max: 1, step: 0.01 },
+  keyLightSourceEdgeSoftness: { min: 0, max: 1, step: 0.01 },
   keyLightIntensity: { min: 0, max: 20, step: 0.01 },
   keyLightColorR: { min: 0, max: 1, step: 0.01 },
   keyLightColorG: { min: 0, max: 1, step: 0.01 },
@@ -539,6 +540,7 @@ export const RendererHud = ({
       'shadow-area-strength': { path: ['shadows', 'areaShadowStrength'], value: panelSettings.shadows.areaShadowStrength },
       'shadow-area-softness': { path: ['shadows', 'areaShadowSoftness'], value: panelSettings.shadows.areaShadowSoftness },
       'key-light-source-radius': { path: ['globalIllumination', 'keyLightSourceRadius'], value: panelSettings.globalIllumination.keyLightSourceRadius },
+      'key-light-edge-softness': { path: ['globalIllumination', 'keyLightSourceEdgeSoftness'], value: panelSettings.globalIllumination.keyLightSourceEdgeSoftness },
       'key-light-azimuth': { path: ['shadows', 'keyLightAzimuthDeg'], value: panelSettings.shadows.keyLightAzimuthDeg },
       'key-light-elevation': { path: ['shadows', 'keyLightElevationDeg'], value: panelSettings.shadows.keyLightElevationDeg },
       'key-light-intensity': { path: ['globalIllumination', 'keyLightIntensity'], value: panelSettings.globalIllumination.keyLightIntensity },
@@ -795,6 +797,7 @@ export const RendererHud = ({
         keyLightSourceVisible: panelSettings.globalIllumination.keyLightSourceVisible,
         keyLightSourceEmissive: panelSettings.globalIllumination.keyLightSourceEmissive,
         keyLightSourceRadius: clamp(panelSettings.globalIllumination.keyLightSourceRadius, 0.01, 1),
+        keyLightSourceEdgeSoftness: clamp(panelSettings.globalIllumination.keyLightSourceEdgeSoftness, 0, 1),
         keyLightIntensity: Math.max(0, panelSettings.globalIllumination.keyLightIntensity),
         keyLightColor: [
           clamp(panelSettings.globalIllumination.keyLightColor[0], 0, 1),
@@ -897,6 +900,7 @@ export const RendererHud = ({
               keyLightSourceVisible: panelSettings.globalIllumination.keyLightSourceVisible,
               keyLightSourceEmissive: panelSettings.globalIllumination.keyLightSourceEmissive,
               keyLightSourceRadius: panelSettings.globalIllumination.keyLightSourceRadius,
+              keyLightSourceEdgeSoftness: panelSettings.globalIllumination.keyLightSourceEdgeSoftness,
               keyLightIntensity: panelSettings.globalIllumination.keyLightIntensity,
               keyLightColor: panelSettings.globalIllumination.keyLightColor,
             },
@@ -1317,6 +1321,7 @@ export const RendererHud = ({
                 <span>Render Source as Emissive</span>
               </label>
               <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-source-radius" label="Source Radius" value={panelSettings.globalIllumination.keyLightSourceRadius} bounds={sliderBounds.keyLightSourceRadius} onBoundsChange={(side, value) => setBoundsValue('keyLightSourceRadius', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightSourceRadius: clamp(value, 0.01, 1) } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-edge-softness" label="Edge Softness" value={panelSettings.globalIllumination.keyLightSourceEdgeSoftness} bounds={sliderBounds.keyLightSourceEdgeSoftness} onBoundsChange={(side, value) => setBoundsValue('keyLightSourceEdgeSoftness', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightSourceEdgeSoftness: clamp(value, 0, 1) } }))} />
               <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-azimuth" label="Azimuth" value={panelSettings.shadows.keyLightAzimuthDeg} bounds={sliderBounds.keyLightAzimuthDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightAzimuthDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, shadows: { ...current.shadows, keyLightAzimuthDeg: clamp(value, -180, 180) } }))} />
               <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-elevation" label="Elevation" value={panelSettings.shadows.keyLightElevationDeg} bounds={sliderBounds.keyLightElevationDeg} onBoundsChange={(side, value) => setBoundsValue('keyLightElevationDeg', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, shadows: { ...current.shadows, keyLightElevationDeg: clamp(value, -89, 89) } }))} />
               <ExportableSliderControl onExportSlider={exportSliderById} id="key-light-intensity" label="Intensity" value={panelSettings.globalIllumination.keyLightIntensity} bounds={sliderBounds.keyLightIntensity} onBoundsChange={(side, value) => setBoundsValue('keyLightIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, globalIllumination: { ...current.globalIllumination, keyLightIntensity: Math.max(0, value) } }))} />

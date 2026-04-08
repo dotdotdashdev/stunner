@@ -213,7 +213,7 @@ struct FrameUniforms {
   skyHorizonFogInfluence: f32, skyGroundLift: f32, keyLightSourceSize: f32, keyLightSourceEmissive: f32,
   skyColorAboveHorizon: vec3f, _pad8: f32,
   skyColorBelowHorizon: vec3f, _pad9: f32,
-  skyHorizonFogColor: vec3f, _pad10: f32,
+  skyHorizonFogColor: vec3f, keyLightSourceEdgeSoftness: f32,
   globalIllumination: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -296,7 +296,11 @@ struct VsOut { @builtin(position) position: vec4f, @location(0) uv: vec2f, }
   sky = sky + vec3f(0.018, 0.012, 0.008) * (azimuth - 0.5);
   let sunExponent = 220.0 / max(0.05, frame.keyLightSourceSize);
   let sunVisible = step(0.5, frame.keyLightSourceVisible);
-  let sunAmount = pow(max(dot(rayDir, normalize(frame.keyLightDir)), 0.0), sunExponent) * sunVisible;
+  let sunCos = max(dot(rayDir, normalize(frame.keyLightDir)), 0.0);
+  let hardDisk = step(pow(0.5, 1.0 / sunExponent), sunCos);
+  let softDisk = pow(sunCos, sunExponent);
+  let edgeSoftness = clamp(frame.keyLightSourceEdgeSoftness, 0.0, 1.0);
+  let sunAmount = mix(hardDisk, softDisk, edgeSoftness) * sunVisible;
   let sunContribution = frame.keyLightColor * sunAmount * max(0.0, frame.directionalLightingEnabled);
   let sunEmissive = sunContribution * step(0.5, frame.keyLightSourceEmissive);
   sky = sky + sunContribution;
@@ -515,7 +519,11 @@ fn sampleEnvironment(rayDir: vec3f, origin: vec3f, keyDir: vec3f, sunStrength: f
   var env = mix(ground, sky, smoothstep(frame.skyHorizonBlendStart, frame.skyHorizonBlendEnd, rayDir.y));
 
   let sunExponent = 220.0 / max(0.05, frame.keyLightSourceSize);
-  let sunAmount = pow(max(dot(rayDir, keyDir), 0.0), sunExponent);
+  let sunCos = max(dot(rayDir, keyDir), 0.0);
+  let hardDisk = step(pow(0.5, 1.0 / sunExponent), sunCos);
+  let softDisk = pow(sunCos, sunExponent);
+  let edgeSoftness = clamp(frame.keyLightSourceEdgeSoftness, 0.0, 1.0);
+  let sunAmount = mix(hardDisk, softDisk, edgeSoftness);
   env = env + vec3f(1.2, 1.05, 0.9) * sunAmount * 1.3 * max(0.0, sunStrength);
 
   if (frame.fogEnabled > 0.5) {
@@ -1189,7 +1197,11 @@ fn sampleEnvironment(rayDir: vec3f, origin: vec3f, keyDir: vec3f, sunStrength: f
   var env = mix(ground, sky, smoothstep(frame.skyHorizonBlendStart, frame.skyHorizonBlendEnd, rayDir.y));
 
   let sunExponent = 220.0 / max(0.05, frame.keyLightSourceSize);
-  let sunAmount = pow(max(dot(rayDir, keyDir), 0.0), sunExponent);
+  let sunCos = max(dot(rayDir, keyDir), 0.0);
+  let hardDisk = step(pow(0.5, 1.0 / sunExponent), sunCos);
+  let softDisk = pow(sunCos, sunExponent);
+  let edgeSoftness = clamp(frame.keyLightSourceEdgeSoftness, 0.0, 1.0);
+  let sunAmount = mix(hardDisk, softDisk, edgeSoftness);
   env = env + vec3f(1.2, 1.05, 0.9) * sunAmount * 1.3 * max(0.0, sunStrength);
 
   if (frame.fogEnabled > 0.5) {
@@ -2873,6 +2885,12 @@ export class WebGpuPostGraph {
       0.01,
       1,
     );
+    const keyLightSourceEdgeSoftness = sanitizeScalar(
+      config.globalIllumination.keyLightSourceEdgeSoftness,
+      0.6,
+      0,
+      1,
+    );
     const fillLightStrength = Math.max(0, config.globalIllumination.fillLightStrength);
     const ambientStrength = Math.max(0, config.globalIllumination.ambientStrength);
     const environmentSpecularStrength = Math.max(0, config.globalIllumination.environmentSpecularStrength);
@@ -2958,7 +2976,7 @@ export class WebGpuPostGraph {
       environmentHorizonFogColor[0],
       environmentHorizonFogColor[1],
       environmentHorizonFogColor[2],
-      0,
+      keyLightSourceEdgeSoftness,
       fillLightStrength,
       ambientStrength,
       environmentSpecularStrength,
