@@ -3146,7 +3146,6 @@ export class WebGpuPostGraph {
       emissiveEffectsEnabled ? 1 : 0, emissiveEffectsTrailLength, emissiveEffectsBlur, emissiveEffectsBoost,
       ...reflectionProbePayload,
       ...planarReflectionPayload,
-      0, 0, 0, 0,
     ]);
     this.device.queue.writeBuffer(this.postUniformBuffer, 0, postData);
 
