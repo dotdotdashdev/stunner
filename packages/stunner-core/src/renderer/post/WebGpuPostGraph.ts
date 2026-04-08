@@ -2858,8 +2858,8 @@ export class WebGpuPostGraph {
     const environmentHorizonFogColor = sanitizeColor(env.horizonFogColor, [0.08, 0.12, 0.14]);
 
     const keyLight = (() => {
-      const azimuthRadians = (config.shadows.keyLightAzimuthDeg * Math.PI) / 180;
-      const elevationRadians = (config.shadows.keyLightElevationDeg * Math.PI) / 180;
+      const azimuthRadians = (config.globalIllumination.keyLightAzimuthDeg * Math.PI) / 180;
+      const elevationRadians = (config.globalIllumination.keyLightElevationDeg * Math.PI) / 180;
       const horizontal = Math.cos(elevationRadians);
       return [
         Math.cos(azimuthRadians) * horizontal,

@@ -475,7 +475,7 @@ export class WebGl2PreviewRenderer {
   } {
     const configuredDirection = scene.keyLightDirection
       ? normalizeVec3(scene.keyLightDirection)
-      : this.directionFromAngles(config.shadows.keyLightAzimuthDeg, config.shadows.keyLightElevationDeg);
+      : this.directionFromAngles(config.globalIllumination.keyLightAzimuthDeg, config.globalIllumination.keyLightElevationDeg);
 
     const sceneDirectional = scene.lights.find((light) => light.type === 'directional');
     const lightDirection = sceneDirectional && sceneDirectional.type === 'directional'

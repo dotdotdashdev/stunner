@@ -40,8 +40,6 @@ export type ShadowConfig = {
   directionalResolution: 512 | 1024 | 2048 | 4096;
   spotResolution: 256 | 512 | 1024 | 2048;
   pointResolution: 256 | 512 | 1024 | 2048;
-  keyLightAzimuthDeg: number;
-  keyLightElevationDeg: number;
   shadowMapBias: number;
   shadowMapSoftness: number;
   shadowMapStrength: number;
@@ -142,6 +140,8 @@ export type EnvironmentConfig = {
 };
 export type GlobalIlluminationConfig = {
   keyLightEnabled: boolean;
+  keyLightAzimuthDeg: number;
+  keyLightElevationDeg: number;
   keyLightSourceVisible: boolean;
   keyLightSourceEmissive: boolean;
   keyLightSourceRadius: number;
@@ -324,8 +324,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       directionalResolution: 1024,
       spotResolution: 512,
       pointResolution: 256,
-      keyLightAzimuthDeg: 150,
-      keyLightElevationDeg: 55,
       ...SHADOW_TUNING_DEFAULTS,
     },
     ambientOcclusion: {
@@ -346,6 +344,8 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
       keyLightEnabled: true,
+      keyLightAzimuthDeg: 150,
+      keyLightElevationDeg: 55,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,
@@ -390,8 +390,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       directionalResolution: 2048,
       spotResolution: 1024,
       pointResolution: 512,
-      keyLightAzimuthDeg: 150,
-      keyLightElevationDeg: 55,
       ...SHADOW_TUNING_DEFAULTS,
     },
     ambientOcclusion: {
@@ -412,6 +410,8 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
       keyLightEnabled: true,
+      keyLightAzimuthDeg: 150,
+      keyLightElevationDeg: 55,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,
@@ -456,8 +456,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       directionalResolution: 4096,
       spotResolution: 2048,
       pointResolution: 1024,
-      keyLightAzimuthDeg: 150,
-      keyLightElevationDeg: 55,
       ...SHADOW_TUNING_DEFAULTS,
     },
     ambientOcclusion: {
@@ -478,6 +476,8 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
       keyLightEnabled: true,
+      keyLightAzimuthDeg: 150,
+      keyLightElevationDeg: 55,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,
@@ -522,8 +522,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       directionalResolution: 4096,
       spotResolution: 2048,
       pointResolution: 2048,
-      keyLightAzimuthDeg: 150,
-      keyLightElevationDeg: 55,
       ...SHADOW_TUNING_DEFAULTS,
     },
     ambientOcclusion: {
@@ -544,6 +542,8 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
       keyLightEnabled: true,
+      keyLightAzimuthDeg: 150,
+      keyLightElevationDeg: 55,
       keyLightSourceVisible: true,
       keyLightSourceEmissive: true,
       keyLightSourceRadius: 1,

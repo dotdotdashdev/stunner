@@ -457,7 +457,7 @@ export class WebGl2DeferredPipeline {
     const sceneDirectional = scene.lights.find((light) => light.type === 'directional');
     const direction = sceneDirectional && sceneDirectional.type === 'directional'
       ? normalize(sceneDirectional.direction)
-      : directionFromAngles(config.shadows.keyLightAzimuthDeg, config.shadows.keyLightElevationDeg);
+      : directionFromAngles(config.globalIllumination.keyLightAzimuthDeg, config.globalIllumination.keyLightElevationDeg);
 
     const cameraLocation = this.camera.getLocation();
     const sunDistance = Math.max(10, this.camera.getFar() * 0.75);

@@ -67,6 +67,8 @@ export const buildRuntimeRendererConfig = (
     },
     shadows: {
       enabled: toggles.shadows,
+    },
+    globalIllumination: {
       keyLightAzimuthDeg,
       keyLightElevationDeg,
     },
