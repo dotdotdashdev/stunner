@@ -33,6 +33,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/render-graph-post-processing-pipeline.md`
 	- `packages/stunner-core/documentation/material-transparency-refraction.md`
 - Post effects:
+	- `packages/stunner-core/documentation/anti-aliasing.md`
 	- `packages/stunner-core/documentation/ambient-occlusion.md`
 	- `packages/stunner-core/documentation/bloom.md`
 	- `packages/stunner-core/documentation/emissive-effects.md`

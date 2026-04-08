@@ -50,7 +50,7 @@ Schema notes:
 `RendererConfig.webgl2` defines fallback-path controls and runtime limits:
 
 - `renderScale`
-- `antiAliasing` (`'none' | 'fxaa'`)
+- `antiAliasing` (`'none' | 'fxaa' | 'smaa'`)
 - `maxTextureUnits`
 - `deferredMrtEnabled`
 - `maxPointLights`
@@ -63,7 +63,7 @@ Runtime behavior notes:
 - In WebGL2 mode, SSR stages are not part of the pipeline. `screenSpaceReflections` controls apply to WebGPU only.
 - For glass/transmission fallback on WebGL2, use transparent materials with alpha + Fresnel refraction tuning.
 - In WebGL2 mode, deferred and post passes run at `webgl2.renderScale` internal resolution and present to full canvas.
-- In WebGL2 mode, `webgl2.antiAliasing` controls final post AA (`none` or `fxaa`).
+- In WebGL2 mode, `webgl2.antiAliasing` controls final post AA (`none`, `fxaa`, or `smaa`).
 - In WebGPU mode, these WebGL2-specific constraints do not apply.
 
 ## Shadow config notes
