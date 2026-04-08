@@ -166,7 +166,8 @@ void main() {
     shadowUv.y = (float(cascadeIndex) + shadowUv.y) / cascadeCount;
     bool inBounds = shadowUv.x >= 0.0 && shadowUv.x <= 1.0 && shadowUv.y >= 0.0 && shadowUv.y <= 1.0;
     if (inBounds) {
-      float receiverDepth = shadowNdc.z - uShadowBias;
+      // Shadow matrices are authored in 0..1 clip depth while GL depth textures store (ndc * 0.5 + 0.5).
+      float receiverDepth = shadowNdc.z * 0.5 + 0.5 - uShadowBias;
       float radius = clamp(uPcfRadius, 0.0, 2.0);
       float shadowed = 0.0;
       float weight = 0.0;
@@ -262,7 +263,7 @@ void main() {
       vec2 uv = uvLocal * rect.xy + rect.zw;
       bool inBounds = uvLocal.x >= 0.0 && uvLocal.x <= 1.0 && uvLocal.y >= 0.0 && uvLocal.y <= 1.0;
       if (inBounds) {
-        float receiverDepth = ndc.z - uShadowBias;
+        float receiverDepth = ndc.z * 0.5 + 0.5 - uShadowBias;
         float shadowed = sampleShadowPcf(
           uPointSpotShadowAtlas,
           uv,
