@@ -10,9 +10,10 @@ Agent target: configure and reason about current SSR behavior in WebGPU.
 ## Activation conditions
 
 SSR commands run only when all are true:
-- `screenSpaceReflections.enabled = true`
-- `screenSpaceReflections.experimentalEnabled = true`
-- `screenSpaceReflections.stage >= 1`
+- `reflections.mode = 'screenSpace'`
+- `reflections.screenSpaceReflections.enabled = true`
+- `reflections.screenSpaceReflections.experimentalEnabled = true`
+- `reflections.screenSpaceReflections.stage >= 1`
 
 ## Stage semantics
 
@@ -30,8 +31,11 @@ SSR commands run only when all are true:
 - `resolve`
 - `roughnessCutoff`
 
+All of the above live at `reflections.screenSpaceReflections`.
+
 ## Scope note
 
 - SSR is explicitly gated as experimental by design.
-- SSR is implemented in the WebGPU pipeline. The WebGL2 deferred pipeline does not include an SSR stage.
+- SSR is implemented in the WebGPU pipeline when `reflections.mode = 'screenSpace'`.
+- WebGL2 deferred does not include an SSR stage; use probe/planar fallback via `reflections.mode = 'probe'`.
 - For WebGL2 glass/transmission fallback, use transparent alpha + Fresnel refraction material tuning.

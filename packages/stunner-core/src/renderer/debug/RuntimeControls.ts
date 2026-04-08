@@ -87,10 +87,13 @@ export const buildRuntimeRendererConfig = (
     motionBlur: {
       enabled: toggles.motionBlur,
     },
-    screenSpaceReflections: {
-      enabled: toggles.screenSpaceReflections,
-      experimentalEnabled: toggles.screenSpaceReflections,
-      stage: toggles.screenSpaceReflections ? 2 : 0,
+    reflections: {
+      mode: toggles.screenSpaceReflections ? 'screenSpace' : 'none',
+      screenSpaceReflections: {
+        enabled: toggles.screenSpaceReflections,
+        experimentalEnabled: toggles.screenSpaceReflections,
+        stage: toggles.screenSpaceReflections ? 2 : 0,
+      },
     },
     fog: {
       enabled: toggles.fog,

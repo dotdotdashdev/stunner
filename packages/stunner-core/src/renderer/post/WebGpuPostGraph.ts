@@ -162,7 +162,9 @@ type WebGpuPostGraphOptions = {
   warnOnExternalLayoutMismatch?: boolean;
 };
 
-const POST_UNIFORM_FLOAT_COUNT = 96;
+const MAX_REFLECTION_PROBES = 4;
+const MAX_PLANAR_REFLECTIONS = 2;
+const POST_UNIFORM_FLOAT_COUNT = 148;
 const SCENE_UNIFORM_FLOAT_COUNT = 68;
 const MAX_SHADOW_CASTERS = 256;
 const SHADOW_CASTER_FLOAT_COUNT = MAX_SHADOW_CASTERS * 4;
@@ -231,7 +233,8 @@ struct FrameUniforms {
   motionDeltaRight: f32, motionDeltaUp: f32, motionDeltaForward: f32, _pad7: f32,
   clusterTileX: f32, clusterTileY: f32, shadowsEnabled: f32, colorGradingEnabled: f32,
   ssrEnabled: f32, ssrMaxSteps: f32, ssrMaxDistance: f32, ssrThickness: f32,
-  ssrStride: f32, ssrResolve: f32, ssrRoughnessCutoff: f32, _padSsr0: f32,
+  ssrStride: f32, ssrResolve: f32, ssrRoughnessCutoff: f32, reflectionMode: f32,
+  reflectionProbeCount: f32, planarReflectionCount: f32, probeReflectionStrength: f32, planarReflectionStrength: f32,
   cameraForward: vec3f, _pad8: f32,
   cameraRight: vec3f, _pad9: f32,
   cameraUp: vec3f, _pad10: f32,
@@ -245,6 +248,10 @@ struct FrameUniforms {
   lightShaftsEnabled: f32, _padLsMode: f32, lightShaftsIntensity: f32, lightShaftsDecay: f32,
   lightShaftsSamples: f32, lightShaftsThreshold: f32, emissiveEffectsHistoryReady: f32, _padLs1: f32,
   emissiveEffectsEnabled: f32, emissiveTrailLength: f32, emissiveEffectsBlur: f32, emissiveEffectsBoost: f32,
+  reflectionProbePositionRadius: array<vec4f, ${MAX_REFLECTION_PROBES}>,
+  reflectionProbeTintStrength: array<vec4f, ${MAX_REFLECTION_PROBES}>,
+  planarReflectionNormalOffset: array<vec4f, ${MAX_PLANAR_REFLECTIONS}>,
+  planarReflectionParams: array<vec4f, ${MAX_PLANAR_REFLECTIONS}>,
 }
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 `;
@@ -2210,6 +2217,21 @@ fn sampleCompositeEnvironment(rayDir: vec3f) -> vec3f {
   let sun = pow(max(dot(rayDir, sunDir), 0.0), 180.0);
   return mix(ground, sky, smoothstep(frame.skyHorizonBlendStart, frame.skyHorizonBlendEnd, rayDir.y)) + vec3f(1.1, 1.0, 0.92) * sun * 1.2;
 }
+fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
+  let toPoint = worldPosition - frame.cameraPosition;
+  let z = dot(toPoint, frame.cameraForward);
+  if (z <= 0.0001) {
+    return vec2f(-1.0, -1.0);
+  }
+
+  let x = dot(toPoint, frame.cameraRight);
+  let y = dot(toPoint, frame.cameraUp);
+  let tanFov = tan(frame.cameraFovY * 0.5);
+  let aspect = max(1.0, frame.width) / max(1.0, frame.height);
+  let ndcX = x / (z * aspect * max(0.0001, tanFov));
+  let ndcY = y / (z * max(0.0001, tanFov));
+  return vec2f(ndcX, ndcY) * 0.5 + vec2f(0.5);
+}
 @fragment fn fsMain(in: VsOut) -> @location(0) vec4f {
   let sampleUv = vec2f(in.uv.x, 1.0 - in.uv.y);
   let matInfo = textureSample(matTex, samp, sampleUv);
@@ -2239,14 +2261,75 @@ fn sampleCompositeEnvironment(rayDir: vec3f) -> vec3f {
   let f0Dielectric = pow((ior - 1.0) / max(1.001, ior + 1.0), 2.0);
   let fresnel = f0Dielectric + (1.0 - f0Dielectric) * fresnelPow;
 
-  // Stable low-cost probe reflection baseline; SSR is layered as detail.
+  let worldPosition = frame.cameraPosition + viewDir * (depthProxy * frame.cameraFar);
+
+  // Reflection mode: 0 = none, 1 = probe/planar, 2 = screen-space.
   let probeDir = reflect(-viewDir, normal);
-  let probeReflection = sampleCompositeEnvironment(probeDir);
+  let environmentProbe = sampleCompositeEnvironment(probeDir);
   let dielectricProbeWeight = smoothstep(0.18, 0.9, transmission) * (1.0 - metallic);
   let metallicProbeWeight = smoothstep(0.22, 0.62, metallic);
-  let probeWeight = clamp((dielectricProbeWeight * 0.55 + metallicProbeWeight * 0.45) * (1.0 - roughness * 0.7), 0.0, 0.85);
-  var ssr = mix(motion, probeReflection, probeWeight);
-  if (frame.ssrEnabled > 0.5) {
+  let baseProbeWeight = clamp((dielectricProbeWeight * 0.55 + metallicProbeWeight * 0.45) * (1.0 - roughness * 0.7), 0.0, 0.85);
+  var reflectionColor = motion;
+
+  if (frame.reflectionMode > 0.5) {
+    var reflectionAccum = environmentProbe * baseProbeWeight * max(0.0, frame.probeReflectionStrength);
+    var reflectionWeight = baseProbeWeight * max(0.0, frame.probeReflectionStrength);
+
+    for (var probeIndex = 0; probeIndex < ${MAX_REFLECTION_PROBES}; probeIndex = probeIndex + 1) {
+      if (f32(probeIndex) >= frame.reflectionProbeCount) {
+        break;
+      }
+      let probe = frame.reflectionProbePositionRadius[probeIndex];
+      let probeTintStrength = frame.reflectionProbeTintStrength[probeIndex];
+      let probeRadius = max(0.001, probe.w);
+      let distanceToProbe = distance(worldPosition, probe.xyz);
+      if (distanceToProbe > probeRadius) {
+        continue;
+      }
+      let probeSamplePosition = probe.xyz + probeDir * probeRadius;
+      let probeUv = projectWorldToUv(probeSamplePosition);
+      if (probeUv.x < 0.0 || probeUv.x > 1.0 || probeUv.y < 0.0 || probeUv.y > 1.0) {
+        continue;
+      }
+      let attenuation = 1.0 - clamp(distanceToProbe / probeRadius, 0.0, 1.0);
+      let probeWeight = baseProbeWeight * attenuation * max(0.0, probeTintStrength.w) * max(0.0, frame.probeReflectionStrength);
+      let probeColor = textureSampleLevel(motionTex, samp, probeUv, 0.0).xyz * max(vec3f(0.0), probeTintStrength.xyz);
+      reflectionAccum += probeColor * probeWeight;
+      reflectionWeight += probeWeight;
+    }
+
+    for (var planarIndex = 0; planarIndex < ${MAX_PLANAR_REFLECTIONS}; planarIndex = planarIndex + 1) {
+      if (f32(planarIndex) >= frame.planarReflectionCount) {
+        break;
+      }
+      let plane = frame.planarReflectionNormalOffset[planarIndex];
+      let planeNormal = normalize(plane.xyz);
+      let planeDistance = dot(planeNormal, worldPosition) + plane.w;
+      let reflectedPosition = worldPosition - 2.0 * planeDistance * planeNormal;
+      let planarUv = projectWorldToUv(reflectedPosition);
+      if (planarUv.x < 0.0 || planarUv.x > 1.0 || planarUv.y < 0.0 || planarUv.y > 1.0) {
+        continue;
+      }
+      let planeParams = frame.planarReflectionParams[planarIndex];
+      let fadeStart = min(planeParams.x, planeParams.y);
+      let fadeEnd = max(planeParams.x, planeParams.y);
+      var fade = 1.0;
+      if (fadeEnd > fadeStart + 0.0001) {
+        fade = 1.0 - smoothstep(fadeStart, fadeEnd, abs(planeDistance));
+      }
+      let planarWeight = baseProbeWeight * fade * max(0.0, planeParams.z) * max(0.0, frame.planarReflectionStrength);
+      let planarColor = textureSampleLevel(motionTex, samp, planarUv, 0.0).xyz;
+      reflectionAccum += planarColor * planarWeight;
+      reflectionWeight += planarWeight;
+    }
+
+    if (reflectionWeight > 0.0001) {
+      let reflectionResolved = reflectionAccum / reflectionWeight;
+      reflectionColor = mix(motion, reflectionResolved, clamp(reflectionWeight, 0.0, 0.85));
+    }
+  }
+
+  if (frame.reflectionMode > 1.5 && frame.ssrEnabled > 0.5) {
     let ssrSample = textureSample(ssrTex, samp, sampleUv);
     let roughnessCutoff = max(0.001, frame.ssrRoughnessCutoff);
     let smoothMask = 1.0 - smoothstep(roughnessCutoff * 0.7, roughnessCutoff, roughness);
@@ -2257,7 +2340,7 @@ fn sampleCompositeEnvironment(rayDir: vec3f) -> vec3f {
     let ssrConfidence = clamp(ssrSample.w, 0.0, 1.0);
     let dielectricSsrFloor = dielectricGlassMask * clamp(frame.ssrResolve, 0.0, 1.0) * (1.0 - roughness * 0.5) * 0.18;
     let ssrBlend = clamp(max(ssrConfidence, dielectricSsrFloor) * reflectiveMask, 0.0, 0.82);
-    ssr = mix(ssr, ssrSample.xyz, ssrBlend);
+    reflectionColor = mix(reflectionColor, ssrSample.xyz, ssrBlend);
   }
 
   // Refract the scene color behind transparent surfaces using a screen-space UV warp.
@@ -2302,15 +2385,15 @@ fn sampleCompositeEnvironment(rayDir: vec3f) -> vec3f {
   let transmissionDampen = 1.0 - dielectricGlassReflectivity * 0.35;
   let transmissionMix = clamp(refractMask * (1.0 - reflectionEnergy) * backgroundMask * transmissionDampen, 0.0, 0.9);
   let transmissionFallback = clamp(refractMask * (1.0 - reflectionEnergy) * (1.0 - backgroundMask) * 0.35, 0.0, 0.35);
-  ssr = mix(ssr, refracted, transmissionMix);
-  ssr = mix(ssr, motion, transmissionFallback);
+  reflectionColor = mix(reflectionColor, refracted, transmissionMix);
+  reflectionColor = mix(reflectionColor, motion, transmissionFallback);
 
   let bloom = select(vec3f(0), textureSample(bloomTex, samp, sampleUv).xyz, frame.bloomEnabled > 0.5);
   let shafts = textureSample(shaftsTex, samp, sampleUv).xyz;
   let emissiveEffects = sampleEmissiveEffects(sampleUv);
   let emissive = textureSample(emissiveTex, samp, sampleUv).xyz;
   let bloomMix = 0.2 + max(0.0, frame.bloomIntensity) * 0.55;
-  var col = ssr * ao + bloom * bloomMix + shafts + emissiveEffects;
+  var col = reflectionColor * ao + bloom * bloomMix + shafts + emissiveEffects;
 
   if (frame.debugView > 0.5 && frame.debugView < 1.5) {
     let clusterTile = vec2f(max(1.0, frame.clusterTileX), max(1.0, frame.clusterTileY));
@@ -2538,6 +2621,8 @@ export class WebGpuPostGraph {
     spotOuterConeCos: number;
     areaSize: [number, number];
   }> = [];
+  private sceneReflectionProbes: NonNullable<RenderScene['reflectionProbes']> = [];
+  private scenePlanarReflections: NonNullable<RenderScene['planarReflections']> = [];
   private previousCameraPosition: [number, number, number] | null = null;
   private previousCameraForward: [number, number, number] | null = null;
   private ssrHistoryInitialized = false;
@@ -2746,6 +2831,19 @@ export class WebGpuPostGraph {
     this.sceneShadowMapSoftnessOverride = Number.isFinite(scene.shadowMapSoftnessOverride)
       ? Math.max(0, scene.shadowMapSoftnessOverride ?? 0)
       : null;
+    this.sceneReflectionProbes = (scene.reflectionProbes ?? []).map((probe) => ({
+      position: [probe.position[0], probe.position[1], probe.position[2]],
+      radius: probe.radius,
+      strength: probe.strength,
+      tint: probe.tint,
+    }));
+    this.scenePlanarReflections = (scene.planarReflections ?? []).map((plane) => ({
+      normal: [plane.normal[0], plane.normal[1], plane.normal[2]],
+      offset: plane.offset,
+      fadeStart: plane.fadeStart,
+      fadeEnd: plane.fadeEnd,
+      strength: plane.strength,
+    }));
     const activeMeshes = new Set<SceneMeshInstance>();
     const nextGpuMeshes: GpuMesh[] = [];
     for (const mesh of scene.meshes) {
@@ -2838,11 +2936,48 @@ export class WebGpuPostGraph {
     const tanHalfFovX = tanHalfFovY * Math.max(0.0001, this.width / Math.max(1, this.height));
     const cameraNear = this.camera.getNear();
     const cameraFar = this.camera.getFar();
+    const reflections = config.reflections;
+    const ssrConfig = reflections.screenSpaceReflections;
     const ssrFeatureEnabled =
-      config.screenSpaceReflections.enabled && config.screenSpaceReflections.experimentalEnabled;
-    const ssrStage = ssrFeatureEnabled ? Math.max(0, Math.min(2, config.screenSpaceReflections.stage)) : 0;
+      reflections.mode === 'screenSpace' && ssrConfig.enabled && ssrConfig.experimentalEnabled;
+    const ssrStage = ssrFeatureEnabled ? Math.max(0, Math.min(2, ssrConfig.stage)) : 0;
     const ssrPassEnabled = ssrStage >= 1;
     const ssrCopyEnabled = ssrStage >= 2;
+    const reflectionModeIndex = reflections.mode === 'none' ? 0 : reflections.mode === 'probe' ? 1 : 2;
+
+    const activeReflectionProbes = (reflections.probe.enabled ? this.sceneReflectionProbes : [])
+      .slice(0, Math.max(0, Math.min(MAX_REFLECTION_PROBES, Math.round(reflections.probe.maxProbeCount))));
+    const activePlanarReflections = (reflections.planar.enabled ? this.scenePlanarReflections : [])
+      .slice(0, Math.max(0, Math.min(MAX_PLANAR_REFLECTIONS, Math.round(reflections.planar.maxPlanarCount))));
+    const reflectionProbePayload = new Array<number>(MAX_REFLECTION_PROBES * 8).fill(0);
+    for (let index = 0; index < activeReflectionProbes.length; index += 1) {
+      const probe = activeReflectionProbes[index];
+      const base = index * 4;
+      reflectionProbePayload[base + 0] = probe.position[0];
+      reflectionProbePayload[base + 1] = probe.position[1];
+      reflectionProbePayload[base + 2] = probe.position[2];
+      reflectionProbePayload[base + 3] = Math.max(0.001, probe.radius);
+      const tint = probe.tint ?? [1, 1, 1];
+      const tintBase = MAX_REFLECTION_PROBES * 4 + base;
+      reflectionProbePayload[tintBase + 0] = Math.max(0, tint[0]);
+      reflectionProbePayload[tintBase + 1] = Math.max(0, tint[1]);
+      reflectionProbePayload[tintBase + 2] = Math.max(0, tint[2]);
+      reflectionProbePayload[tintBase + 3] = Math.max(0, probe.strength ?? 1);
+    }
+    const planarReflectionPayload = new Array<number>(MAX_PLANAR_REFLECTIONS * 8).fill(0);
+    for (let index = 0; index < activePlanarReflections.length; index += 1) {
+      const plane = activePlanarReflections[index];
+      const base = index * 4;
+      planarReflectionPayload[base + 0] = plane.normal[0];
+      planarReflectionPayload[base + 1] = plane.normal[1];
+      planarReflectionPayload[base + 2] = plane.normal[2];
+      planarReflectionPayload[base + 3] = plane.offset;
+      const paramsBase = MAX_PLANAR_REFLECTIONS * 4 + base;
+      planarReflectionPayload[paramsBase + 0] = plane.fadeStart ?? 0;
+      planarReflectionPayload[paramsBase + 1] = plane.fadeEnd ?? 0;
+      planarReflectionPayload[paramsBase + 2] = Math.max(0, plane.strength ?? 1);
+      planarReflectionPayload[paramsBase + 3] = 0;
+    }
 
     const previousCamera = this.previousCameraPosition ?? cp;
     const previousForward = this.previousCameraForward ?? cf;
@@ -2985,13 +3120,17 @@ export class WebGpuPostGraph {
       motionDeltaRight, motionDeltaUp, motionDeltaForward, 0,
       Math.max(1, config.clustered.tileSizeX), Math.max(1, config.clustered.tileSizeY), config.shadows.enabled ? 1 : 0, config.colorGrading.enabled ? 1 : 0,
       ssrPassEnabled ? 1 : 0,
-      config.screenSpaceReflections.maxSteps,
-      config.screenSpaceReflections.maxDistance,
-      config.screenSpaceReflections.thickness,
-      config.screenSpaceReflections.stride,
-      config.screenSpaceReflections.resolve,
-      config.screenSpaceReflections.roughnessCutoff,
-      0,
+      ssrConfig.maxSteps,
+      ssrConfig.maxDistance,
+      ssrConfig.thickness,
+      ssrConfig.stride,
+      ssrConfig.resolve,
+      ssrConfig.roughnessCutoff,
+      reflectionModeIndex,
+      activeReflectionProbes.length,
+      activePlanarReflections.length,
+      Math.max(0, reflections.probe.strength),
+      Math.max(0, reflections.planar.strength),
       cf[0], cf[1], cf[2], 0,
       cr[0], cr[1], cr[2], 0,
       cu[0], cu[1], cu[2], 0,
@@ -3005,6 +3144,9 @@ export class WebGpuPostGraph {
       shaftsEnabled, 0, shaftsIntensity, shaftsDecay,
       shaftsSamples, shaftsThreshold, emissiveEffectsHistoryReady, 0,
       emissiveEffectsEnabled ? 1 : 0, emissiveEffectsTrailLength, emissiveEffectsBlur, emissiveEffectsBoost,
+      ...reflectionProbePayload,
+      ...planarReflectionPayload,
+      0, 0, 0, 0,
     ]);
     this.device.queue.writeBuffer(this.postUniformBuffer, 0, postData);
 

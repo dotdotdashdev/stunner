@@ -112,6 +112,23 @@ export type ScreenSpaceReflectionsConfig = {
   resolve: number;
   roughnessCutoff: number;
 };
+export type ReflectionMode = 'none' | 'probe' | 'screenSpace';
+export type ProbeReflectionsConfig = {
+  enabled: boolean;
+  maxProbeCount: number;
+  strength: number;
+};
+export type PlanarReflectionsConfig = {
+  enabled: boolean;
+  maxPlanarCount: number;
+  strength: number;
+};
+export type ReflectionsConfig = {
+  mode: ReflectionMode;
+  screenSpaceReflections: ScreenSpaceReflectionsConfig;
+  probe: ProbeReflectionsConfig;
+  planar: PlanarReflectionsConfig;
+};
 export type WebGl2Config = {
   renderScale: number;
   antiAliasing: 'none' | 'fxaa' | 'smaa';
@@ -169,7 +186,7 @@ export type RendererConfig = {
   depthOfField: DepthOfFieldConfig;
   colorGrading: ColorGradingConfig;
   motionBlur: MotionBlurConfig;
-  screenSpaceReflections: ScreenSpaceReflectionsConfig;
+  reflections: ReflectionsConfig;
   webgl2: WebGl2Config;
   fog: FogConfig;
   environment: EnvironmentConfig;
@@ -209,7 +226,7 @@ const ARTISTIC_BASE_CONFIG: Pick<
   | 'depthOfField'
   | 'colorGrading'
   | 'motionBlur'
-  | 'screenSpaceReflections'
+  | 'reflections'
   | 'webgl2'
   | 'fog'
   | 'environment'
@@ -256,17 +273,30 @@ const ARTISTIC_BASE_CONFIG: Pick<
     shutterAngle: 150,
     sampleCount: 10,
   },
-  screenSpaceReflections: {
-    enabled: true,
-    experimentalEnabled: false,
-    stage: 0,
-    quality: 'high',
-    maxSteps: 14,
-    maxDistance: 0.3,
-    thickness: 0.026,
-    stride: 1.4,
-    resolve: 0.56,
-    roughnessCutoff: 0.58,
+  reflections: {
+    mode: 'screenSpace',
+    screenSpaceReflections: {
+      enabled: true,
+      experimentalEnabled: false,
+      stage: 0,
+      quality: 'high',
+      maxSteps: 14,
+      maxDistance: 0.3,
+      thickness: 0.026,
+      stride: 1.4,
+      resolve: 0.56,
+      roughnessCutoff: 0.58,
+    },
+    probe: {
+      enabled: true,
+      maxProbeCount: 4,
+      strength: 1.0,
+    },
+    planar: {
+      enabled: true,
+      maxPlanarCount: 2,
+      strength: 1.0,
+    },
   },
   webgl2: {
     renderScale: 0.5,
@@ -340,7 +370,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     depthOfField: { ...ARTISTIC_BASE_CONFIG.depthOfField },
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
-    screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
@@ -406,7 +436,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     depthOfField: { ...ARTISTIC_BASE_CONFIG.depthOfField },
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
-    screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
@@ -472,7 +502,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     depthOfField: { ...ARTISTIC_BASE_CONFIG.depthOfField },
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
-    screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
@@ -538,7 +568,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     depthOfField: { ...ARTISTIC_BASE_CONFIG.depthOfField },
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
-    screenSpaceReflections: { ...ARTISTIC_BASE_CONFIG.screenSpaceReflections },
+    reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
@@ -590,6 +620,7 @@ const deepMerge = <T>(base: T, patch: DeepPartial<T>): T => {
   }
   return output as T;
 };
+
 export const createRendererConfig = (
   preset: QualityPreset,
   overrides: DeepPartial<RendererConfig> = {},

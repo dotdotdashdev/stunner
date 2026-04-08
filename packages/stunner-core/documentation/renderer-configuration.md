@@ -32,7 +32,7 @@ Preset behavior note:
 - `depthOfField`
 - `colorGrading`
 - `motionBlur`
-- `screenSpaceReflections`
+- `reflections`
 - `webgl2`
 - `fog`
 - `environment`
@@ -42,6 +42,11 @@ Preset behavior note:
 Schema notes:
 
 - `lightShafts` is not a top-level `RendererConfig` group. Use `emissiveEffects.lightShafts`.
+- Reflection controls are grouped under `reflections` with nested children:
+	- `mode` (`'none' | 'probe' | 'screenSpace'`)
+	- `screenSpaceReflections`
+	- `probe`
+	- `planar`
 - Global key light controls all live in `globalIllumination`, including `keyLightAzimuthDeg` and `keyLightElevationDeg`.
 - `lightingTuning` is deprecated and not supported in current docs/API.
 
@@ -60,7 +65,8 @@ Schema notes:
 Runtime behavior notes:
 
 - In WebGL2 mode, the engine clamps `lights.maxPointLights`, `lights.maxSpotLights`, and `lights.maxAreaLights` against `webgl2` caps.
-- In WebGL2 mode, SSR stages are not part of the pipeline. `screenSpaceReflections` controls apply to WebGPU only.
+- In WebGL2 mode, `reflections.mode = 'screenSpace'` is coerced to probe fallback behavior in the HUD/runtime path.
+- In WebGL2 mode, `reflections.screenSpaceReflections` controls do not activate an SSR pass.
 - For glass/transmission fallback on WebGL2, use transparent materials with alpha + Fresnel refraction tuning.
 - In WebGL2 mode, deferred and post passes run at `webgl2.renderScale` internal resolution and present to full canvas.
 - In WebGL2 mode, `webgl2.antiAliasing` controls final post AA (`none`, `fxaa`, or `smaa`).

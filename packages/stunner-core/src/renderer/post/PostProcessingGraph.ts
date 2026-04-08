@@ -344,7 +344,7 @@ export class PostProcessingGraph {
     });
     this.graph.addPass({
       name: 'screen-space-reflections',
-      enabled: (config) => config.screenSpaceReflections.enabled,
+      enabled: (config) => config.reflections.mode === 'screenSpace' && config.reflections.screenSpaceReflections.enabled,
       reads: [
         { name: 'hdr-color', usage: 'read' },
         { name: 'scene-local-contrast', usage: 'read' },
@@ -362,7 +362,7 @@ export class PostProcessingGraph {
 
         const localContrast = context.resources.get<number>('scene-local-contrast') ?? 0;
         const highlight = context.resources.get<number>('scene-highlight') ?? 0;
-        const ssr = context.config.screenSpaceReflections;
+        const ssr = context.config.reflections.screenSpaceReflections;
         const qualityFactor = ssr.quality === 'high' ? 1 : ssr.quality === 'medium' ? 0.7 : 0.45;
         const stageFactor = ssr.stage === 2 ? 1 : ssr.stage === 1 ? 0.65 : 0.35;
         const enabledFactor = ssr.experimentalEnabled ? 1 : 0.75;
@@ -387,7 +387,7 @@ export class PostProcessingGraph {
     });
     this.graph.addPass({
       name: 'screen-space-reflections-bypass',
-      enabled: (config) => !config.screenSpaceReflections.enabled,
+      enabled: (config) => config.reflections.mode !== 'screenSpace' || !config.reflections.screenSpaceReflections.enabled,
       reads: [{ name: 'hdr-color', usage: 'read' }],
       execute: (context) => {
         if (!context.resources.has('screen-space-reflections-result')) {
