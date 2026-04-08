@@ -92,7 +92,7 @@ const directionFromAngles = (azimuthDeg: number, elevationDeg: number): [number,
   const horizontal = Math.cos(elevation);
   return normalize([
     Math.cos(azimuth) * horizontal,
-    Math.sin(elevation),
+    -Math.sin(elevation),
     Math.sin(azimuth) * horizontal,
   ]);
 };

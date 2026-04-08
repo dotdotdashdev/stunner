@@ -338,14 +338,14 @@ export class WebGl2DeferredPipeline {
         });
       }
 
-      if (config.webgl2.antiAliasing === 'fxaa') {
+      if (config.webgl2.antiAliasing !== 'none') {
         const antiAliasingStart = performance.now();
         if (postTexture) {
-          this.antiAliasingPass.render(postTexture);
+          this.antiAliasingPass.render(postTexture, config.webgl2.antiAliasing);
           postTexture = this.antiAliasingPass.getCompositedTexture() ?? postTexture;
         }
         timings.push({
-          passName: 'webgl2-fxaa',
+          passName: config.webgl2.antiAliasing === 'smaa' ? 'webgl2-smaa' : 'webgl2-fxaa',
           cpuTimeMs: performance.now() - antiAliasingStart,
         });
       }

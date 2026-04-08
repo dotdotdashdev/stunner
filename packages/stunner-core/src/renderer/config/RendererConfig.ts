@@ -114,7 +114,7 @@ export type ScreenSpaceReflectionsConfig = {
 };
 export type WebGl2Config = {
   renderScale: number;
-  antiAliasing: 'none' | 'fxaa';
+  antiAliasing: 'none' | 'fxaa' | 'smaa';
   maxTextureUnits: number;
   deferredMrtEnabled: boolean;
   maxPointLights: number;

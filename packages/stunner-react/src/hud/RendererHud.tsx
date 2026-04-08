@@ -46,7 +46,7 @@ const SHADOW_POINT_RESOLUTIONS: Array<ShadowConfig['pointResolution']> = [256, 5
 const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'high'];
 const SSR_QUALITIES: ScreenSpaceReflectionsConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
-const WEBGL2_ANTI_ALIASING_MODES: WebGl2Config['antiAliasing'][] = ['none', 'fxaa'];
+const WEBGL2_ANTI_ALIASING_MODES: WebGl2Config['antiAliasing'][] = ['none', 'fxaa', 'smaa'];
 const BACKEND_OPTIONS: RenderBackend[] = ['webgpu', 'webgl2'];
 const WEBGL2_LIGHT_LIMITS = {
   maxPointLights: 256,
@@ -1093,8 +1093,7 @@ export const RendererHud = ({
 
       {isWebGl2Backend ? (
         <div className="capability-note capability-warning" role="note" aria-live="polite">
-          WebGL2 deferred fallback is active. This pipeline does not include SSR or compute-driven GPU draw sources.
-          For glass-like surfaces use transparent alpha + Fresnel refraction tuning; advanced effects may run at reduced visual fidelity and lower light budgets for stability.
+          WebGL2 deferred fallback is active. Expect reduced performance and visual fidelity.
         </div>
       ) : null}
 
@@ -1941,7 +1940,7 @@ export const RendererHud = ({
               value={panelSettings.webgl2.antiAliasing}
               options={WEBGL2_ANTI_ALIASING_MODES.map((mode) => ({
                 value: mode,
-                label: mode === 'none' ? 'none' : 'fxaa',
+                label: mode,
               }))}
               onValueChange={(value) => {
                 if (!WEBGL2_ANTI_ALIASING_MODES.includes(value as WebGl2Config['antiAliasing'])) {

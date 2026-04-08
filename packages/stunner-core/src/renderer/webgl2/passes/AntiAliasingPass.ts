@@ -1,6 +1,9 @@
 import { getUniformLocation, linkProgram } from '../WebGl2ShaderLib';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from '../shaders/fullscreen-quad.vert.glsl';
 import { FXAA_FRAGMENT_SHADER } from '../shaders/fxaa.frag.glsl';
+import { SMAA_FRAGMENT_SHADER } from '../shaders/smaa.frag.glsl';
+
+type WebGl2AntiAliasingMode = 'fxaa' | 'smaa';
 
 type AntiAliasingUniforms = {
   source: WebGLUniformLocation;
@@ -9,8 +12,10 @@ type AntiAliasingUniforms = {
 
 export class AntiAliasingPass {
   private readonly gl: WebGL2RenderingContext;
-  private readonly program: WebGLProgram;
-  private readonly uniforms: AntiAliasingUniforms;
+  private readonly fxaaProgram: WebGLProgram;
+  private readonly smaaProgram: WebGLProgram;
+  private readonly fxaaUniforms: AntiAliasingUniforms;
+  private readonly smaaUniforms: AntiAliasingUniforms;
   private framebuffer: WebGLFramebuffer | null = null;
   private texture: WebGLTexture | null = null;
   private width = 1;
@@ -18,10 +23,15 @@ export class AntiAliasingPass {
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
-    this.program = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, FXAA_FRAGMENT_SHADER);
-    this.uniforms = {
-      source: getUniformLocation(gl, this.program, 'uSource'),
-      invResolution: getUniformLocation(gl, this.program, 'uInvResolution'),
+    this.fxaaProgram = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, FXAA_FRAGMENT_SHADER);
+    this.smaaProgram = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, SMAA_FRAGMENT_SHADER);
+    this.fxaaUniforms = {
+      source: getUniformLocation(gl, this.fxaaProgram, 'uSource'),
+      invResolution: getUniformLocation(gl, this.fxaaProgram, 'uInvResolution'),
+    };
+    this.smaaUniforms = {
+      source: getUniformLocation(gl, this.smaaProgram, 'uSource'),
+      invResolution: getUniformLocation(gl, this.smaaProgram, 'uInvResolution'),
     };
   }
 
@@ -37,7 +47,7 @@ export class AntiAliasingPass {
     this.recreateResources();
   }
 
-  render(sourceTexture: WebGLTexture): void {
+  render(sourceTexture: WebGLTexture, mode: WebGl2AntiAliasingMode): void {
     if (!this.framebuffer || !this.texture) {
       return;
     }
@@ -51,12 +61,14 @@ export class AntiAliasingPass {
     gl.viewport(0, 0, this.width, this.height);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.useProgram(this.program);
+    const program = mode === 'smaa' ? this.smaaProgram : this.fxaaProgram;
+    const uniforms = mode === 'smaa' ? this.smaaUniforms : this.fxaaUniforms;
+    gl.useProgram(program);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, sourceTexture);
-    gl.uniform1i(this.uniforms.source, 0);
-    gl.uniform2f(this.uniforms.invResolution, 1 / this.width, 1 / this.height);
+    gl.uniform1i(uniforms.source, 0);
+    gl.uniform2f(uniforms.invResolution, 1 / this.width, 1 / this.height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -73,7 +85,8 @@ export class AntiAliasingPass {
       this.gl.deleteTexture(this.texture);
       this.texture = null;
     }
-    this.gl.deleteProgram(this.program);
+    this.gl.deleteProgram(this.fxaaProgram);
+    this.gl.deleteProgram(this.smaaProgram);
   }
 
   private recreateResources(): void {
