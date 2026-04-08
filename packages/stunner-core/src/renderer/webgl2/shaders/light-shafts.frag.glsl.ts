@@ -13,7 +13,8 @@ uniform float uSampleCount;
 out vec4 outColor;
 
 void main() {
-  vec2 delta = (uLightUv - vUv) / max(1.0, uSampleCount * 1.6);
+  vec2 rayToLight = uLightUv - vUv;
+  vec2 delta = rayToLight / max(1.0, uSampleCount);
   vec2 uv = vUv;
   vec3 accum = vec3(0.0);
   float illumination = 1.0;

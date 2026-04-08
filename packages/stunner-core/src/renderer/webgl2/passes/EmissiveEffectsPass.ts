@@ -273,6 +273,13 @@ export class EmissiveEffectsPass {
     return this.composeTexture;
   }
 
+  getEmissiveDebugTexture(): WebGLTexture | null {
+    if (!this.historyValid) {
+      return null;
+    }
+    return this.historyReadTexture;
+  }
+
   dispose(): void {
     if (this.trailFramebuffer) {
       this.gl.deleteFramebuffer(this.trailFramebuffer);

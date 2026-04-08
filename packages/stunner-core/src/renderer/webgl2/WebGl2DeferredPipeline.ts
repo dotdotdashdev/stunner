@@ -404,6 +404,8 @@ export class WebGl2DeferredPipeline {
         ? this.lightingPass.getColorTexture()
         : config.clustered.debugView === 'ssao-buffer'
           ? this.ambientOcclusionPass.getOcclusionTexture()
+      : config.clustered.debugView === 'emissive-buffer'
+        ? this.emissiveEffectsPass.getEmissiveDebugTexture() ?? this.gBufferPass.getAttachment(2)
           : this.gBufferPass.getAttachment(mode.attachment);
     const depthTexture = this.gBufferPass.getDepthTexture();
     if (!selectedColorTexture || !depthTexture) {

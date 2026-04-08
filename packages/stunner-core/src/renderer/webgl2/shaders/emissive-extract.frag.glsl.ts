@@ -22,7 +22,8 @@ float clamp01(float value) {
 }
 
 void main() {
-  vec3 emissive = texture(uEmissiveAo, vUv).rgb;
+  vec3 emissive = texture(uEmissiveAo, vUv).rgb * max(0.0, uBoost);
+  vec3 keyLightEmissive = vec3(0.0);
   float depth = texture(uDepth, vUv).r;
   bool isSky = depth >= 0.9999;
 
@@ -37,9 +38,9 @@ void main() {
     float radialGradient = 1.0 - clamp01(distanceToCenter / radius);
     float edgeSoftness = clamp01(uKeyLightSourceEdgeSoftness);
     float disk = mix(hardDisk, radialGradient, edgeSoftness);
-    emissive += uKeyLightColor * uKeyLightIntensity * disk;
+    keyLightEmissive = uKeyLightColor * uKeyLightIntensity * disk;
   }
 
-  outColor = vec4(emissive * max(0.0, uBoost), 1.0);
+  outColor = vec4(emissive + keyLightEmissive, 1.0);
 }
 `;
