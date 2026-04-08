@@ -867,7 +867,7 @@ export const RendererHud = ({
         lightShafts: {
           enabled: panelSettings.emissiveEffects.enabled && panelSettings.emissiveEffects.lightShafts.enabled,
           intensity: Math.max(0, panelSettings.emissiveEffects.lightShafts.intensity),
-          decay: Math.max(0, panelSettings.emissiveEffects.lightShafts.decay),
+          decay: clamp(panelSettings.emissiveEffects.lightShafts.decay, 0, 1),
           sampleCount: Math.max(1, Math.round(panelSettings.emissiveEffects.lightShafts.sampleCount)),
           threshold: Math.max(0, panelSettings.emissiveEffects.lightShafts.threshold),
         },
@@ -1231,7 +1231,7 @@ export const RendererHud = ({
                 <span>Enabled</span>
               </label>
               <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-intensity" label="Intensity" value={panelSettings.emissiveEffects.lightShafts.intensity} bounds={sliderBounds.lightShaftsIntensity} onBoundsChange={(side, value) => setBoundsValue('lightShaftsIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, intensity: Math.max(0, value) } } }))} />
-              <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-decay" label="Decay" value={panelSettings.emissiveEffects.lightShafts.decay} bounds={sliderBounds.lightShaftsDecay} onBoundsChange={(side, value) => setBoundsValue('lightShaftsDecay', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, decay: Math.max(0, value) } } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-decay" label="Decay" value={panelSettings.emissiveEffects.lightShafts.decay} bounds={sliderBounds.lightShaftsDecay} onBoundsChange={(side, value) => setBoundsValue('lightShaftsDecay', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, decay: clamp(value, 0, 1) } } }))} />
               <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-samples" label="Radial Samples" value={panelSettings.emissiveEffects.lightShafts.sampleCount} bounds={sliderBounds.lightShaftsSampleCount} onBoundsChange={(side, value) => setBoundsValue('lightShaftsSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, sampleCount: Math.max(1, Math.round(value)) } } }))} />
               <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-threshold" label="Source Threshold" value={panelSettings.emissiveEffects.lightShafts.threshold} bounds={sliderBounds.lightShaftsThreshold} onBoundsChange={(side, value) => setBoundsValue('lightShaftsThreshold', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, threshold: Math.max(0, value) } } }))} />
             </div>
