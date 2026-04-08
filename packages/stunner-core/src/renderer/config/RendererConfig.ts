@@ -268,7 +268,7 @@ const ARTISTIC_BASE_CONFIG: Pick<
     roughnessCutoff: 0.58,
   },
   webgl2: {
-    renderScale: 1,
+    renderScale: 0.5,
     antiAliasing: 'fxaa',
     maxTextureUnits: 16,
     deferredMrtEnabled: true,

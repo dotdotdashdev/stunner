@@ -1848,9 +1848,12 @@ export const RendererHud = ({
             <ExportableSelectControl
               onExportSelect={exportSliderById}
               id="webgl2-anti-aliasing"
-              label="Anti-Aliasing"
+              label="Post AA (FXAA)"
               value={panelSettings.webgl2.antiAliasing}
-              options={WEBGL2_ANTI_ALIASING_MODES.map((mode) => ({ value: mode, label: mode }))}
+              options={WEBGL2_ANTI_ALIASING_MODES.map((mode) => ({
+                value: mode,
+                label: mode === 'none' ? 'none' : 'fxaa',
+              }))}
               onValueChange={(value) => {
                 if (!WEBGL2_ANTI_ALIASING_MODES.includes(value as WebGl2Config['antiAliasing'])) {
                   return;

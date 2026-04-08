@@ -78,3 +78,9 @@ Current behavior has moved beyond fallback clear colors: WebGL2 debug views now 
 - For advanced feature requests, implement WebGPU-first functionality and a separate WebGL2 fallback path.
 - Explicitly document visual and performance degradation on fallback paths.
 - Do not assume WebGPU injection points and WebGL2 injection points are identical.
+
+## Recent settings updates (post phase 12)
+
+- Key light azimuth/elevation moved from `shadows` to `globalIllumination` so all `keyLight*` controls live together.
+- Key light source profile now includes `globalIllumination.keyLightSourceEdgeSoftness` (`0` = hard disk, `1` = full center-to-edge gradient).
+- WebGPU composite grading now honors `colorGrading.tonemapper` (`aces`, `filmic`, `reinhard`) instead of hard-coding ACES.

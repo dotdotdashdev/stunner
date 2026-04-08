@@ -374,10 +374,11 @@ export class GBufferPass {
 
     const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
     gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     if (status !== gl.FRAMEBUFFER_COMPLETE) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       throw new Error(`G-buffer framebuffer incomplete (status ${status}).`);
     }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   private drawMeshInstance(

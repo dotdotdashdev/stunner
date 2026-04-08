@@ -42,7 +42,7 @@ Preset behavior note:
 Schema notes:
 
 - `lightShafts` is not a top-level `RendererConfig` group. Use `emissiveEffects.lightShafts`.
-- Global key light controls live in `globalIllumination`, while key light azimuth/elevation live in `shadows`.
+- Global key light controls all live in `globalIllumination`, including `keyLightAzimuthDeg` and `keyLightElevationDeg`.
 - `lightingTuning` is deprecated and not supported in current docs/API.
 
 ## WebGL2-specific config
