@@ -12,6 +12,7 @@ import { EmissiveEffectsPass } from './passes/EmissiveEffectsPass';
 import { DepthOfFieldPass } from './passes/DepthOfFieldPass';
 import { MotionBlurPass } from './passes/MotionBlurPass';
 import { CompositePass } from './passes/CompositePass';
+import { ReflectionsPass } from './passes/ReflectionsPass';
 import { AntiAliasingPass } from './passes/AntiAliasingPass';
 import { ShadowAtlasPass } from './passes/ShadowAtlasPass';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from './shaders/fullscreen-quad.vert.glsl';
@@ -85,6 +86,7 @@ export class WebGl2DeferredPipeline {
   private readonly depthOfFieldPass: DepthOfFieldPass;
   private readonly motionBlurPass: MotionBlurPass;
   private readonly compositePass: CompositePass;
+  private readonly reflectionsPass: ReflectionsPass;
   private readonly antiAliasingPass: AntiAliasingPass;
   private readonly presentProgram: WebGLProgram;
   private readonly presentUniforms: PresentUniforms;
@@ -112,6 +114,7 @@ export class WebGl2DeferredPipeline {
     this.depthOfFieldPass = new DepthOfFieldPass(gl);
     this.motionBlurPass = new MotionBlurPass(gl);
     this.compositePass = new CompositePass(gl);
+    this.reflectionsPass = new ReflectionsPass(gl);
     this.antiAliasingPass = new AntiAliasingPass(gl);
     this.presentProgram = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER);
     this.presentUniforms = {
@@ -338,6 +341,39 @@ export class WebGl2DeferredPipeline {
         });
       }
 
+      {
+        const reflectionsStart = performance.now();
+        const albedoMetallicTexture = this.gBufferPass.getAttachment(0);
+        const depthTexture = this.gBufferPass.getDepthTexture();
+        const hasReflectionProbes = (scene?.reflectionProbes?.length ?? 0) > 0;
+        const hasPlanarReflections = (scene?.planarReflections?.length ?? 0) > 0;
+        const shouldRunReflections = hasReflectionProbes || hasPlanarReflections;
+        if (
+          shouldRunReflections
+          && scene
+          && postTexture
+          && albedoMetallicTexture
+          && normalRoughnessTexture
+          && worldPositionTexture
+          && depthTexture
+        ) {
+          this.reflectionsPass.render(
+            scene,
+            this.camera,
+            postTexture,
+            albedoMetallicTexture,
+            normalRoughnessTexture,
+            worldPositionTexture,
+            depthTexture,
+          );
+          postTexture = this.reflectionsPass.getCompositedTexture() ?? postTexture;
+        }
+        timings.push({
+          passName: 'webgl2-reflections',
+          cpuTimeMs: performance.now() - reflectionsStart,
+        });
+      }
+
       if (config.webgl2.antiAliasing !== 'none') {
         const antiAliasingStart = performance.now();
         if (postTexture) {
@@ -376,6 +412,7 @@ export class WebGl2DeferredPipeline {
     this.depthOfFieldPass.dispose();
     this.motionBlurPass.dispose();
     this.compositePass.dispose();
+    this.reflectionsPass.dispose();
     this.antiAliasingPass.dispose();
     this.gl.deleteProgram(this.presentProgram);
     this.resources.dispose();
@@ -457,6 +494,7 @@ export class WebGl2DeferredPipeline {
     this.depthOfFieldPass.resize(this.renderWidth, this.renderHeight);
     this.motionBlurPass.resize(this.renderWidth, this.renderHeight);
     this.compositePass.resize(this.renderWidth, this.renderHeight);
+    this.reflectionsPass.resize(this.renderWidth, this.renderHeight);
     this.antiAliasingPass.resize(this.renderWidth, this.renderHeight);
   }
 

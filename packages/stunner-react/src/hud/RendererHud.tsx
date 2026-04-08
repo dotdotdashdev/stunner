@@ -856,7 +856,13 @@ export const RendererHud = ({
           ? Math.min(WEBGL2_LIGHT_LIMITS.maxAreaLights, Math.max(0, Math.round(panelSettings.lights.maxAreaLights)))
           : Math.max(0, Math.round(panelSettings.lights.maxAreaLights)),
       },
-      shadows: panelSettings.shadows,
+      shadows: {
+        ...panelSettings.shadows,
+        directionalTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.directionalTechnique,
+        pointTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.pointTechnique,
+        spotTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.spotTechnique,
+        areaTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.areaTechnique,
+      },
       ambientOcclusion: panelSettings.ambientOcclusion,
       bloom: panelSettings.bloom,
       emissiveEffects: {
@@ -1547,6 +1553,9 @@ export const RendererHud = ({
       <details className="hud-disclosure">
         <DisclosureSummary label="Shadows" onExport={() => { void exportDisclosure('Shadows'); }} />
         <div className="disclosure-content">
+          {isWebGl2Backend ? (
+            <small className="capability-note">Approximate shadow technique is unavailable on the WebGL2 deferred fallback path.</small>
+          ) : null}
           <label className="checkbox-row">
             <input
               type="checkbox"
@@ -1627,7 +1636,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-directional-technique">Technique</label>
                 <select
                   id="shadow-directional-technique"
-                  value={panelSettings.shadows.directionalTechnique}
+                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.directionalTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -1637,7 +1646,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique}>
+                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
                       {technique}
                     </option>
                   ))}
@@ -1718,7 +1727,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-point-technique">Technique</label>
                 <select
                   id="shadow-point-technique"
-                  value={panelSettings.shadows.pointTechnique}
+                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.pointTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -1728,7 +1737,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique}>
+                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
                       {technique}
                     </option>
                   ))}
@@ -1792,7 +1801,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-spot-technique">Technique</label>
                 <select
                   id="shadow-spot-technique"
-                  value={panelSettings.shadows.spotTechnique}
+                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.spotTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -1802,7 +1811,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique}>
+                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
                       {technique}
                     </option>
                   ))}
@@ -1866,7 +1875,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-area-technique">Technique</label>
                 <select
                   id="shadow-area-technique"
-                  value={panelSettings.shadows.areaTechnique}
+                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.areaTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -1876,7 +1885,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique}>
+                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
                       {technique}
                     </option>
                   ))}
@@ -1915,10 +1924,13 @@ export const RendererHud = ({
         </div>
       </details>
 
-      {isWebGl2Backend ? (
-        <details className="hud-disclosure">
-          <DisclosureSummary label="WebGL2" onExport={() => { void exportDisclosure('WebGL2'); }} />
-          <div className="disclosure-content">
+      <details className="hud-disclosure">
+        <DisclosureSummary label="WebGL2" onExport={() => { void exportDisclosure('WebGL2'); }} />
+        <div className="disclosure-content">
+          <fieldset className="capability-fieldset" disabled={!isWebGl2Backend}>
+            {!isWebGl2Backend ? (
+              <small className="capability-note">Set backend to WebGL2 to enable these options.</small>
+            ) : null}
             <ExportableSliderControl onExportSlider={exportSliderById}
               id="webgl2-render-scale"
               label="Render Scale"
@@ -1955,9 +1967,9 @@ export const RendererHud = ({
                 }));
               }}
             />
-          </div>
-        </details>
-      ) : null}
+          </fieldset>
+        </div>
+      </details>
     </aside>
   );
 };

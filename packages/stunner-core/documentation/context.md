@@ -28,6 +28,7 @@ Use this routing table before editing code:
 - Frame pipeline and post stack:
 	- `packages/stunner-core/documentation/webgpu-production-frame-pipeline.md`
 	- `packages/stunner-core/documentation/webgl2-deferred-pipeline.md`
+	- `packages/stunner-core/documentation/webgl2-reflections-probes-planar.md`
 	- `packages/stunner-core/documentation/webgl2-injection-api.md`
 	- `packages/stunner-core/documentation/render-graph.md`
 	- `packages/stunner-core/documentation/render-graph-post-processing-pipeline.md`

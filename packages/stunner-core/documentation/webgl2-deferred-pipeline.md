@@ -31,6 +31,7 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Phase 4e foundation is active: `DepthOfFieldPass` runs CoC prefilter + separable blur + composition when `depthOfField.enabled`, and is integrated after emissive effects in deferred presentation.
 - Phase 4f foundation is active: `MotionBlurPass` runs camera-delta directional blur with depth weighting when `motionBlur.enabled`, and is integrated after depth of field in deferred presentation.
 - Phase 5 foundation is active: `CompositePass` applies fog, environment sky, key light source disk, and color grading/tonemapping for final WebGL2 scene output.
+- Phase 5b foundation is active: `ReflectionsPass` applies probe/planar metallic reflection approximation using scene descriptors (`reflectionProbes`, `planarReflections`) after composite.
 - Phase 6 foundation is active: `AntiAliasingPass` applies final post AA when `webgl2.antiAliasing` is set to `fxaa` or `smaa`.
 - Phase 7 foundation is active: deferred and post passes respect `webgl2.renderScale` for internal resolution, then present to full canvas.
 - Phase 10 foundation is active: eligible CPU-packed instanced meshes use instanced draws in G-buffer and shadow passes to reduce draw calls.
