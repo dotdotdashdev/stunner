@@ -105,7 +105,7 @@ const resolveDirectionalLight = (
   const sceneDirectional = scene.lights.find((light: RenderLight) => light.type === 'directional');
   const direction = sceneDirectional && sceneDirectional.type === 'directional'
     ? normalize(sceneDirectional.direction)
-    : directionFromAngles(config.shadows.keyLightAzimuthDeg, config.shadows.keyLightElevationDeg);
+    : directionFromAngles(config.globalIllumination.keyLightAzimuthDeg, config.globalIllumination.keyLightElevationDeg);
 
   const keyLightColor = config.globalIllumination.keyLightColor;
   const directionalEnabled = (scene.directionalLightingEnabled ?? true) && config.globalIllumination.keyLightEnabled;
