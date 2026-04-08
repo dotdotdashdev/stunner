@@ -9,6 +9,11 @@ type CompositeUniforms = {
   worldPosition: WebGLUniformLocation;
   depth: WebGLUniformLocation;
   nearFar: WebGLUniformLocation;
+  cameraRight: WebGLUniformLocation;
+  cameraUp: WebGLUniformLocation;
+  cameraForward: WebGLUniformLocation;
+  cameraTanHalfFov: WebGLUniformLocation;
+  cameraAspect: WebGLUniformLocation;
   fogEnabled: WebGLUniformLocation;
   fogColor: WebGLUniformLocation;
   fogStartDistance: WebGLUniformLocation;
@@ -66,6 +71,11 @@ export class CompositePass {
       worldPosition: getUniformLocation(gl, this.program, 'uWorldPosition'),
       depth: getUniformLocation(gl, this.program, 'uDepth'),
       nearFar: getUniformLocation(gl, this.program, 'uNearFar'),
+      cameraRight: getUniformLocation(gl, this.program, 'uCameraRight'),
+      cameraUp: getUniformLocation(gl, this.program, 'uCameraUp'),
+      cameraForward: getUniformLocation(gl, this.program, 'uCameraForward'),
+      cameraTanHalfFov: getUniformLocation(gl, this.program, 'uCameraTanHalfFov'),
+      cameraAspect: getUniformLocation(gl, this.program, 'uCameraAspect'),
       fogEnabled: getUniformLocation(gl, this.program, 'uFogEnabled'),
       fogColor: getUniformLocation(gl, this.program, 'uFogColor'),
       fogStartDistance: getUniformLocation(gl, this.program, 'uFogStartDistance'),
@@ -143,6 +153,14 @@ export class CompositePass {
     gl.uniform1i(this.uniforms.depth, 2);
 
     gl.uniform2f(this.uniforms.nearFar, camera.getNear(), camera.getFar());
+  const right = camera.rightDir();
+  const up = camera.upDir();
+  const forward = camera.forwardDir();
+  gl.uniform3f(this.uniforms.cameraRight, right[0], right[1], right[2]);
+  gl.uniform3f(this.uniforms.cameraUp, up[0], up[1], up[2]);
+  gl.uniform3f(this.uniforms.cameraForward, forward[0], forward[1], forward[2]);
+  gl.uniform1f(this.uniforms.cameraTanHalfFov, Math.tan(camera.getFovYRadians() * 0.5));
+  gl.uniform1f(this.uniforms.cameraAspect, camera.getAspectRatio());
     gl.uniform1f(this.uniforms.fogEnabled, config.fog.enabled ? 1 : 0);
     gl.uniform3f(this.uniforms.fogColor, config.fog.color[0], config.fog.color[1], config.fog.color[2]);
     gl.uniform1f(this.uniforms.fogStartDistance, config.fog.startDistance);

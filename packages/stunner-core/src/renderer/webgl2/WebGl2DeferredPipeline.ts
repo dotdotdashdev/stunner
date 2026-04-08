@@ -248,8 +248,9 @@ export class WebGl2DeferredPipeline {
 
       if (config.emissiveEffects.enabled) {
         const emissiveStart = performance.now();
-        if (postTexture && emissiveAoTexture) {
-          this.emissiveEffectsPass.render(config, postTexture, emissiveAoTexture, keyLightUv);
+        const depthTexture = this.gBufferPass.getDepthTexture();
+        if (postTexture && emissiveAoTexture && depthTexture) {
+          this.emissiveEffectsPass.render(config, postTexture, emissiveAoTexture, depthTexture, keyLightUv);
           postTexture = this.emissiveEffectsPass.getCompositedTexture() ?? postTexture;
         }
         timings.push({
@@ -462,9 +463,9 @@ export class WebGl2DeferredPipeline {
     const cameraLocation = this.camera.getLocation();
     const sunDistance = Math.max(10, this.camera.getFar() * 0.75);
     const sunPosition: [number, number, number] = [
-      cameraLocation[0] + direction[0] * sunDistance,
-      cameraLocation[1] + direction[1] * sunDistance,
-      cameraLocation[2] + direction[2] * sunDistance,
+      cameraLocation[0] - direction[0] * sunDistance,
+      cameraLocation[1] - direction[1] * sunDistance,
+      cameraLocation[2] - direction[2] * sunDistance,
     ];
 
     const viewProjection = this.camera.getViewProjectionMatrix();

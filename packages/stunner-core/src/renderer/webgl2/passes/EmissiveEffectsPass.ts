@@ -9,7 +9,16 @@ import { EMISSIVE_COMPOSE_FRAGMENT_SHADER } from '../shaders/emissive-compose.fr
 
 type ExtractUniforms = {
   emissiveAo: WebGLUniformLocation;
+  depth: WebGLUniformLocation;
   boost: WebGLUniformLocation;
+  keyLightEnabled: WebGLUniformLocation;
+  keyLightSourceVisible: WebGLUniformLocation;
+  keyLightSourceEmissive: WebGLUniformLocation;
+  keyLightUv: WebGLUniformLocation;
+  keyLightSourceRadius: WebGLUniformLocation;
+  keyLightSourceEdgeSoftness: WebGLUniformLocation;
+  keyLightIntensity: WebGLUniformLocation;
+  keyLightColor: WebGLUniformLocation;
 };
 
 type BlurUniforms = {
@@ -83,7 +92,16 @@ export class EmissiveEffectsPass {
 
     this.extractUniforms = {
       emissiveAo: getUniformLocation(gl, this.extractProgram, 'uEmissiveAo'),
+      depth: getUniformLocation(gl, this.extractProgram, 'uDepth'),
       boost: getUniformLocation(gl, this.extractProgram, 'uBoost'),
+      keyLightEnabled: getUniformLocation(gl, this.extractProgram, 'uKeyLightEnabled'),
+      keyLightSourceVisible: getUniformLocation(gl, this.extractProgram, 'uKeyLightSourceVisible'),
+      keyLightSourceEmissive: getUniformLocation(gl, this.extractProgram, 'uKeyLightSourceEmissive'),
+      keyLightUv: getUniformLocation(gl, this.extractProgram, 'uKeyLightUv'),
+      keyLightSourceRadius: getUniformLocation(gl, this.extractProgram, 'uKeyLightSourceRadius'),
+      keyLightSourceEdgeSoftness: getUniformLocation(gl, this.extractProgram, 'uKeyLightSourceEdgeSoftness'),
+      keyLightIntensity: getUniformLocation(gl, this.extractProgram, 'uKeyLightIntensity'),
+      keyLightColor: getUniformLocation(gl, this.extractProgram, 'uKeyLightColor'),
     };
 
     this.blurUniforms = {
@@ -134,6 +152,7 @@ export class EmissiveEffectsPass {
     config: RendererConfig,
     sourceTexture: WebGLTexture,
     emissiveAoTexture: WebGLTexture,
+    depthTexture: WebGLTexture,
     lightUv: [number, number],
   ): void {
     if (!this.trailFramebuffer || !this.trailTexture || !this.tempFramebuffer || !this.tempTexture || !this.shaftsFramebuffer || !this.shaftsTexture || !this.composeFramebuffer || !this.composeTexture || !this.historyReadTexture || !this.historyWriteFramebuffer || !this.historyWriteTexture) {
@@ -153,7 +172,18 @@ export class EmissiveEffectsPass {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, emissiveAoTexture);
     gl.uniform1i(this.extractUniforms.emissiveAo, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, depthTexture);
+    gl.uniform1i(this.extractUniforms.depth, 1);
     gl.uniform1f(this.extractUniforms.boost, Math.max(0, config.emissiveEffects.boost));
+    gl.uniform1f(this.extractUniforms.keyLightEnabled, config.globalIllumination.keyLightEnabled ? 1 : 0);
+    gl.uniform1f(this.extractUniforms.keyLightSourceVisible, config.globalIllumination.keyLightSourceVisible ? 1 : 0);
+    gl.uniform1f(this.extractUniforms.keyLightSourceEmissive, config.globalIllumination.keyLightSourceEmissive ? 1 : 0);
+    gl.uniform2f(this.extractUniforms.keyLightUv, lightUv[0], lightUv[1]);
+    gl.uniform1f(this.extractUniforms.keyLightSourceRadius, config.globalIllumination.keyLightSourceRadius);
+    gl.uniform1f(this.extractUniforms.keyLightSourceEdgeSoftness, config.globalIllumination.keyLightSourceEdgeSoftness);
+    gl.uniform1f(this.extractUniforms.keyLightIntensity, config.globalIllumination.keyLightIntensity);
+    gl.uniform3f(this.extractUniforms.keyLightColor, config.globalIllumination.keyLightColor[0], config.globalIllumination.keyLightColor[1], config.globalIllumination.keyLightColor[2]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     const iterations = Math.max(1, Math.min(6, Math.floor(config.emissiveEffects.blur * 2)));

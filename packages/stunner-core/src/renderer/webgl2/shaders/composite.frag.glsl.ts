@@ -7,6 +7,11 @@ uniform sampler2D uSource;
 uniform sampler2D uWorldPosition;
 uniform sampler2D uDepth;
 uniform vec2 uNearFar;
+uniform vec3 uCameraRight;
+uniform vec3 uCameraUp;
+uniform vec3 uCameraForward;
+uniform float uCameraTanHalfFov;
+uniform float uCameraAspect;
 
 uniform float uFogEnabled;
 uniform vec3 uFogColor;
@@ -78,6 +83,16 @@ float tonemap(float value, float operatorIndex) {
   return reinhard(value);
 }
 
+vec3 computeSkyRayDirection(vec2 uv) {
+  vec2 ndc = uv * 2.0 - 1.0;
+  vec3 ray = normalize(
+    uCameraForward
+    + uCameraRight * (ndc.x * uCameraAspect * uCameraTanHalfFov)
+    + uCameraUp * (ndc.y * uCameraTanHalfFov)
+  );
+  return ray;
+}
+
 vec3 applyColorGrading(vec3 color) {
   if (uColorGradingEnabled < 0.5) {
     return color;
@@ -107,7 +122,8 @@ void main() {
   float depth = texture(uDepth, vUv).r;
   bool isSky = depth >= 0.9999;
 
-  float vertical = vUv.y * 2.0 - 1.0;
+  vec3 skyRay = computeSkyRayDirection(vUv);
+  float vertical = skyRay.y;
   float skyT = smoothstep(uHorizonBlendStart, uHorizonBlendEnd, vertical + uGroundLift);
   vec3 skyColor = mix(uSkyColorBelow, uSkyColorAbove, skyT);
 
@@ -126,7 +142,7 @@ void main() {
     color = mix(color, fogColor, fogAmount);
   }
 
-  if (uKeyLightEnabled > 0.5 && uKeyLightSourceVisible > 0.5) {
+  if (isSky && uKeyLightEnabled > 0.5 && uKeyLightSourceVisible > 0.5) {
     vec2 delta = vUv - uKeyLightUv;
     float radius = max(0.001, uKeyLightSourceRadius * 0.08);
     float distanceToCenter = length(delta);
