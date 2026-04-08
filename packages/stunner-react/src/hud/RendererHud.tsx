@@ -384,6 +384,7 @@ export const RendererHud = ({
     return getDebugViewsForBackend(activeDebugBackend);
   }, [activeDebugBackend]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const autoImportRequestIdRef = useRef(0);
 
   const setBoundsValue = useCallback((key: string, side: 'min' | 'max', value: number) => {
     setSliderBounds((current: Record<string, SliderBounds>) => {
@@ -583,7 +584,15 @@ export const RendererHud = ({
     return;
   }, [exportPanelSettingsPath, panelSettings]);
 
-  const applyImportedSettings = useCallback((parsed: Partial<SettingsPayload>) => {
+  const applyImportedSettings = useCallback((
+    parsed: Partial<SettingsPayload>,
+    options?: {
+      resetPanelSettings?: boolean;
+      resetSliderBounds?: boolean;
+    },
+  ) => {
+    const resetPanelSettings = options?.resetPanelSettings ?? false;
+    const resetSliderBounds = options?.resetSliderBounds ?? false;
     const legacyLightShafts = (parsed as {
       panelSettings?: { lightShafts?: RendererConfig['emissiveEffects']['lightShafts'] };
     }).panelSettings?.lightShafts;
@@ -611,102 +620,107 @@ export const RendererHud = ({
       setDebugView(parsed.debugView);
     }
     if (parsed.panelSettings) {
-      updatePanelSettings((current) => ({
-        ...current,
+      updatePanelSettings((current) => {
+        const baseSettings = resetPanelSettings ? createDefaultPanelSettings() : current;
+        return {
+        ...baseSettings,
         shadows: {
-          ...current.shadows,
+          ...baseSettings.shadows,
           ...parsed.panelSettings?.shadows,
           directionalTechnique:
             parsed.panelSettings?.shadows?.directionalTechnique ??
             legacyShadowTechnique ??
-            current.shadows.directionalTechnique,
+            baseSettings.shadows.directionalTechnique,
           pointTechnique:
             parsed.panelSettings?.shadows?.pointTechnique ??
             legacyShadowTechnique ??
-            current.shadows.pointTechnique,
+            baseSettings.shadows.pointTechnique,
           spotTechnique:
             parsed.panelSettings?.shadows?.spotTechnique ??
             legacyShadowTechnique ??
-            current.shadows.spotTechnique,
+            baseSettings.shadows.spotTechnique,
           areaTechnique:
             parsed.panelSettings?.shadows?.areaTechnique ??
             legacyShadowTechnique ??
-            current.shadows.areaTechnique,
+            baseSettings.shadows.areaTechnique,
         },
         ambientOcclusion: {
-          ...current.ambientOcclusion,
+          ...baseSettings.ambientOcclusion,
           ...parsed.panelSettings?.ambientOcclusion,
         },
         clustered: {
-          ...current.clustered,
+          ...baseSettings.clustered,
           ...parsed.panelSettings?.clustered,
         },
         lights: {
-          ...current.lights,
+          ...baseSettings.lights,
           ...parsed.panelSettings?.lights,
         },
         bloom: {
-          ...current.bloom,
+          ...baseSettings.bloom,
           ...parsed.panelSettings?.bloom,
         },
         emissiveEffects: {
-          ...current.emissiveEffects,
+          ...baseSettings.emissiveEffects,
           ...parsed.panelSettings?.emissiveEffects,
           lightShafts: {
-            ...current.emissiveEffects.lightShafts,
+            ...baseSettings.emissiveEffects.lightShafts,
             ...legacyLightShafts,
             ...parsed.panelSettings?.emissiveEffects?.lightShafts,
           },
         },
         screenSpaceReflections: {
-          ...current.screenSpaceReflections,
+          ...baseSettings.screenSpaceReflections,
           ...parsed.panelSettings?.screenSpaceReflections,
         },
         depthOfField: {
-          ...current.depthOfField,
+          ...baseSettings.depthOfField,
           ...parsed.panelSettings?.depthOfField,
         },
         colorGrading: {
-          ...current.colorGrading,
+          ...baseSettings.colorGrading,
           ...parsed.panelSettings?.colorGrading,
         },
         motionBlur: {
-          ...current.motionBlur,
+          ...baseSettings.motionBlur,
           ...parsed.panelSettings?.motionBlur,
         },
         fog: {
-          ...current.fog,
+          ...baseSettings.fog,
           ...parsed.panelSettings?.fog,
         },
         environment: {
-          ...current.environment,
+          ...baseSettings.environment,
           ...parsed.panelSettings?.environment,
         },
         globalIllumination: {
-          ...current.globalIllumination,
+          ...baseSettings.globalIllumination,
           ...parsed.panelSettings?.globalIllumination,
           keyLightAzimuthDeg:
             parsed.panelSettings?.globalIllumination?.keyLightAzimuthDeg ??
             legacyKeyLightAzimuthDeg ??
-            current.globalIllumination.keyLightAzimuthDeg,
+            baseSettings.globalIllumination.keyLightAzimuthDeg,
           keyLightElevationDeg:
             parsed.panelSettings?.globalIllumination?.keyLightElevationDeg ??
             legacyKeyLightElevationDeg ??
-            current.globalIllumination.keyLightElevationDeg,
+            baseSettings.globalIllumination.keyLightElevationDeg,
         },
         visibility: {
-          ...current.visibility,
+          ...baseSettings.visibility,
           ...parsed.panelSettings?.visibility,
         },
         webgl2: {
-          ...current.webgl2,
+          ...baseSettings.webgl2,
           ...parsed.panelSettings?.webgl2,
         },
-      }));
+      };
+      });
     }
     if (parsed.sliderBounds) {
       setSliderBounds((current: Record<string, SliderBounds>) => {
-        const next: Record<string, SliderBounds> = { ...current };
+        const next: Record<string, SliderBounds> = resetSliderBounds
+          ? { ...DEFAULT_SLIDER_BOUNDS }
+          : { ...current };
         for (const [key, defaultBounds] of Object.entries(DEFAULT_SLIDER_BOUNDS)) {
           const incoming = parsed.sliderBounds?.[key];
           if (!incoming) {
@@ -741,29 +755,88 @@ export const RendererHud = ({
     if (!autoImportSettingsUrl) {
       return;
     }
-    let cancelled = false;
-    void fetch(autoImportSettingsUrl, { cache: 'no-store' })
-      .then((response) => {
-        if (!response.ok) {
-          return null;
-        }
-        return response.json() as Promise<Partial<SettingsPayload>>;
-      })
-      .then((parsed) => {
-        if (cancelled || !parsed) {
-          return;
-        }
-        applyImportedSettings(parsed);
-      })
-      .catch(() => {
-        // Ignore missing or invalid per-example settings files.
+    const requestId = autoImportRequestIdRef.current + 1;
+    autoImportRequestIdRef.current = requestId;
+    const abortController = new AbortController();
+    setDebugView('off');
+    setPanelSettings(createDefaultPanelSettings());
+    setSliderBounds({ ...DEFAULT_SLIDER_BOUNDS });
+
+    const fetchAndParse = async (url: string, cache: RequestCache): Promise<Partial<SettingsPayload> | null> => {
+      const response = await fetch(url, {
+        cache,
+        signal: abortController.signal,
       });
+      if (!response.ok) {
+        throw new Error(`Settings import failed (${response.status}) for ${url}`);
+      }
+      return response.json() as Promise<Partial<SettingsPayload>>;
+    };
+
+    const toFallbackUrl = (url: string): string | null => {
+      const [path, query] = url.split('?');
+      const fallbackPath = path.replace(/\.(webgpu|webgl2)\.json$/i, '.json');
+      if (fallbackPath === path) {
+        return null;
+      }
+      return query ? `${fallbackPath}?${query}` : fallbackPath;
+    };
+
+    void (async () => {
+      let parsed: Partial<SettingsPayload> | null = null;
+      const fallbackUrl = toFallbackUrl(autoImportSettingsUrl);
+      const candidateUrls = fallbackUrl
+        ? [autoImportSettingsUrl, fallbackUrl]
+        : [autoImportSettingsUrl];
+
+      for (const candidateUrl of candidateUrls) {
+        try {
+          parsed = await fetchAndParse(candidateUrl, 'no-store');
+          break;
+        } catch {
+          // Try next candidate.
+        }
+      }
+
+      if (!parsed) {
+        for (const candidateUrl of candidateUrls) {
+          try {
+            const retrySeparator = candidateUrl.includes('?') ? '&' : '?';
+            const retryUrl = `${candidateUrl}${retrySeparator}retry=${Date.now()}`;
+            parsed = await fetchAndParse(retryUrl, 'reload');
+            break;
+          } catch {
+            // Try next candidate.
+          }
+        }
+      }
+
+      if (!parsed) {
+        if (!abortController.signal.aborted) {
+          console.warn('Renderer HUD auto-import failed. Keeping defaults.', {
+            requestedUrl: autoImportSettingsUrl,
+            fallbackUrl,
+          });
+        }
+        return;
+      }
+
+      if (abortController.signal.aborted || autoImportRequestIdRef.current !== requestId || !parsed) {
+        return;
+      }
+
+      applyImportedSettings(parsed, {
+        resetPanelSettings: true,
+        resetSliderBounds: true,
+      });
+    })();
+
     return () => {
-      cancelled = true;
+      abortController.abort();
     };
   }, [applyImportedSettings, autoImportSettingsUrl]);
 
-  const rendererConfig = useMemo(() => {
+  const computedRendererConfig = useMemo(() => {
     const isWebGl2Backend = displayedActiveBackend === 'webgl2';
 
     return createRendererConfig('custom', {
@@ -865,8 +938,8 @@ export const RendererHud = ({
   const isWebGl2Backend = displayedActiveBackend === 'webgl2';
 
   useEffect(() => {
-    onRendererConfigChange(rendererConfig);
-  }, [onRendererConfigChange, rendererConfig]);
+    onRendererConfigChange(computedRendererConfig);
+  }, [computedRendererConfig, onRendererConfigChange]);
 
   useEffect(() => {
     setDisplayedActiveBackend(activeRenderBackend ?? renderBackend);
