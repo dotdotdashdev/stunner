@@ -608,8 +608,10 @@ struct SceneOut {
   let rawTangent = normalize(in.worldTangent);
   let tangent = normalize(rawTangent - N * dot(rawTangent, N));
   let bitangent = normalize(cross(N, tangent) * in.tangentSign);
+  let useNormalMap = clamp(material.shadowFlags.z, 0.0, 1.0);
   let sampledNormal = textureSample(normalTex, baseColorSamp, textureUv).xyz * 2.0 - vec3f(1.0);
-  N = normalize(tangent * sampledNormal.x + bitangent * sampledNormal.y + N * sampledNormal.z);
+  let mappedNormal = normalize(tangent * sampledNormal.x + bitangent * sampledNormal.y + N * sampledNormal.z);
+  N = normalize(mix(N, mappedNormal, step(0.5, useNormalMap)));
 
   let V = normalize(frame.cameraPosition - in.worldPos);
   let baseSample = textureSample(baseColorTex, baseColorSamp, textureUv);
@@ -1312,6 +1314,7 @@ struct SceneOut {
   let effectiveTransparent = max(material.transparent, instanceMaterial.pbrFlags.w);
   let effectiveReceivesShadows = max(material.shadowFlags.x, instanceMaterial.shadowFlags.x);
   let effectiveBaseColorLayer = max(0.0, material.shadowFlags.y + instanceMaterial.shadowFlags.y);
+  let effectiveUseNormalMap = max(material.shadowFlags.z, instanceMaterial.shadowFlags.z);
   let effectiveClearCoatFactor = clamp(max(material.extensionParams.x, instanceMaterial.extensionParams.x), 0.0, 2.0);
   let effectiveClearCoatRoughness = clamp(max(material.extensionParams.y, instanceMaterial.extensionParams.y), 0.0, 1.0);
   let effectiveAnisotropyStrength = clamp(material.extensionParams.z * instanceMaterial.extensionParams.z, 0.0, 1.0);
@@ -1332,7 +1335,8 @@ struct SceneOut {
   let tangent = normalize(rawTangent - N * dot(rawTangent, N));
   let bitangent = normalize(cross(N, tangent) * in.tangentSign);
   let sampledNormal = textureSample(normalTex, baseColorSamp, textureUv).xyz * 2.0 - vec3f(1.0);
-  N = normalize(tangent * sampledNormal.x + bitangent * sampledNormal.y + N * sampledNormal.z);
+  let mappedNormal = normalize(tangent * sampledNormal.x + bitangent * sampledNormal.y + N * sampledNormal.z);
+  N = normalize(mix(N, mappedNormal, step(0.5, clamp(effectiveUseNormalMap, 0.0, 1.0))));
 
   let V = normalize(frame.cameraPosition - in.worldPos);
   let baseColorLayer = clamp(
@@ -5362,17 +5366,17 @@ export class WebGpuPostGraph {
 
       packed[base + 16] = material.receivesShadows ? 1 : 0;
       packed[base + 17] = Math.max(0, material.textureArrayLayers?.baseColor ?? 0);
-      packed[base + 18] = material.clearCoatFactor ?? 0;
-      packed[base + 19] = material.clearCoatRoughness ?? 0;
-      packed[base + 20] = material.anisotropyStrength ?? 0;
-      packed[base + 21] = material.anisotropyRotation ?? 0;
+      packed[base + 18] = material.textures.normal || material.textureIds?.normal ? 1 : 0;
+      packed[base + 19] = 0;
+      packed[base + 20] = material.clearCoatFactor ?? 0;
+      packed[base + 21] = material.clearCoatRoughness ?? 0;
+      packed[base + 22] = material.anisotropyStrength ?? 0;
+      packed[base + 23] = material.anisotropyRotation ?? 0;
 
-      packed[base + 22] = material.refractionStrength ?? 1;
-      packed[base + 23] = material.ior ?? 1.5;
-      packed[base + 24] = material.refractionSteps ?? 6;
-      packed[base + 25] = material.refractionDepthBias ?? 0.0015;
-      packed[base + 26] = 0;
-      packed[base + 27] = 0;
+      packed[base + 24] = material.refractionStrength ?? 1;
+      packed[base + 25] = material.ior ?? 1.5;
+      packed[base + 26] = material.refractionSteps ?? 6;
+      packed[base + 27] = material.refractionDepthBias ?? 0.0015;
     }
 
     return packed;
@@ -5384,9 +5388,10 @@ export class WebGpuPostGraph {
       material.uvScaleOffset[0], material.uvScaleOffset[1], material.uvScaleOffset[2], material.uvScaleOffset[3],
       material.emissive[0], material.emissive[1], material.emissive[2], material.emissiveIntensity,
       material.metallic, material.roughness, material.twoSided ? 1 : 0, material.transparent ? 1 : 0,
-      material.receivesShadows ? 1 : 0, 0, material.clearCoatFactor ?? 0, material.clearCoatRoughness ?? 0,
+      material.receivesShadows ? 1 : 0, 0, material.textures.normal || material.textureIds?.normal ? 1 : 0, 0,
+      material.clearCoatFactor ?? 0, material.clearCoatRoughness ?? 0,
       material.anisotropyStrength ?? 0, material.anisotropyRotation ?? 0, material.refractionStrength ?? 1, material.ior ?? 1.5,
-      material.refractionSteps ?? 6, material.refractionDepthBias ?? 0.0015, 0, 0,
+      material.refractionSteps ?? 6, material.refractionDepthBias ?? 0.0015,
     ]);
   }
 
