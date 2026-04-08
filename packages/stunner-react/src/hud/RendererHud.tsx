@@ -1554,7 +1554,7 @@ export const RendererHud = ({
         <DisclosureSummary label="Shadows" onExport={() => { void exportDisclosure('Shadows'); }} />
         <div className="disclosure-content">
           {isWebGl2Backend ? (
-            <small className="capability-note">Approximate shadow technique is unavailable on the WebGL2 deferred fallback path.</small>
+            <small className="capability-note">Approximate shadow technique is unavailable on WebGL2 deferred fallback path.</small>
           ) : null}
           <label className="checkbox-row">
             <input
