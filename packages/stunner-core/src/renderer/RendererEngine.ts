@@ -1,8 +1,6 @@
 import { createRendererConfig, type RendererConfig } from './config/RendererConfig';
 import { Camera } from '../camera/Camera';
 import { RendererMetricsStore, type FrameMetrics } from './metrics/RendererMetrics';
-import { PostProcessingGraph } from './post/PostProcessingGraph';
-import { WebGl2PreviewRenderer } from './webgl/WebGl2PreviewRenderer';
 import { WebGl2DeferredPipeline, type WebGl2InjectionStage } from './webgl2/WebGl2DeferredPipeline';
 import {
   WebGpuPostGraph,
@@ -67,10 +65,8 @@ export class RendererEngine {
   private resizeObserver: ResizeObserver | null = null;
   private readonly metrics = new RendererMetricsStore();
   private scene: RenderScene | null = null;
-  private cpuPostGraph: PostProcessingGraph | null = null;
   private webGpuPostGraph: WebGpuPostGraph | null = null;
   private webGl2DeferredPipeline: WebGl2DeferredPipeline | null = null;
-  private webGl2PreviewRenderer: WebGl2PreviewRenderer | null = null;
   private lastTimestamp = 0;
   private readonly options: RendererEngineOptions;
   private readonly frameHooks: RendererFrameHooks;
@@ -165,16 +161,12 @@ export class RendererEngine {
       if (this.scene) {
         this.webGpuPostGraph.setScene(this.scene);
       }
-      this.cpuPostGraph = null;
       this.webGl2DeferredPipeline = null;
-      this.webGl2PreviewRenderer = null;
     } else {
-      this.cpuPostGraph = new PostProcessingGraph(null);
       this.webGpuPostGraph = null;
       this.webGl2DeferredPipeline = this.gl
         ? new WebGl2DeferredPipeline(this.gl, this.camera, this.options.webGl2Stages)
         : null;
-      this.webGl2PreviewRenderer = this.gl ? new WebGl2PreviewRenderer(this.gl, this.camera) : null;
       this.webGl2DeferredPipeline?.resize(this.canvas.width, this.canvas.height);
     }
     this.animationFrameId = requestAnimationFrame(this.loop);
@@ -193,12 +185,9 @@ export class RendererEngine {
     window.removeEventListener('resize', this.handleWindowResize);
     this.gpu = null;
     this.gl = null;
-    this.cpuPostGraph = null;
     this.webGpuPostGraph = null;
     this.webGl2DeferredPipeline?.dispose();
     this.webGl2DeferredPipeline = null;
-    this.webGl2PreviewRenderer?.dispose();
-    this.webGl2PreviewRenderer = null;
     this.backend = null;
   }
   private async initializeBackend(): Promise<boolean> {
@@ -390,7 +379,7 @@ export class RendererEngine {
     if (this.backend === 'webgpu' && this.webGpuPostGraph) {
       return this.webGpuPostGraph.render(effectiveConfig, timeSeconds, deltaTimeMs, this.frameIndex);
     }
-    if (this.backend === 'webgl2' && this.gl && this.cpuPostGraph) {
+    if (this.backend === 'webgl2' && this.gl) {
       if (this.webGl2DeferredPipeline) {
         try {
           return this.webGl2DeferredPipeline.render(
@@ -401,36 +390,20 @@ export class RendererEngine {
             this.frameIndex,
           );
         } catch (error: unknown) {
-          console.warn('[RendererEngine] WebGL2 deferred pipeline failed; falling back to preview path.', error);
+          console.warn('[RendererEngine] WebGL2 deferred pipeline failed; falling back to clear path.', error);
         }
       }
 
-      if (this.webGl2PreviewRenderer) {
-        try {
-          return this.webGl2PreviewRenderer.render(this.scene, effectiveConfig);
-        } catch (error: unknown) {
-          console.warn('[RendererEngine] WebGL2 scene renderer failed; falling back to CPU clear path.', error);
-        }
-      }
-
-      const pipeline = this.cpuPostGraph.execute(effectiveConfig, this.frameIndex, deltaTimeMs, {
-        lights: this.scene?.lights ?? [],
-        timeSeconds,
-        viewportWidth: this.canvas.width,
-        viewportHeight: this.canvas.height,
-        cameraLocation: this.camera.getLocation(),
-        cameraForward: this.camera.forwardDir(),
-        shadowOcclusionHint: this.estimateSceneShadowOcclusionHint(),
-      });
       const clearStart = performance.now();
-      this.gl.clearColor(pipeline.finalColor[0], pipeline.finalColor[1], pipeline.finalColor[2], 1);
+      const clearColor = effectiveConfig.environment.skyColorAboveHorizon;
+      this.gl.clearColor(clearColor[0], clearColor[1], clearColor[2], 1);
       this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-      const timings = [...pipeline.timings];
-      timings.push({
+      return [
+        {
         passName: 'final-clear',
         cpuTimeMs: performance.now() - clearStart,
-      });
-      return timings;
+        },
+      ];
     }
     return [];
   }
@@ -455,60 +428,4 @@ export class RendererEngine {
     };
   }
 
-  private estimateSceneShadowOcclusionHint(): number {
-    if (!this.scene || this.scene.meshes.length === 0 || !this.config.shadows.enabled) {
-      return 0;
-    }
-
-    let receiverY = Number.POSITIVE_INFINITY;
-    let receiverFound = false;
-    const casters: Array<{ x: number; y: number; z: number; radius: number }> = [];
-
-    for (const mesh of this.scene.meshes) {
-      const transform = mesh.transform;
-      if (!transform) {
-        continue;
-      }
-
-      const x = transform[12];
-      const y = transform[13];
-      const z = transform[14];
-      const scaleX = Math.hypot(transform[0], transform[1], transform[2]);
-      const scaleY = Math.hypot(transform[4], transform[5], transform[6]);
-      const scaleZ = Math.hypot(transform[8], transform[9], transform[10]);
-      const radius = Math.max(0.01, Math.max(scaleX, scaleY, scaleZ));
-
-      const isFlatSurface = scaleY < Math.max(0.08, scaleX * 0.2) && scaleY < Math.max(0.08, scaleZ * 0.2);
-      if (mesh.material.receivesShadows && isFlatSurface && y < receiverY) {
-        receiverY = y;
-        receiverFound = true;
-      }
-
-      if (!mesh.material.transparent && mesh.material.castsShadows) {
-        casters.push({ x, y, z, radius });
-      }
-    }
-
-    if (!receiverFound || casters.length === 0) {
-      return 0;
-    }
-
-    let occlusion = 0;
-    for (const caster of casters) {
-      const height = caster.y - receiverY;
-      if (height <= 0.06) {
-        continue;
-      }
-
-      const cameraDx = this.camera.getLocation()[0] - caster.x;
-      const cameraDz = this.camera.getLocation()[2] - caster.z;
-      const cameraDistance = Math.hypot(cameraDx, cameraDz);
-      const distanceFactor = 1 / (1 + cameraDistance * 0.08);
-      const heightFactor = Math.max(0, 1 - height * 0.22);
-      const sizeFactor = Math.min(1, caster.radius * 0.65);
-      occlusion += heightFactor * sizeFactor * distanceFactor;
-    }
-
-    return Math.max(0, Math.min(1, occlusion * 0.6));
-  }
 }

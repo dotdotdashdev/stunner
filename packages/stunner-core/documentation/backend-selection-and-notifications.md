@@ -47,7 +47,7 @@ Recommended pattern in host app code:
 ## Notes
 
 - Backend selection can differ from requested preference due to capability fallback.
-- WebGL2 now routes through a dedicated deferred fallback pipeline (`renderer/webgl2/`) and keeps the legacy preview renderer as a safety fallback during rollout.
+- WebGL2 now routes through a dedicated deferred fallback pipeline (`renderer/webgl2/`) as the sole active runtime path.
 - The WebGL2 fallback path intentionally does not support compute-driven `gpuExternal` draw sources.
 - Feature parity is approximate, not exact. WebGL2 is intentionally a non-SSR pipeline; `screenSpaceReflections` should be treated as WebGPU-only.
 - For WebGL2 glass-like surfaces, use transparent alpha + Fresnel refraction material tuning as the fallback path.

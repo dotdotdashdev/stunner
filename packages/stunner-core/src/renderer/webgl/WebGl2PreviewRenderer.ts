@@ -5,6 +5,9 @@ import type { RenderScene, Mat4, SceneInstancedMesh } from '../mesh/SceneTypes';
 import type { PbrMaterial } from '../mesh/MaterialTypes';
 import type { MeshGeometry } from '../mesh/MeshTypes';
 
+// DEPRECATED: Legacy forward preview renderer retained only for historical reference.
+// Active WebGL2 runtime rendering uses renderer/webgl2/WebGl2DeferredPipeline.
+
 type CachedGeometry = {
   vertexBuffer: WebGLBuffer;
   indexBuffer: WebGLBuffer;

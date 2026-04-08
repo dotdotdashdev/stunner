@@ -10,6 +10,7 @@ import { buildSpotPointShadowAtlasPlan } from '../../shadows/SpotPointShadowMapp
 import { getUniformLocation, linkProgram } from '../WebGl2ShaderLib';
 import { SHADOW_FRAGMENT_SHADER } from '../shaders/shadow.frag.glsl';
 import { SHADOW_VERTEX_SHADER } from '../shaders/shadow.vert.glsl';
+import { SHADOW_INSTANCED_VERTEX_SHADER } from '../shaders/shadow-instanced.vert.glsl';
 
 type CachedGeometry = {
   vao: WebGLVertexArrayObject;
@@ -22,6 +23,16 @@ type CachedGeometry = {
 type Uniforms = {
   lightViewProjection: WebGLUniformLocation;
   model: WebGLUniformLocation;
+};
+
+type InstancedUniforms = {
+  lightViewProjection: WebGLUniformLocation;
+};
+
+type CachedInstanceTransforms = {
+  buffer: WebGLBuffer;
+  count: number;
+  data: Float32Array;
 };
 
 export type DirectionalCascadeRender = {
@@ -186,10 +197,14 @@ const clamp = (value: number, min: number, max: number): number => {
 export class ShadowAtlasPass {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
+  private readonly instancedProgram: WebGLProgram;
   private readonly uniforms: Uniforms;
+  private readonly instancedUniforms: InstancedUniforms;
 
   private readonly geometryCache = new WeakMap<MeshGeometry, CachedGeometry>();
+  private readonly instanceTransformCache = new WeakMap<SceneInstancedMesh, CachedInstanceTransforms>();
   private readonly allocatedGeometry = new Set<CachedGeometry>();
+  private readonly allocatedInstanceTransforms = new Set<CachedInstanceTransforms>();
 
   private directionalFramebuffer: WebGLFramebuffer | null = null;
   private directionalDepthTexture: WebGLTexture | null = null;
@@ -202,13 +217,18 @@ export class ShadowAtlasPass {
 
   private directionalCascades: DirectionalCascadeRender[] = [];
   private pointSpotEntries: SpotPointShadowRenderEntry[] = [];
+  private currentLightViewProjection: Float32Array | null = null;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = linkProgram(gl, SHADOW_VERTEX_SHADER, SHADOW_FRAGMENT_SHADER);
+    this.instancedProgram = linkProgram(gl, SHADOW_INSTANCED_VERTEX_SHADER, SHADOW_FRAGMENT_SHADER);
     this.uniforms = {
       lightViewProjection: getUniformLocation(gl, this.program, 'uLightViewProjection'),
       model: getUniformLocation(gl, this.program, 'uModel'),
+    };
+    this.instancedUniforms = {
+      lightViewProjection: getUniformLocation(gl, this.instancedProgram, 'uLightViewProjection'),
     };
   }
 
@@ -274,6 +294,10 @@ export class ShadowAtlasPass {
       gl.deleteBuffer(cached.indexBuffer);
     }
     this.allocatedGeometry.clear();
+    for (const cached of this.allocatedInstanceTransforms) {
+      gl.deleteBuffer(cached.buffer);
+    }
+    this.allocatedInstanceTransforms.clear();
 
     if (this.directionalFramebuffer) {
       gl.deleteFramebuffer(this.directionalFramebuffer);
@@ -292,6 +316,7 @@ export class ShadowAtlasPass {
       this.atlasDepthTexture = null;
     }
     gl.deleteProgram(this.program);
+    gl.deleteProgram(this.instancedProgram);
   }
 
   private renderDirectionalCascades(scene: RenderScene, config: RendererConfig, camera: Camera): void {
@@ -354,6 +379,7 @@ export class ShadowAtlasPass {
         cascadeHeight,
       );
       gl.uniformMatrix4fv(this.uniforms.lightViewProjection, false, cascade.lightViewProjection);
+      this.currentLightViewProjection = cascade.lightViewProjection;
       this.drawShadowCasters(scene);
     }
   }
@@ -426,11 +452,12 @@ export class ShadowAtlasPass {
 
       gl.viewport(slot.x, slot.y, slot.size, slot.size);
       gl.uniformMatrix4fv(this.uniforms.lightViewProjection, false, lightViewProjection);
+      this.currentLightViewProjection = lightViewProjection;
       this.drawShadowCasters(scene);
 
       this.pointSpotEntries.push({
         lightId: light.id,
-        projection: slot.request.projection,
+        projection: slot.request.projection === 'spot' ? 'spot' : 'point-face',
         faceIndex: slot.request.faceIndex,
         lightViewProjection,
         uvRect: [
@@ -459,6 +486,10 @@ export class ShadowAtlasPass {
       if (instancedMesh.drawSource?.mode === 'gpuExternal') {
         continue;
       }
+      if (this.canBatchInstancedMesh(instancedMesh)) {
+        this.drawGeometryInstanced(instancedMesh);
+        continue;
+      }
       const count = instancedMesh.instanceTransforms.length;
       for (let index = 0; index < count; index += 1) {
         const material = selectMaterialForInstance(instancedMesh, index);
@@ -477,6 +508,78 @@ export class ShadowAtlasPass {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cached.indexBuffer);
     gl.uniformMatrix4fv(this.uniforms.model, false, model);
     gl.drawElements(gl.TRIANGLES, cached.indexCount, gl.UNSIGNED_INT, 0);
+  }
+
+  private canBatchInstancedMesh(instancedMesh: SceneInstancedMesh): boolean {
+    const usesMaterialTable = Boolean(instancedMesh.instanceMaterials && instancedMesh.instanceMaterials.length > 0);
+    const usesMaterialIndices = Boolean(instancedMesh.instanceMaterialIndices && instancedMesh.instanceMaterialIndices.length > 0);
+    if (usesMaterialTable || usesMaterialIndices) {
+      return false;
+    }
+    return !instancedMesh.material.transparent && instancedMesh.material.castsShadows;
+  }
+
+  private drawGeometryInstanced(instancedMesh: SceneInstancedMesh): void {
+    const gl = this.gl;
+    const cachedGeometry = this.getOrCreateGeometry(instancedMesh.geometry);
+    const cachedTransforms = this.getOrCreateInstanceTransforms(instancedMesh);
+    if (cachedTransforms.count <= 0) {
+      return;
+    }
+
+    gl.useProgram(this.instancedProgram);
+    if (this.currentLightViewProjection) {
+      gl.uniformMatrix4fv(this.instancedUniforms.lightViewProjection, false, this.currentLightViewProjection);
+    }
+
+    gl.bindVertexArray(cachedGeometry.vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cachedGeometry.indexBuffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cachedTransforms.buffer);
+    for (let column = 0; column < 4; column += 1) {
+      const location = 3 + column;
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, 4, gl.FLOAT, false, 64, column * 16);
+      gl.vertexAttribDivisor(location, 1);
+    }
+
+    gl.drawElementsInstanced(gl.TRIANGLES, cachedGeometry.indexCount, gl.UNSIGNED_INT, 0, cachedTransforms.count);
+
+    for (let column = 0; column < 4; column += 1) {
+      gl.vertexAttribDivisor(3 + column, 0);
+    }
+
+    gl.useProgram(this.program);
+  }
+
+  private getOrCreateInstanceTransforms(instancedMesh: SceneInstancedMesh): CachedInstanceTransforms {
+    const requiredCount = instancedMesh.instanceTransforms.length;
+    const requiredFloats = requiredCount * 16;
+    let cached = this.instanceTransformCache.get(instancedMesh);
+    if (!cached) {
+      const buffer = this.createBuffer();
+      cached = {
+        buffer,
+        count: 0,
+        data: new Float32Array(Math.max(16, requiredFloats)),
+      };
+      this.instanceTransformCache.set(instancedMesh, cached);
+      this.allocatedInstanceTransforms.add(cached);
+    }
+
+    if (cached.data.length < requiredFloats) {
+      cached.data = new Float32Array(requiredFloats);
+    }
+
+    for (let index = 0; index < requiredCount; index += 1) {
+      const transform = instancedMesh.instanceTransforms[index] ?? IDENTITY_MAT4;
+      cached.data.set(transform, index * 16);
+    }
+    cached.count = requiredCount;
+
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, cached.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, cached.data.subarray(0, requiredFloats), gl.DYNAMIC_DRAW);
+    return cached;
   }
 
   private recreateDirectionalResources(): void {

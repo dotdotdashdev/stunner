@@ -8,7 +8,6 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - `packages/stunner-core/src/renderer/webgl2/WebGl2DeferredPipeline.ts`
 - `packages/stunner-core/src/renderer/webgl2/WebGl2ResourceManager.ts`
 - `packages/stunner-core/src/renderer/webgl/WebGl2PreviewRenderer.ts` (transition fallback only)
-- Plan: `packages/stunner-core/documentation/webgl2-deferred-pipeline-plan.md`
 
 ## Current status
 
@@ -34,6 +33,8 @@ Agent target: understand the bespoke WebGL2 fallback pipeline and how it differs
 - Phase 5 foundation is active: `CompositePass` applies fog, environment sky, key light source disk, and color grading/tonemapping for final WebGL2 scene output.
 - Phase 6 foundation is active: `AntiAliasingPass` applies FXAA when `webgl2.antiAliasing` is set to `fxaa`.
 - Phase 7 foundation is active: deferred and post passes respect `webgl2.renderScale` for internal resolution, then present to full canvas.
+- Phase 10 foundation is active: eligible CPU-packed instanced meshes use instanced draws in G-buffer and shadow passes to reduce draw calls.
+- Phase 11 foundation is active: WebGL2 runtime uses deferred pipeline as the sole active path; legacy preview renderer is retained as deprecated reference only.
 - Emissive trails now use a temporal accumulation history buffer (ping-pong) driven by `emissiveEffects.trailLength`, instead of single-frame blur-only composition.
 - Light shafts now use projected key-light screen UV derived from camera view-projection and active directional light/config direction, replacing the fixed placeholder UV.
 - SSAO depth relation was corrected to occlude only when neighbor samples are closer than the center sample; this prevents whole-scene darkening in large enclosed scenes (for example Sponza).

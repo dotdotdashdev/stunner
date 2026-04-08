@@ -966,7 +966,7 @@ export const RendererHud = ({
             setDebugView(nextDebugView);
           }}
         >
-          {availableDebugViews.map((view) => (
+          {availableDebugViews.map((view: DebugView) => (
             <option key={view} value={view}>
               {view}
             </option>

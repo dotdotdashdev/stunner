@@ -7,6 +7,7 @@ import { VERTEX_STRIDE_BYTES } from '../../mesh/MeshTypes';
 import { linkProgram, getUniformLocation } from '../WebGl2ShaderLib';
 import { GBUFFER_FRAGMENT_SHADER } from '../shaders/gbuffer.frag.glsl';
 import { GBUFFER_VERTEX_SHADER } from '../shaders/gbuffer.vert.glsl';
+import { GBUFFER_INSTANCED_VERTEX_SHADER } from '../shaders/gbuffer-instanced.vert.glsl';
 
 type CachedGeometry = {
   vao: WebGLVertexArrayObject;
@@ -33,6 +34,14 @@ type GBufferUniforms = {
   baseColorTexture: WebGLUniformLocation;
 };
 
+type GBufferInstancedUniforms = Omit<GBufferUniforms, 'model'>;
+
+type CachedInstanceTransforms = {
+  buffer: WebGLBuffer;
+  count: number;
+  data: Float32Array;
+};
+
 const IDENTITY_MAT4: Mat4 = new Float32Array([
   1, 0, 0, 0,
   0, 1, 0, 0,
@@ -53,10 +62,14 @@ const selectMaterialForInstance = (instancedMesh: SceneInstancedMesh, instanceIn
 export class GBufferPass {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
+  private readonly instancedProgram: WebGLProgram;
   private readonly uniforms: GBufferUniforms;
+  private readonly instancedUniforms: GBufferInstancedUniforms;
 
   private readonly geometryCache = new WeakMap<MeshGeometry, CachedGeometry>();
+  private readonly instanceTransformCache = new WeakMap<SceneInstancedMesh, CachedInstanceTransforms>();
   private readonly allocatedGeometry = new Set<CachedGeometry>();
+  private readonly allocatedInstanceTransforms = new Set<CachedInstanceTransforms>();
   private readonly textureCache = new Map<string, CachedTexture>();
 
   private readonly fallbackWhiteTexture: WebGLTexture;
@@ -70,6 +83,7 @@ export class GBufferPass {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.program = linkProgram(gl, GBUFFER_VERTEX_SHADER, GBUFFER_FRAGMENT_SHADER);
+    this.instancedProgram = linkProgram(gl, GBUFFER_INSTANCED_VERTEX_SHADER, GBUFFER_FRAGMENT_SHADER);
     this.uniforms = {
       viewProjection: getUniformLocation(gl, this.program, 'uViewProjection'),
       model: getUniformLocation(gl, this.program, 'uModel'),
@@ -81,6 +95,17 @@ export class GBufferPass {
       transparent: getUniformLocation(gl, this.program, 'uTransparent'),
       useBaseColorTexture: getUniformLocation(gl, this.program, 'uUseBaseColorTexture'),
       baseColorTexture: getUniformLocation(gl, this.program, 'uBaseColorTexture'),
+    };
+    this.instancedUniforms = {
+      viewProjection: getUniformLocation(gl, this.instancedProgram, 'uViewProjection'),
+      uvScaleOffset: getUniformLocation(gl, this.instancedProgram, 'uUvScaleOffset'),
+      baseColor: getUniformLocation(gl, this.instancedProgram, 'uBaseColor'),
+      emissive: getUniformLocation(gl, this.instancedProgram, 'uEmissive'),
+      roughness: getUniformLocation(gl, this.instancedProgram, 'uRoughness'),
+      metallic: getUniformLocation(gl, this.instancedProgram, 'uMetallic'),
+      transparent: getUniformLocation(gl, this.instancedProgram, 'uTransparent'),
+      useBaseColorTexture: getUniformLocation(gl, this.instancedProgram, 'uUseBaseColorTexture'),
+      baseColorTexture: getUniformLocation(gl, this.instancedProgram, 'uBaseColorTexture'),
     };
 
     const fallbackWhiteTexture = gl.createTexture();
@@ -148,6 +173,10 @@ export class GBufferPass {
         if (instancedMesh.drawSource?.mode === 'gpuExternal') {
           continue;
         }
+        if (this.canBatchInstancedMesh(instancedMesh, false)) {
+          this.drawInstancedMesh(scene, instancedMesh, false, camera);
+          continue;
+        }
         const instanceCount = instancedMesh.instanceTransforms.length;
         for (let index = 0; index < instanceCount; index += 1) {
           const material = selectMaterialForInstance(instancedMesh, index);
@@ -176,6 +205,10 @@ export class GBufferPass {
     if (scene.instancedMeshes) {
       for (const instancedMesh of scene.instancedMeshes) {
         if (instancedMesh.drawSource?.mode === 'gpuExternal') {
+          continue;
+        }
+        if (this.canBatchInstancedMesh(instancedMesh, true)) {
+          this.drawInstancedMesh(scene, instancedMesh, true, camera);
           continue;
         }
         const instanceCount = instancedMesh.instanceTransforms.length;
@@ -221,6 +254,10 @@ export class GBufferPass {
       gl.deleteBuffer(cached.indexBuffer);
     }
     this.allocatedGeometry.clear();
+    for (const cached of this.allocatedInstanceTransforms) {
+      gl.deleteBuffer(cached.buffer);
+    }
+    this.allocatedInstanceTransforms.clear();
 
     for (const cached of this.textureCache.values()) {
       gl.deleteTexture(cached.texture);
@@ -244,6 +281,7 @@ export class GBufferPass {
 
     gl.deleteTexture(this.fallbackWhiteTexture);
     gl.deleteProgram(this.program);
+    gl.deleteProgram(this.instancedProgram);
   }
 
   private recreateFramebuffer(): void {
@@ -395,6 +433,118 @@ export class GBufferPass {
     }
 
     gl.drawElements(gl.TRIANGLES, cachedGeometry.indexCount, gl.UNSIGNED_INT, 0);
+  }
+
+  private canBatchInstancedMesh(instancedMesh: SceneInstancedMesh, transparent: boolean): boolean {
+    const usesMaterialTable = Boolean(instancedMesh.instanceMaterials && instancedMesh.instanceMaterials.length > 0);
+    const usesMaterialIndices = Boolean(instancedMesh.instanceMaterialIndices && instancedMesh.instanceMaterialIndices.length > 0);
+    if (usesMaterialTable || usesMaterialIndices) {
+      return false;
+    }
+    return instancedMesh.material.transparent === transparent;
+  }
+
+  private drawInstancedMesh(
+    scene: RenderScene,
+    instancedMesh: SceneInstancedMesh,
+    transparent: boolean,
+    camera: Camera,
+  ): void {
+    const gl = this.gl;
+    const material = instancedMesh.material;
+    const cachedGeometry = this.getOrCreateGeometry(instancedMesh.geometry);
+    const cachedTransforms = this.getOrCreateInstanceTransforms(instancedMesh);
+    if (cachedTransforms.count <= 0) {
+      return;
+    }
+
+    gl.useProgram(this.instancedProgram);
+    gl.uniformMatrix4fv(this.instancedUniforms.viewProjection, false, camera.getViewProjectionMatrix());
+    gl.uniform1i(this.instancedUniforms.baseColorTexture, 0);
+
+    gl.bindVertexArray(cachedGeometry.vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cachedGeometry.indexBuffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cachedTransforms.buffer);
+    for (let column = 0; column < 4; column += 1) {
+      const location = 3 + column;
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, 4, gl.FLOAT, false, 64, column * 16);
+      gl.vertexAttribDivisor(location, 1);
+    }
+
+    gl.uniform4f(
+      this.instancedUniforms.baseColor,
+      material.baseColor[0],
+      material.baseColor[1],
+      material.baseColor[2],
+      material.baseColor[3],
+    );
+    gl.uniform3f(
+      this.instancedUniforms.emissive,
+      material.emissive[0] * material.emissiveIntensity,
+      material.emissive[1] * material.emissiveIntensity,
+      material.emissive[2] * material.emissiveIntensity,
+    );
+    gl.uniform4f(
+      this.instancedUniforms.uvScaleOffset,
+      material.uvScaleOffset[0],
+      material.uvScaleOffset[1],
+      material.uvScaleOffset[2],
+      material.uvScaleOffset[3],
+    );
+    gl.uniform1f(this.instancedUniforms.roughness, material.roughness);
+    gl.uniform1f(this.instancedUniforms.metallic, material.metallic);
+    gl.uniform1f(this.instancedUniforms.transparent, transparent ? 1 : 0);
+
+    const textureUrl = this.resolveBaseColorTextureUrl(scene, material);
+    const baseColorTexture = textureUrl ? this.getOrCreateTexture(textureUrl) : this.fallbackWhiteTexture;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, baseColorTexture);
+    gl.uniform1f(this.instancedUniforms.useBaseColorTexture, textureUrl ? 1 : 0);
+
+    if (material.twoSided) {
+      gl.disable(gl.CULL_FACE);
+    } else {
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+    }
+
+    gl.drawElementsInstanced(gl.TRIANGLES, cachedGeometry.indexCount, gl.UNSIGNED_INT, 0, cachedTransforms.count);
+
+    for (let column = 0; column < 4; column += 1) {
+      gl.vertexAttribDivisor(3 + column, 0);
+    }
+  }
+
+  private getOrCreateInstanceTransforms(instancedMesh: SceneInstancedMesh): CachedInstanceTransforms {
+    const requiredCount = instancedMesh.instanceTransforms.length;
+    const requiredFloats = requiredCount * 16;
+    let cached = this.instanceTransformCache.get(instancedMesh);
+    if (!cached) {
+      const buffer = this.createBuffer();
+      cached = {
+        buffer,
+        count: 0,
+        data: new Float32Array(Math.max(16, requiredFloats)),
+      };
+      this.instanceTransformCache.set(instancedMesh, cached);
+      this.allocatedInstanceTransforms.add(cached);
+    }
+
+    if (cached.data.length < requiredFloats) {
+      cached.data = new Float32Array(requiredFloats);
+    }
+
+    for (let index = 0; index < requiredCount; index += 1) {
+      const transform = instancedMesh.instanceTransforms[index] ?? IDENTITY_MAT4;
+      cached.data.set(transform, index * 16);
+    }
+    cached.count = requiredCount;
+
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, cached.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, cached.data.subarray(0, requiredFloats), gl.DYNAMIC_DRAW);
+    return cached;
   }
 
   private resolveBaseColorTextureUrl(scene: RenderScene, material: PbrMaterial): string | null {
