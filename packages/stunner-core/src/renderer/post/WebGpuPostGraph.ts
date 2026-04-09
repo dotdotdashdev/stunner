@@ -164,7 +164,7 @@ type WebGpuPostGraphOptions = {
 
 const MAX_REFLECTION_PROBES = 4;
 const MAX_PLANAR_REFLECTIONS = 2;
-const POST_UNIFORM_FLOAT_COUNT = 148;
+const POST_UNIFORM_FLOAT_COUNT = 152;
 const SCENE_UNIFORM_FLOAT_COUNT = 68;
 const MAX_SHADOW_CASTERS = 256;
 const SHADOW_CASTER_FLOAT_COUNT = MAX_SHADOW_CASTERS * 4;
@@ -235,6 +235,7 @@ struct FrameUniforms {
   ssrEnabled: f32, ssrMaxSteps: f32, ssrMaxDistance: f32, ssrThickness: f32,
   ssrStride: f32, ssrResolve: f32, ssrRoughnessCutoff: f32, reflectionMode: f32,
   reflectionProbeCount: f32, planarReflectionCount: f32, probeReflectionStrength: f32, planarReflectionStrength: f32,
+  reflectionEdgeFadeStart: f32, reflectionEdgeFadeEnd: f32, _padRf0: f32, _padRf1: f32,
   cameraForward: vec3f, _pad8: f32,
   cameraRight: vec3f, _pad9: f32,
   cameraUp: vec3f, _pad10: f32,
@@ -2308,7 +2309,7 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
         continue;
       }
       let attenuation = 1.0 - clamp(distanceToProbe / probeRadius, 0.0, 1.0);
-      let probeWeight =
+      var probeWeight =
         baseProbeWeight *
         attenuation *
         max(0.0, probeTintStrength.w) *
@@ -2316,7 +2317,17 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
       if (probeWeight <= 0.0001) {
         continue;
       }
-      let probeColor = textureSampleLevel(reflectionSceneTex, samp, probeUv, 0.0).xyz * max(vec3f(0.0), probeTintStrength.xyz);
+      let probeEdgeDistance = min(min(probeUv.x, 1.0 - probeUv.x), min(probeUv.y, 1.0 - probeUv.y));
+      let probeEdgeDistance01 = clamp(probeEdgeDistance * 2.0, 0.0, 1.0);
+      let probeEdgeFadeStart = clamp(frame.reflectionEdgeFadeStart, 0.0, 0.999);
+      let probeEdgeFadeEnd = clamp(max(probeEdgeFadeStart + 0.001, frame.reflectionEdgeFadeEnd), 0.001, 1.0);
+      let probeEdgeFade = smoothstep(probeEdgeFadeStart, probeEdgeFadeEnd, probeEdgeDistance01);
+      probeWeight *= probeEdgeFade;
+      if (probeWeight <= 0.0001) {
+        continue;
+      }
+      let probeTint = max(vec3f(0.0), probeTintStrength.xyz);
+      let probeColor = textureSampleLevel(reflectionSceneTex, samp, probeUv, 0.0).xyz * probeTint;
       reflectionAccum += probeColor * probeWeight;
       reflectionWeight += probeWeight;
     }
@@ -2413,6 +2424,12 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   var refractDepth = clamp(baseRefractMat.y, 0.0, 1.0);
   let backgroundDepthBias = max(refractionDepthBias, distortion * 0.65);
   var hitWeight = smoothstep(depthProxy + backgroundDepthBias, depthProxy + backgroundDepthBias * 2.6, refractDepth);
+  let refractEdgeDistance = min(min(refractUv.x, 1.0 - refractUv.x), min(refractUv.y, 1.0 - refractUv.y));
+  let refractEdgeDistance01 = clamp(refractEdgeDistance * 2.0, 0.0, 1.0);
+  let refractEdgeFadeStart = clamp(frame.reflectionEdgeFadeStart, 0.0, 0.999);
+  let refractEdgeFadeEnd = clamp(max(refractEdgeFadeStart + 0.001, frame.reflectionEdgeFadeEnd), 0.001, 1.0);
+  let refractEdgeFade = smoothstep(refractEdgeFadeStart, refractEdgeFadeEnd, refractEdgeDistance01);
+  hitWeight *= refractEdgeFade;
   for (var step = 1; step <= 12; step = step + 1) {
     let stepF = f32(step);
     let t = stepF / 12.0;
@@ -2423,7 +2440,10 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
     );
     let marchDepth = clamp(textureSample(matTex, samp, marchUv).y, 0.0, 1.0);
     let marchBias = backgroundDepthBias * (0.75 + t * 1.5);
-    let marchHit = smoothstep(depthProxy + marchBias, depthProxy + marchBias * 2.4, marchDepth) * stepMask;
+    let marchEdgeDistance = min(min(marchUv.x, 1.0 - marchUv.x), min(marchUv.y, 1.0 - marchUv.y));
+    let marchEdgeDistance01 = clamp(marchEdgeDistance * 2.0, 0.0, 1.0);
+    let marchEdgeFade = smoothstep(refractEdgeFadeStart, refractEdgeFadeEnd, marchEdgeDistance01);
+    let marchHit = smoothstep(depthProxy + marchBias, depthProxy + marchBias * 2.4, marchDepth) * stepMask * marchEdgeFade;
     let capture = (1.0 - hitWeight) * marchHit;
     refractUv = mix(refractUv, marchUv, capture);
     refractDepth = mix(refractDepth, marchDepth, capture);
@@ -2431,7 +2451,7 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   }
   let refracted = textureSample(motionTex, samp, refractUv).xyz;
   let thickness = clamp((refractDepth - depthProxy) / max(0.001, 1.0 - depthProxy), 0.0, 1.0);
-  let backgroundMask = hitWeight * smoothstep(0.0015, 0.1, refractDepth - depthProxy) * smoothstep(0.004, 0.32, thickness);
+  let backgroundMask = hitWeight * smoothstep(0.0015, 0.1, refractDepth - depthProxy) * smoothstep(0.004, 0.32, thickness) * refractEdgeFade;
   let metallicReflectionBoost = metallic * (1.0 - transmission);
   let dielectricGlassMask = smoothstep(0.18, 0.9, transmission) * (1.0 - metallic);
   let dielectricGlassReflectivity = dielectricGlassMask * (0.06 + fresnelPow * 0.16) * (1.0 - roughness * 0.45);
@@ -3163,6 +3183,13 @@ export class WebGpuPostGraph {
     const emissiveEffectsBlur = sanitizeScalar(config.emissiveEffects.blur, 1.2, 0, 4);
     const emissiveEffectsBoost = sanitizeScalar(config.emissiveEffects.boost, 1, 0, 30);
     const emissiveEffectsHistoryReady = emissiveEffectsEnabled && this.emissiveAccumInitialized ? 1 : 0;
+    const reflectionEdgeFadeStart = sanitizeScalar(config.reflections.edgeFadeStart, 0.05, 0, 0.999);
+    const reflectionEdgeFadeEnd = sanitizeScalar(
+      config.reflections.edgeFadeEnd,
+      0.2,
+      reflectionEdgeFadeStart + 0.001,
+      1.0,
+    );
 
     const postData = new Float32Array([
       timeSeconds, this.width, this.height, config.bloom.intensity,
@@ -3186,6 +3213,10 @@ export class WebGpuPostGraph {
       activePlanarReflections.length,
       Math.max(0, reflections.probe.strength),
       Math.max(0, reflections.planar.strength),
+      reflectionEdgeFadeStart,
+      reflectionEdgeFadeEnd,
+      0,
+      0,
       cf[0], cf[1], cf[2], 0,
       cr[0], cr[1], cr[2], 0,
       cu[0], cu[1], cu[2], 0,

@@ -47,6 +47,7 @@ Use these `PbrMaterial` fields for transparent dielectric behavior:
 - Increase `refractionSteps` when background detail pops or breaks on curved surfaces.
 - Increase `refractionDepthBias` slightly if refraction misses the expected background.
 - Enable SSR (`enabled`, `experimentalEnabled`, `stage >= 1`) for stronger scene-driven reflections.
+- Tune `reflections.edgeFadeStart` / `reflections.edgeFadeEnd` (renderer config) to smooth gray seams near frame boundaries on reflective/transmissive surfaces. Values are normalized border distance in `[0, 1]` (`0` = border, `1` = center). A practical starting point is `edgeFadeStart: 0.05` and `edgeFadeEnd: 0.2`.
 
 ## Troubleshooting notes (current engine behavior)
 
@@ -56,3 +57,6 @@ Use these `PbrMaterial` fields for transparent dielectric behavior:
 - If glass looks too dark:
   - Lower `roughness` and/or `metallic`, or raise `baseColor.a` transmission.
   - Verify `refractionDepthBias` is not excessively high for the scene scale.
+- If glass or mirror edges show frame-boundary blobs/cutoffs:
+  - Increase `reflections.edgeFadeEnd` to extend the blend-to-environment region near the screen edge.
+  - Keep `reflections.edgeFadeStart < reflections.edgeFadeEnd` and avoid very large ranges that can over-soften valid reflections.

@@ -44,9 +44,12 @@ Schema notes:
 - `lightShafts` is not a top-level `RendererConfig` group. Use `emissiveEffects.lightShafts`.
 - Reflection controls are grouped under `reflections` with nested children:
 	- `mode` (`'none' | 'probe' | 'screenSpace'`)
+	- `edgeFadeStart` (normalized border distance in `[0, 1]` where reflection contribution fade begins; `0` = border, `1` = screen center)
+	- `edgeFadeEnd` (normalized border distance in `[0, 1]` where full reflection contribution is restored)
 	- `screenSpaceReflections`
 	- `probe`
 	- `planar`
+- `reflections.edgeFadeStart` and `reflections.edgeFadeEnd` are primarily used by the WebGPU composite reflection path to reduce edge-seam artifacts from screen-space probe/refraction sampling.
 - Global key light controls all live in `globalIllumination`, including `keyLightAzimuthDeg` and `keyLightElevationDeg`.
 - `lightingTuning` is deprecated and not supported in current docs/API.
 

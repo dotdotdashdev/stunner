@@ -117,6 +117,8 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   reflectionPlanarMaxCount: { min: 0, max: 2, step: 1 },
   reflectionProbeStrength: { min: 0, max: 2, step: 0.01 },
   reflectionPlanarStrength: { min: 0, max: 2, step: 0.01 },
+  reflectionEdgeFadeStart: { min: 0, max: 0.999, step: 0.001 },
+  reflectionEdgeFadeEnd: { min: 0.001, max: 1, step: 0.001 },
   dofFocusDistance: { min: 0.1, max: 300, step: 0.1 },
   dofFocusRange: { min: 0.001, max: 120, step: 0.001 },
   dofAperture: { min: 0, max: 16, step: 0.01 },
@@ -530,6 +532,8 @@ export const RendererHud = ({
       'reflections-probe-strength': { path: ['reflections', 'probe', 'strength'], value: panelSettings.reflections.probe.strength },
       'reflections-planar-max-count': { path: ['reflections', 'planar', 'maxPlanarCount'], value: panelSettings.reflections.planar.maxPlanarCount },
       'reflections-planar-strength': { path: ['reflections', 'planar', 'strength'], value: panelSettings.reflections.planar.strength },
+      'reflections-edge-fade-start': { path: ['reflections', 'edgeFadeStart'], value: panelSettings.reflections.edgeFadeStart },
+      'reflections-edge-fade-end': { path: ['reflections', 'edgeFadeEnd'], value: panelSettings.reflections.edgeFadeEnd },
       'ssr-stage': { path: ['reflections', 'screenSpaceReflections', 'stage'], value: panelSettings.reflections.screenSpaceReflections.stage },
       'ssr-steps': { path: ['reflections', 'screenSpaceReflections', 'maxSteps'], value: panelSettings.reflections.screenSpaceReflections.maxSteps },
       'ssr-distance': { path: ['reflections', 'screenSpaceReflections', 'maxDistance'], value: panelSettings.reflections.screenSpaceReflections.maxDistance },
@@ -911,6 +915,12 @@ export const RendererHud = ({
       reflections: {
         ...panelSettings.reflections,
         mode: effectiveReflectionMode,
+        edgeFadeStart: clamp(panelSettings.reflections.edgeFadeStart, 0, 0.999),
+        edgeFadeEnd: clamp(
+          panelSettings.reflections.edgeFadeEnd,
+          clamp(panelSettings.reflections.edgeFadeStart, 0, 0.999) + 0.001,
+          1,
+        ),
         probe: {
           ...panelSettings.reflections.probe,
           enabled: effectiveReflectionMode === 'probe',
@@ -993,6 +1003,7 @@ export const RendererHud = ({
   }));
   const probeControlsDisabled = effectiveReflectionMode !== 'probe';
   const ssrControlsDisabled = isWebGl2Backend || effectiveReflectionMode !== 'screenSpace';
+  const reflectionEdgeControlsDisabled = effectiveReflectionMode === 'none';
 
   useEffect(() => {
     onRendererConfigChange(computedRendererConfig);
@@ -1600,6 +1611,17 @@ export const RendererHud = ({
             <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-probe-strength" label="Probe Strength" value={panelSettings.reflections.probe.strength} bounds={sliderBounds.reflectionProbeStrength} onBoundsChange={(side, value) => setBoundsValue('reflectionProbeStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, probe: { ...current.reflections.probe, strength: Math.max(0, value) } } }))} />
             <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-planar-max-count" label="Planar Max Count" value={panelSettings.reflections.planar.maxPlanarCount} bounds={sliderBounds.reflectionPlanarMaxCount} onBoundsChange={(side, value) => setBoundsValue('reflectionPlanarMaxCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, planar: { ...current.reflections.planar, maxPlanarCount: Math.max(0, Math.round(value)) } } }))} />
             <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-planar-strength" label="Planar Strength" value={panelSettings.reflections.planar.strength} bounds={sliderBounds.reflectionPlanarStrength} onBoundsChange={(side, value) => setBoundsValue('reflectionPlanarStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, planar: { ...current.reflections.planar, strength: Math.max(0, value) } } }))} />
+          </fieldset>
+
+          <fieldset className="capability-fieldset" disabled={reflectionEdgeControlsDisabled}>
+            {effectiveReflectionMode === 'none' ? (
+              <small className="capability-note">Edge fade controls are disabled because reflections mode is set to none.</small>
+            ) : null}
+            {isWebGl2Backend ? (
+              <small className="capability-note">Edge fade controls affect the WebGPU composite reflection path.</small>
+            ) : null}
+            <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-edge-fade-start" label="Edge Fade Start" value={panelSettings.reflections.edgeFadeStart} bounds={sliderBounds.reflectionEdgeFadeStart} onBoundsChange={(side, value) => setBoundsValue('reflectionEdgeFadeStart', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, edgeFadeStart: clamp(value, 0, 0.999), edgeFadeEnd: Math.max(clamp(value, 0, 0.999) + 0.001, current.reflections.edgeFadeEnd) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-edge-fade-end" label="Edge Fade End" value={panelSettings.reflections.edgeFadeEnd} bounds={sliderBounds.reflectionEdgeFadeEnd} onBoundsChange={(side, value) => setBoundsValue('reflectionEdgeFadeEnd', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, edgeFadeEnd: clamp(value, current.reflections.edgeFadeStart + 0.001, 1) } }))} />
           </fieldset>
 
           <fieldset className="capability-fieldset" disabled={ssrControlsDisabled}>

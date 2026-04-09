@@ -128,6 +128,8 @@ export type ReflectionsConfig = {
   screenSpaceReflections: ScreenSpaceReflectionsConfig;
   probe: ProbeReflectionsConfig;
   planar: PlanarReflectionsConfig;
+  edgeFadeStart: number;
+  edgeFadeEnd: number;
 };
 export type WebGl2Config = {
   renderScale: number;
@@ -297,6 +299,8 @@ const ARTISTIC_BASE_CONFIG: Pick<
       maxPlanarCount: 2,
       strength: 1.0,
     },
+    edgeFadeStart: 0.05,
+    edgeFadeEnd: 0.2,
   },
   webgl2: {
     renderScale: 0.5,
