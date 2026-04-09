@@ -37,6 +37,18 @@ Agent target: understand the active WebGPU render and post stack implementation.
 	- `refractionSteps`
 	- `refractionDepthBias`
 
+## Clustered lighting
+
+- The scene pass evaluates per-cluster light lists built by `assignLightsToClusters()` from `ClusterAssignment.ts`.
+- `WebGpuPostGraph.buildClusteredLightingData()` transforms scene point/spot/area lights into view space, calls `assignLightsToClusters` with `zPolicy: 'hybrid-log'` and FOV projection parameters, and packs results into `Uint32Array` storage buffers matching the WGSL `array<vec2u>` cluster record layout.
+- Cluster storage buffers grow on demand; reallocation increments an internal version counter that triggers scene bind group rebuild.
+
+## Resource lifecycle
+
+- `WebGpuPostGraph` exposes a `dispose()` method that destroys all GPU textures (render targets, shadow maps, defaults, cached textures), GPU buffers (uniform, cluster, light, shadow, instance, rig palette), and nulls bind group references.
+- `RendererEngine.dispose()` calls `WebGpuPostGraph.dispose()` automatically.
+- Async texture load callbacks are guarded with a `disposed` flag to prevent writes to destroyed resources.
+
 ## Extensibility points
 
 - Stage injection: `pre-scene`, `pre-post`, `pre-composite`

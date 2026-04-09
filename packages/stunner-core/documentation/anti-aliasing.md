@@ -114,6 +114,7 @@ The AA output texture is recreated on resize and tracks the internal render reso
 - Use `'fxaa'` for the lowest-cost smoothing.
 - Use `'smaa'` for stronger edge cleanup at higher shader cost than FXAA.
 - On WebGPU, raise `webgpuMsaaSamples` for geometry-edge quality before increasing post-AA cost.
+- Changing `webgpuMsaaSamples` at runtime triggers a `pipeline-layout-changed` invalidation with `requiresSceneReinit: true`. Examples holding GPU state (buffers, pipelines, bind groups) must destroy and reinitialize them. See `backend-selection-and-notifications.md` for the recommended pattern.
 
 ## Agent guidance
 

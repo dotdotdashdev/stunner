@@ -9,6 +9,8 @@ import {
   type WebGpuStageFailurePolicy,
 } from './post/WebGpuPostGraph';
 import type { RenderScene } from './mesh/SceneTypes';
+import type { PbrMaterial } from './mesh/MaterialTypes';
+import type { MeshGeometry } from './mesh/MeshTypes';
 export type RenderBackend = 'webgpu' | 'webgl2';
 
 export type RendererFrameHookContext = {
@@ -28,7 +30,9 @@ export type RendererAfterFrameHookContext = RendererFrameHookContext & {
 export type RendererInvalidationReason =
   | 'backend-changed'
   | 'pipeline-layout-changed'
-  | 'render-targets-recreated';
+  | 'render-targets-recreated'
+  | 'device-lost'
+  | 'context-lost';
 
 export type RendererInvalidationEvent = {
   reason: RendererInvalidationReason;
@@ -67,6 +71,10 @@ export type RendererEngineOptions = {
 
 export class RendererEngine {
   private static readonly RENDER_TARGET_INVALIDATION_THROTTLE_MS = 250;
+  private static readonly ESTIMATED_TEXTURE_BYTES_PER_ASSET = 1024 * 1024 * 4;
+  private static readonly ESTIMATED_PIPELINE_BASE_BYTES = 2 * 1024 * 1024;
+  private static readonly ESTIMATED_PIPELINE_INSTANCING_BYTES = 1024 * 1024;
+  private static readonly ESTIMATED_PIPELINE_RIGGED_BYTES = 1024 * 1024;
   private readonly canvas: HTMLCanvasElement;
   private readonly camera: Camera;
   private config: RendererConfig;
@@ -89,6 +97,16 @@ export class RendererEngine {
   private lastWebGl2InitFailureReason: string | null = null;
   private invalidationGeneration = 0;
   private lastRenderTargetInvalidationTimeMs = -Infinity;
+  private readonly handleContextLost = (event: Event): void => {
+    event.preventDefault();
+    console.warn('[RendererEngine] WebGL2 context lost.');
+    if (this.backend === 'webgl2') {
+      this.emitRendererInvalidation('context-lost', 'webgl2', true);
+    }
+  };
+  private readonly handleContextRestored = (): void => {
+    console.info('[RendererEngine] WebGL2 context restored.');
+  };
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -116,6 +134,15 @@ export class RendererEngine {
   }
   getLatestFrameMetrics(): FrameMetrics | null {
     return this.metrics.latest();
+  }
+  getDynamicGpuMemoryUsageBytes(): number | null {
+    if (this.backend === 'webgpu' && this.webGpuPostGraph) {
+      return this.webGpuPostGraph.getDynamicGpuMemoryUsageBytes();
+    }
+    if (this.backend === 'webgl2') {
+      return this.estimateWebGl2DynamicGpuMemoryUsageBytes(this.scene);
+    }
+    return null;
   }
   async start(): Promise<RenderBackend> {
     if (this.running && this.backend) {
@@ -173,8 +200,8 @@ export class RendererEngine {
           stageFailurePolicy: this.options.webGpuStageFailurePolicy,
           stageCpuBudgetMs: this.options.webGpuStageCpuBudgetMs,
           warnOnExternalLayoutMismatch: this.options.webGpuWarnOnExternalLayoutMismatch,
-          onInvalidation: ({ reason, detail }) => {
-            this.emitRendererInvalidation(reason, 'webgpu', false, detail);
+          onInvalidation: ({ reason, requiresSceneReinit, detail }) => {
+            this.emitRendererInvalidation(reason, 'webgpu', requiresSceneReinit, detail);
           },
         },
       );
@@ -204,8 +231,11 @@ export class RendererEngine {
       this.resizeObserver = null;
     }
     window.removeEventListener('resize', this.handleWindowResize);
+    this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.gpu = null;
     this.gl = null;
+    this.webGpuPostGraph?.dispose();
     this.webGpuPostGraph = null;
     this.webGl2DeferredPipeline?.dispose();
     this.webGl2DeferredPipeline = null;
@@ -272,6 +302,12 @@ export class RendererEngine {
       format,
       alphaMode: 'opaque',
     });
+    device.lost.then((info) => {
+      console.warn('[RendererEngine] GPU device lost:', info.message);
+      if (this.backend === 'webgpu') {
+        this.emitRendererInvalidation('device-lost', 'webgpu', true, info.message);
+      }
+    });
     this.gpu = { device, context, format };
     this.backend = 'webgpu';
     return true;
@@ -290,6 +326,8 @@ export class RendererEngine {
     gl.disable(gl.DEPTH_TEST);
     this.gl = gl;
     this.backend = 'webgl2';
+    this.canvas.addEventListener('webglcontextlost', this.handleContextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
     return true;
   }
   private observeResize(): void {
@@ -481,6 +519,98 @@ export class RendererEngine {
       requiresSceneReinit,
       detail,
     });
+  }
+
+  private estimateWebGl2DynamicGpuMemoryUsageBytes(scene: RenderScene | null): number {
+    if (!scene) {
+      return 0;
+    }
+
+    const uniqueGeometries = new Set<MeshGeometry>();
+    const uniqueMaterials = new Set<PbrMaterial>();
+    const uniqueTextureUrls = new Set<string>();
+    let instanceBytes = 0;
+    let hasInstancing = false;
+    let hasRiggedGeometry = false;
+
+    const resolveTextureUrl = (material: PbrMaterial, slot: keyof PbrMaterial['textures']): string | undefined => {
+      const textureId = material.textureIds?.[slot];
+      if (textureId) {
+        const resolvedFromLibrary = scene.textureLibrary?.[textureId];
+        if (resolvedFromLibrary) {
+          return resolvedFromLibrary;
+        }
+      }
+      return material.textures[slot];
+    };
+
+    const collectMaterial = (material: PbrMaterial): void => {
+      uniqueMaterials.add(material);
+      const slots: Array<keyof PbrMaterial['textures']> = [
+        'baseColor', 'orm', 'ao', 'rm', 'roughness', 'metallic', 'anisotropy', 'normal', 'emissive',
+      ];
+      for (const slot of slots) {
+        const url = resolveTextureUrl(material, slot);
+        if (url) {
+          uniqueTextureUrls.add(url);
+        }
+      }
+      const baseColorArrayId = material.textureArrayIds?.baseColor;
+      if (baseColorArrayId) {
+        const urls = scene.textureArrayLibrary?.[baseColorArrayId] ?? [];
+        for (const url of urls) {
+          if (url) {
+            uniqueTextureUrls.add(url);
+          }
+        }
+      }
+    };
+
+    for (const mesh of scene.meshes) {
+      uniqueGeometries.add(mesh.geometry);
+      collectMaterial(mesh.material);
+      if (mesh.geometry.skinning) {
+        hasRiggedGeometry = true;
+      }
+    }
+
+    for (const mesh of scene.instancedMeshes ?? []) {
+      uniqueGeometries.add(mesh.geometry);
+      collectMaterial(mesh.material);
+      for (const material of mesh.instanceMaterials ?? []) {
+        collectMaterial(material);
+      }
+      if (mesh.geometry.skinning) {
+        hasRiggedGeometry = true;
+      }
+      hasInstancing = true;
+      instanceBytes += mesh.instanceTransforms.length * 16 * 4;
+      instanceBytes += (mesh.instanceCustomData?.custom0?.length ?? 0) * 4 * 4;
+      instanceBytes += (mesh.instanceCustomData?.custom1?.length ?? 0) * 4 * 4;
+      instanceBytes += (mesh.instanceMaterialIndices?.length ?? 0) * 4;
+    }
+
+    let geometryBytes = 0;
+    for (const geometry of uniqueGeometries) {
+      geometryBytes += geometry.vertices.byteLength;
+      geometryBytes += geometry.indices.byteLength;
+      if (geometry.skinning) {
+        geometryBytes += geometry.skinning.jointIndices.byteLength;
+        geometryBytes += geometry.skinning.jointWeights.byteLength;
+      }
+    }
+
+    const materialBytes = uniqueMaterials.size * 256;
+    const textureBytes = uniqueTextureUrls.size * RendererEngine.ESTIMATED_TEXTURE_BYTES_PER_ASSET;
+    let pipelineBytes = RendererEngine.ESTIMATED_PIPELINE_BASE_BYTES;
+    if (hasInstancing) {
+      pipelineBytes += RendererEngine.ESTIMATED_PIPELINE_INSTANCING_BYTES;
+    }
+    if (hasRiggedGeometry) {
+      pipelineBytes += RendererEngine.ESTIMATED_PIPELINE_RIGGED_BYTES;
+    }
+
+    return geometryBytes + materialBytes + textureBytes + instanceBytes + pipelineBytes;
   }
 
 }

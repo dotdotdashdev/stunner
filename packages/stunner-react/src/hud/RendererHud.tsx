@@ -36,6 +36,10 @@ export type PerformanceTelemetry = {
   fps: number;
   frameIntervalMs: number;
   frameTimeMs: number;
+  cpuUsagePercent: number | null;
+  cpuMemoryMb: number | null;
+  gpuUsagePercent: number | null;
+  gpuMemoryMb: number | null;
 };
 
 const SHADOW_FILTERS: ShadowFilter[] = ['hard', 'pcf-3x3', 'pcf-5x5'];
@@ -250,12 +254,12 @@ const DisclosureSummary = ({
   onExport: () => void;
 }) => {
   return (
-    <summary>
-      <span className="summary-row">
-        <span>{label}</span>
+    <>
+      <summary>{label}</summary>
+      <div className="disclosure-action-row">
         <ExportIconButton onClick={onExport} title={`Export ${label}`} />
-      </span>
-    </summary>
+      </div>
+    </>
   );
 };
 
@@ -294,6 +298,7 @@ const SliderControl = ({
       </label>
       <input
         id={id}
+        name={id}
         type="range"
         min={bounds.min}
         max={bounds.max}
@@ -302,6 +307,8 @@ const SliderControl = ({
         onChange={(event) => onValueChange(sliderValueFromEvent(event.target.value, clampedValue))}
       />
       <input
+        id={`${id}-value`}
+        name={`${id}-value`}
         ref={numberInputRef}
         type="number"
         value={draftValue}
@@ -342,7 +349,7 @@ const SelectControl = ({
         <span>{label}</span>
         {onExport ? <ExportIconButton onClick={onExport} title={`Export ${label}`} /> : null}
       </label>
-      <select id={id} value={value} onChange={(event) => onValueChange(event.target.value)}>
+      <select id={id} name={id} value={value} onChange={(event) => onValueChange(event.target.value)}>
         {options.map((option) => (
           <option key={option.value} value={option.value} disabled={option.disabled}>
             {option.label}
@@ -359,6 +366,20 @@ const ExportableSelectControl = ({ onExportSelect, ...props }: ExportableSelectC
 
 const formatVec3 = (value: [number, number, number]): string => {
   return `${value[0].toFixed(2)}, ${value[1].toFixed(2)}, ${value[2].toFixed(2)}`;
+};
+
+const formatPercent = (value: number | null): string => {
+  if (!Number.isFinite(value)) {
+    return 'n/a';
+  }
+  return `${(value ?? 0).toFixed(1)}%`;
+};
+
+const formatMegabytes = (value: number | null): string => {
+  if (!Number.isFinite(value)) {
+    return 'n/a';
+  }
+  return `${(value ?? 0).toFixed(1)} MB`;
 };
 
 export const RendererHud = ({
@@ -1123,6 +1144,14 @@ export const RendererHud = ({
           <dd>{perfTelemetry.fps.toFixed(1)}</dd>
         </div>
         <div>
+          <dt>CPU Usage / Memory</dt>
+          <dd>{`${formatPercent(perfTelemetry.cpuUsagePercent)} / ${formatMegabytes(perfTelemetry.cpuMemoryMb)}`}</dd>
+        </div>
+        <div>
+          <dt>GPU Usage / Memory</dt>
+          <dd>{`${formatPercent(perfTelemetry.gpuUsagePercent)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
+        </div>
+        <div>
           <dt>Camera Pos</dt>
           <dd>{formatVec3(cameraTelemetry.location)}</dd>
         </div>
@@ -1136,6 +1165,7 @@ export const RendererHud = ({
         <label htmlFor="render-backend">Backend</label>
         <select
           id="render-backend"
+          name="render-backend"
           value={renderBackend}
           onChange={(event) => {
             const nextBackend = event.target.value as RenderBackend;
@@ -1171,6 +1201,7 @@ export const RendererHud = ({
         <label htmlFor="debug-view">Debug View</label>
         <select
           id="debug-view"
+          name="debug-view"
           value={debugView}
           onChange={(event) => {
             const nextDebugView = event.target.value as DebugView;
@@ -1191,6 +1222,8 @@ export const RendererHud = ({
       <div className="hud-actions">
         <button type="button" onClick={() => fileInputRef.current?.click()}>Import Settings</button>
         <input
+          id="import-settings-file"
+          name="import-settings-file"
           ref={fileInputRef}
           type="file"
           accept="application/json"
@@ -1204,7 +1237,7 @@ export const RendererHud = ({
         <div className="disclosure-content">
           <label className="checkbox-row">
             <input
-              type="checkbox"
+              name="hud-toggle" type="checkbox"
               checked={panelSettings.ambientOcclusion.enabled}
               onChange={(event) => updatePanelSettings((current) => ({
                 ...current,
@@ -1303,7 +1336,7 @@ export const RendererHud = ({
         <DisclosureSummary label="Bloom" onExport={() => { void exportDisclosure('Bloom'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input type="checkbox" checked={panelSettings.bloom.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, enabled: event.target.checked } }))} />
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.bloom.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.bloom.enabled}>
@@ -1319,7 +1352,7 @@ export const RendererHud = ({
         <DisclosureSummary label="Clustering" onExport={() => { void exportDisclosure('Clustering'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input type="checkbox" checked={panelSettings.clustered.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, enabled: event.target.checked } }))} />
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.clustered.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.clustered.enabled}>
@@ -1335,7 +1368,7 @@ export const RendererHud = ({
         <DisclosureSummary label="Depth of Field" onExport={() => { void exportDisclosure('Depth of Field'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input type="checkbox" checked={panelSettings.depthOfField.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, enabled: event.target.checked } }))} />
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.depthOfField.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.depthOfField.enabled}>
@@ -1351,7 +1384,7 @@ export const RendererHud = ({
         <DisclosureSummary label="Emissive Effects" onExport={() => { void exportDisclosure('Emissive Effects'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input type="checkbox" checked={panelSettings.emissiveEffects.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, enabled: event.target.checked } }))} />
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.emissiveEffects.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.emissiveEffects.enabled}>
@@ -1362,7 +1395,7 @@ export const RendererHud = ({
               <DisclosureSummary label="Light Shafts" onExport={() => { void exportDisclosure('Light Shafts'); }} />
               <div className="sub-disclosure-content">
                 <label className="checkbox-row">
-                  <input type="checkbox" checked={panelSettings.emissiveEffects.lightShafts.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, enabled: event.target.checked } } }))} />
+                  <input name="hud-toggle" type="checkbox" checked={panelSettings.emissiveEffects.lightShafts.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, enabled: event.target.checked } } }))} />
                   <span>Enabled</span>
                 </label>
                 <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-intensity" label="Intensity" value={panelSettings.emissiveEffects.lightShafts.intensity} bounds={sliderBounds.lightShaftsIntensity} onBoundsChange={(side, value) => setBoundsValue('lightShaftsIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, intensity: Math.max(0, value) } } }))} />
@@ -1380,7 +1413,7 @@ export const RendererHud = ({
         <div className="disclosure-content">
           <label className="checkbox-row">
             <input
-              type="checkbox"
+              name="hud-toggle" type="checkbox"
               checked={panelSettings.environment.skyEnabled}
               onChange={(event) => updatePanelSettings((current) => ({
                 ...current,
@@ -1490,7 +1523,7 @@ export const RendererHud = ({
         <DisclosureSummary label="Fog" onExport={() => { void exportDisclosure('Fog'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input type="checkbox" checked={panelSettings.fog.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, enabled: event.target.checked } }))} />
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.fog.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.fog.enabled}>
@@ -1509,7 +1542,7 @@ export const RendererHud = ({
         <DisclosureSummary label="Frustum Culling" onExport={() => { void exportDisclosure('Frustum Culling'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input type="checkbox" checked={panelSettings.visibility.frustumCullingEnabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, visibility: { ...current.visibility, frustumCullingEnabled: event.target.checked } }))} />
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.visibility.frustumCullingEnabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, visibility: { ...current.visibility, frustumCullingEnabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.visibility.frustumCullingEnabled}>
@@ -1530,7 +1563,7 @@ export const RendererHud = ({
             <div className="sub-disclosure-content">
               <label className="checkbox-row">
                 <input
-                  type="checkbox"
+                  name="hud-toggle" type="checkbox"
                   checked={panelSettings.globalIllumination.keyLightEnabled}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
@@ -1545,7 +1578,7 @@ export const RendererHud = ({
               <fieldset className="capability-fieldset" disabled={!panelSettings.globalIllumination.keyLightEnabled}>
                 <label className="checkbox-row">
                   <input
-                    type="checkbox"
+                    name="hud-toggle" type="checkbox"
                     checked={panelSettings.globalIllumination.keyLightSourceVisible}
                     onChange={(event) => updatePanelSettings((current) => ({
                       ...current,
@@ -1559,7 +1592,7 @@ export const RendererHud = ({
                 </label>
                 <label className="checkbox-row">
                   <input
-                    type="checkbox"
+                    name="hud-toggle" type="checkbox"
                     checked={panelSettings.globalIllumination.keyLightSourceEmissive}
                     onChange={(event) => updatePanelSettings((current) => ({
                       ...current,
@@ -1594,7 +1627,7 @@ export const RendererHud = ({
         <DisclosureSummary label="Grading" onExport={() => { void exportDisclosure('Grading'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input type="checkbox" checked={panelSettings.colorGrading.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, enabled: event.target.checked } }))} />
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.colorGrading.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, colorGrading: { ...current.colorGrading, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.colorGrading.enabled}>
@@ -1640,7 +1673,7 @@ export const RendererHud = ({
         <DisclosureSummary label="Motion Blur" onExport={() => { void exportDisclosure('Motion Blur'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input type="checkbox" checked={panelSettings.motionBlur.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, enabled: event.target.checked } }))} />
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.motionBlur.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, enabled: event.target.checked } }))} />
             <span>Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.motionBlur.enabled}>
@@ -1656,7 +1689,7 @@ export const RendererHud = ({
         <div className="disclosure-content">
           <label className="checkbox-row">
             <input
-              type="checkbox"
+              name="hud-toggle" type="checkbox"
               checked={effectiveReflectionMode !== 'none'}
               onChange={(event) => updatePanelSettings((current) => ({
                 ...current,
@@ -1671,7 +1704,7 @@ export const RendererHud = ({
 
           <fieldset className="capability-fieldset" disabled={probeControlsDisabled}>
             <label className="checkbox-row">
-              <input type="checkbox" checked={panelSettings.reflections.planar.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, planar: { ...current.reflections.planar, enabled: event.target.checked } } }))} />
+              <input name="hud-toggle" type="checkbox" checked={panelSettings.reflections.planar.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, planar: { ...current.reflections.planar, enabled: event.target.checked } } }))} />
               <span>Planar Reflections Enabled</span>
             </label>
             <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-probe-max-count" label="Probe Max Count" value={panelSettings.reflections.probe.maxProbeCount} bounds={sliderBounds.reflectionProbeMaxCount} onBoundsChange={(side, value) => setBoundsValue('reflectionProbeMaxCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, probe: { ...current.reflections.probe, maxProbeCount: Math.max(0, Math.round(value)) } } }))} />
@@ -1698,7 +1731,7 @@ export const RendererHud = ({
           ) : null}
           <label className="checkbox-row">
             <input
-              type="checkbox"
+              name="hud-toggle" type="checkbox"
               checked={panelSettings.shadows.enabled}
               onChange={(event) => updatePanelSettings((current) => ({
                 ...current,
