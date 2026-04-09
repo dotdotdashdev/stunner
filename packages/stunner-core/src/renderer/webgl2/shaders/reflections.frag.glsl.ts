@@ -55,7 +55,10 @@ vec2 projectWorldToUv(vec3 worldPosition) {
 
   float ndcX = x / (z * uCameraAspect * max(0.0001, uCameraTanHalfFov));
   float ndcY = y / (z * max(0.0001, uCameraTanHalfFov));
-  return vec2(ndcX, ndcY) * 0.5 + 0.5;
+  vec2 uv = vec2(ndcX, ndcY) * 0.5 + 0.5;
+  // WebGL2 reflection sampling uses the opposite raster-space orientation for
+  // this post source texture path; flip both axes to keep mirror probes aligned.
+  return vec2(1.0 - uv.x, 1.0 - uv.y);
 }
 
 void main() {
