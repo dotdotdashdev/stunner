@@ -1562,9 +1562,6 @@ export const RendererHud = ({
           </label>
 
           <fieldset className="capability-fieldset" disabled={probeControlsDisabled}>
-            {effectiveReflectionMode === 'none' ? (
-              <small className="capability-note">Probe controls are disabled because reflections mode is set to none.</small>
-            ) : null}
             <label className="checkbox-row">
               <input type="checkbox" checked={panelSettings.reflections.planar.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, planar: { ...current.reflections.planar, enabled: event.target.checked } } }))} />
               <span>Planar Reflections Enabled</span>
@@ -1576,9 +1573,6 @@ export const RendererHud = ({
           </fieldset>
 
           <fieldset className="capability-fieldset" disabled={reflectionEdgeControlsDisabled}>
-            {effectiveReflectionMode === 'none' ? (
-              <small className="capability-note">Edge fade controls are disabled because reflections mode is set to none.</small>
-            ) : null}
             {isWebGl2Backend ? (
               <small className="capability-note">Edge fade controls also apply to the WebGL2 probe/planar reflection composite.</small>
             ) : null}
