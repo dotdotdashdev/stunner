@@ -8,6 +8,7 @@ import {
 } from '@stunner/core/renderer/debug/RuntimeControls';
 import {
   createRendererConfig,
+  type AntiAliasingConfig,
   type AmbientOcclusionConfig,
   type ReflectionMode,
   type RendererConfig,
@@ -15,7 +16,7 @@ import {
   type ShadowFilter,
   type ShadowTechnique,
   type Tonemapper,
-  type WebGl2Config,
+  type WebGpuMsaaSampleCount,
 } from '@stunner/core/renderer/config/RendererConfig';
 import {
   createDefaultPanelSettings,
@@ -45,7 +46,8 @@ const SHADOW_SPOT_RESOLUTIONS: Array<ShadowConfig['spotResolution']> = [256, 512
 const SHADOW_POINT_RESOLUTIONS: Array<ShadowConfig['pointResolution']> = [256, 512, 1024, 2048, 4096, 8192];
 const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
-const WEBGL2_ANTI_ALIASING_MODES: WebGl2Config['antiAliasing'][] = ['none', 'fxaa', 'smaa'];
+const ANTI_ALIASING_MODES: AntiAliasingConfig['mode'][] = ['none', 'fxaa', 'smaa'];
+const WEBGPU_MSAA_SAMPLES: WebGpuMsaaSampleCount[] = [1, 4];
 const BACKEND_OPTIONS: RenderBackend[] = ['webgpu', 'webgl2'];
 const WEBGL2_LIGHT_LIMITS = {
   maxPointLights: 256,
@@ -157,7 +159,8 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   envFogB: { min: 0, max: 1, step: 0.001 },
   frustumPadding: { min: 1, max: 3, step: 0.01 },
   webgl2RenderScale: { min: 0.25, max: 1, step: 0.05 },
-  webgl2AntiAliasingIndex: { min: 0, max: WEBGL2_ANTI_ALIASING_MODES.length - 1, step: 1 },
+  antiAliasingModeIndex: { min: 0, max: ANTI_ALIASING_MODES.length - 1, step: 1 },
+  antiAliasingWebGpuMsaaSamplesIndex: { min: 0, max: WEBGPU_MSAA_SAMPLES.length - 1, step: 1 },
 };
 
 const clamp = (value: number, min: number, max: number): number => {
@@ -571,7 +574,11 @@ export const RendererHud = ({
       'env-fog-b': { path: ['environment', 'horizonFogColor'], value: panelSettings.environment.horizonFogColor },
       'frustum-padding': { path: ['visibility', 'frustumCullingPadding'], value: panelSettings.visibility.frustumCullingPadding },
       'webgl2-render-scale': { path: ['webgl2', 'renderScale'], value: panelSettings.webgl2.renderScale },
-      'webgl2-anti-aliasing': { path: ['webgl2', 'antiAliasing'], value: panelSettings.webgl2.antiAliasing },
+      'anti-aliasing-mode': { path: ['antiAliasing', 'mode'], value: panelSettings.antiAliasing.mode },
+      'anti-aliasing-webgpu-msaa-samples': {
+        path: ['antiAliasing', 'webgpuMsaaSamples'],
+        value: panelSettings.antiAliasing.webgpuMsaaSamples,
+      },
     };
     const mapped = pathById[id];
     if (mapped) {
@@ -613,6 +620,15 @@ export const RendererHud = ({
     const legacyKeyLightElevationDeg = Number.isFinite(legacyKeyLightElevationDegCandidate)
       ? Number(legacyKeyLightElevationDegCandidate)
       : null;
+    const legacyWebGl2AntiAliasingCandidate = (parsed as {
+      panelSettings?: { webgl2?: { antiAliasing?: unknown } };
+    }).panelSettings?.webgl2?.antiAliasing;
+    const legacyWebGl2AntiAliasing =
+      legacyWebGl2AntiAliasingCandidate === 'none'
+      || legacyWebGl2AntiAliasingCandidate === 'fxaa'
+      || legacyWebGl2AntiAliasingCandidate === 'smaa'
+        ? legacyWebGl2AntiAliasingCandidate
+        : null;
     if (parsed.debugView && availableDebugViews.includes(parsed.debugView)) {
       setDebugView(parsed.debugView);
     }
@@ -640,6 +656,14 @@ export const RendererHud = ({
             parsed.panelSettings?.shadows?.areaTechnique ??
             legacyShadowTechnique ??
             baseSettings.shadows.areaTechnique,
+        },
+        antiAliasing: {
+          ...baseSettings.antiAliasing,
+          ...parsed.panelSettings?.antiAliasing,
+          mode:
+            parsed.panelSettings?.antiAliasing?.mode
+            ?? legacyWebGl2AntiAliasing
+            ?? baseSettings.antiAliasing.mode,
         },
         ambientOcclusion: {
           ...baseSettings.ambientOcclusion,
@@ -914,13 +938,16 @@ export const RendererHud = ({
           stage: 0,
         },
       },
+      antiAliasing: {
+        mode: panelSettings.antiAliasing.mode,
+        webgpuMsaaSamples: panelSettings.antiAliasing.webgpuMsaaSamples,
+      },
       depthOfField: panelSettings.depthOfField,
       colorGrading: panelSettings.colorGrading,
       motionBlur: panelSettings.motionBlur,
       webgl2: {
         ...panelSettings.webgl2,
         renderScale: clamp(panelSettings.webgl2.renderScale, 0.25, 1),
-        antiAliasing: panelSettings.webgl2.antiAliasing,
       },
       globalIllumination: {
         keyLightEnabled: panelSettings.globalIllumination.keyLightEnabled,
@@ -996,6 +1023,9 @@ export const RendererHud = ({
     switch (label) {
       case 'Ambient Occlusion':
         await exportPanelSettingsPath(['ambientOcclusion'], panelSettings.ambientOcclusion, 'ambient-occlusion');
+        return;
+      case 'Anti-Aliasing':
+        await exportPanelSettingsPath(['antiAliasing'], panelSettings.antiAliasing, 'anti-aliasing');
         return;
       case 'Bloom':
         await exportPanelSettingsPath(['bloom'], panelSettings.bloom, 'bloom');
@@ -1209,6 +1239,62 @@ export const RendererHud = ({
             <ExportableSliderControl onExportSlider={exportSliderById} id="ao-samples" label="Sample Count" value={panelSettings.ambientOcclusion.sampleCount} bounds={sliderBounds.aoSampleCount} onBoundsChange={(side, value) => setBoundsValue('aoSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, ambientOcclusion: { ...current.ambientOcclusion, sampleCount: Math.max(1, Math.round(value)) } }))} />
             <ExportableSliderControl onExportSlider={exportSliderById} id="ao-radius" label="Radius" value={panelSettings.ambientOcclusion.radius} bounds={sliderBounds.aoRadius} onBoundsChange={(side, value) => setBoundsValue('aoRadius', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, ambientOcclusion: { ...current.ambientOcclusion, radius: Math.max(0.001, value) } }))} />
             <ExportableSliderControl onExportSlider={exportSliderById} id="ao-intensity" label="Intensity" value={panelSettings.ambientOcclusion.intensity} bounds={sliderBounds.aoIntensity} onBoundsChange={(side, value) => setBoundsValue('aoIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, ambientOcclusion: { ...current.ambientOcclusion, intensity: Math.max(0, value) } }))} />
+          </fieldset>
+        </div>
+      </details>
+
+      <details className="hud-disclosure">
+        <DisclosureSummary label="Anti-Aliasing" onExport={() => { void exportDisclosure('Anti-Aliasing'); }} />
+        <div className="disclosure-content">
+          <ExportableSelectControl
+            onExportSelect={exportSliderById}
+            id="anti-aliasing-mode"
+            label="Mode"
+            value={panelSettings.antiAliasing.mode}
+            options={ANTI_ALIASING_MODES.map((mode) => ({
+              value: mode,
+              label: mode,
+            }))}
+            onValueChange={(value) => {
+              if (!ANTI_ALIASING_MODES.includes(value as AntiAliasingConfig['mode'])) {
+                return;
+              }
+              updatePanelSettings((current) => ({
+                ...current,
+                antiAliasing: {
+                  ...current.antiAliasing,
+                  mode: value as AntiAliasingConfig['mode'],
+                },
+              }));
+            }}
+          />
+          <fieldset className="capability-fieldset" disabled={isWebGl2Backend}>
+            {isWebGl2Backend ? (
+              <small className="capability-note">Set backend to WebGPU to configure MSAA sample count.</small>
+            ) : null}
+            <ExportableSelectControl
+              onExportSelect={exportSliderById}
+              id="anti-aliasing-webgpu-msaa-samples"
+              label="WebGPU MSAA Samples"
+              value={String(panelSettings.antiAliasing.webgpuMsaaSamples)}
+              options={WEBGPU_MSAA_SAMPLES.map((samples) => ({
+                value: String(samples),
+                label: `${samples}x`,
+              }))}
+              onValueChange={(value) => {
+                const nextSamples = Number(value);
+                if (!WEBGPU_MSAA_SAMPLES.includes(nextSamples as WebGpuMsaaSampleCount)) {
+                  return;
+                }
+                updatePanelSettings((current) => ({
+                  ...current,
+                  antiAliasing: {
+                    ...current.antiAliasing,
+                    webgpuMsaaSamples: nextSamples as WebGpuMsaaSampleCount,
+                  },
+                }));
+              }}
+            />
           </fieldset>
         </div>
       </details>
@@ -2000,28 +2086,6 @@ export const RendererHud = ({
                   renderScale: clamp(value, 0.25, 1),
                 },
               }))}
-            />
-            <ExportableSelectControl
-              onExportSelect={exportSliderById}
-              id="webgl2-anti-aliasing"
-              label="Anti-Aliasing"
-              value={panelSettings.webgl2.antiAliasing}
-              options={WEBGL2_ANTI_ALIASING_MODES.map((mode) => ({
-                value: mode,
-                label: mode,
-              }))}
-              onValueChange={(value) => {
-                if (!WEBGL2_ANTI_ALIASING_MODES.includes(value as WebGl2Config['antiAliasing'])) {
-                  return;
-                }
-                updatePanelSettings((current) => ({
-                  ...current,
-                  webgl2: {
-                    ...current.webgl2,
-                    antiAliasing: value as WebGl2Config['antiAliasing'],
-                  },
-                }));
-              }}
             />
           </fieldset>
         </div>

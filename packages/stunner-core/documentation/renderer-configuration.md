@@ -33,6 +33,7 @@ Preset behavior note:
 - `colorGrading`
 - `motionBlur`
 - `reflections`
+- `antiAliasing`
 - `webgl2`
 - `fog`
 - `environment`
@@ -57,20 +58,26 @@ Schema notes:
 `RendererConfig.webgl2` defines fallback-path controls and runtime limits:
 
 - `renderScale`
-- `antiAliasing` (`'none' | 'fxaa' | 'smaa'`)
 - `maxTextureUnits`
 - `deferredMrtEnabled`
 - `maxPointLights`
 - `maxSpotLights`
 - `maxAreaLights`
 
+## Anti-aliasing config
+
+`RendererConfig.antiAliasing` defines backend-agnostic AA mode and WebGPU MSAA behavior:
+
+- `mode` (`'none' | 'fxaa' | 'smaa'`)
+- `webgpuMsaaSamples` (`1 | 4`)
+
 Runtime behavior notes:
 
 - In WebGL2 mode, the engine clamps `lights.maxPointLights`, `lights.maxSpotLights`, and `lights.maxAreaLights` against `webgl2` caps.
 - For glass/transmission fallback on WebGL2, use transparent materials with alpha + Fresnel refraction tuning.
 - In WebGL2 mode, deferred and post passes run at `webgl2.renderScale` internal resolution and present to full canvas.
-- In WebGL2 mode, `webgl2.antiAliasing` controls final post AA (`none`, `fxaa`, or `smaa`).
-- In WebGPU mode, these WebGL2-specific constraints do not apply.
+- In WebGL2 mode, `antiAliasing.mode` controls final post AA (`none`, `fxaa`, or `smaa`).
+- In WebGPU mode, `antiAliasing.mode` controls final post AA and `antiAliasing.webgpuMsaaSamples` controls scene MSAA sample count.
 
 ## Shadow config notes
 

@@ -29,12 +29,27 @@ Selection order in `start()`:
 `RendererEngineOptions` now supports:
 
 - `onBackendChanged?: (backend: 'webgpu' | 'webgl2') => void`
+- `onRendererInvalidated?: (event: RendererInvalidationEvent) => void`
 
 Behavior:
 
 - Fired by `start()` when the resolved backend differs from the previous backend value.
 - Fired on initial backend resolution during first successful startup.
 - Not fired when `start()` is called while already running with the same backend.
+
+`onRendererInvalidated` behavior:
+
+- Fired when runtime state invalidates previously created renderer bindings/pipelines.
+- Current reasons:
+	- `backend-changed` (`requiresSceneReinit: true`)
+	- `pipeline-layout-changed` (`requiresSceneReinit: false`)
+	- `render-targets-recreated` (`requiresSceneReinit: false`)
+- Current WebGPU trigger:
+	- Changing `antiAliasing.webgpuMsaaSamples` recreates scene pipelines and emits `pipeline-layout-changed`.
+- Current resize trigger:
+	- Canvas resize recreates renderer targets and emits `render-targets-recreated` (throttled to avoid high-frequency spam during continuous resizing).
+- Event payload includes:
+	- `reason`, `backend`, `generation`, `requiresSceneReinit`, optional `detail`.
 
 ## App integration pattern
 

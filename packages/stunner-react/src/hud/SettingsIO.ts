@@ -1,5 +1,6 @@
 import {
   createRendererConfig,
+  type AntiAliasingConfig,
   type AmbientOcclusionConfig,
   type BloomConfig,
   type ClusteredConfig,
@@ -28,6 +29,7 @@ export type PanelSettings = {
   clustered: ClusteredConfig;
   lights: LightBudgetConfig;
   shadows: ShadowConfig;
+  antiAliasing: AntiAliasingConfig;
   ambientOcclusion: AmbientOcclusionConfig;
   bloom: BloomConfig;
   emissiveEffects: EmissiveEffectsConfig;
@@ -100,6 +102,9 @@ export const createDefaultPanelSettings = (): PanelSettings => {
     },
     shadows: {
       ...base.shadows,
+    },
+    antiAliasing: {
+      ...base.antiAliasing,
     },
     ambientOcclusion: {
       ...base.ambientOcclusion,
