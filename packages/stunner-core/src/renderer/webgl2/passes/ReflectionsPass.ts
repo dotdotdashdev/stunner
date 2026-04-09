@@ -12,11 +12,7 @@ type ReflectionsUniforms = {
   worldPosition: WebGLUniformLocation;
   depth: WebGLUniformLocation;
   cameraPosition: WebGLUniformLocation;
-  cameraRight: WebGLUniformLocation;
-  cameraUp: WebGLUniformLocation;
-  cameraForward: WebGLUniformLocation;
-  cameraTanHalfFov: WebGLUniformLocation;
-  cameraAspect: WebGLUniformLocation;
+  viewProjection: WebGLUniformLocation;
   reflectionProbeCount: WebGLUniformLocation;
   reflectionProbePositionRadius: WebGLUniformLocation;
   reflectionProbeTintStrength: WebGLUniformLocation;
@@ -60,11 +56,7 @@ export class ReflectionsPass {
       worldPosition: getUniformLocation(gl, this.program, 'uWorldPosition'),
       depth: getUniformLocation(gl, this.program, 'uDepth'),
       cameraPosition: getUniformLocation(gl, this.program, 'uCameraPosition'),
-      cameraRight: getUniformLocation(gl, this.program, 'uCameraRight'),
-      cameraUp: getUniformLocation(gl, this.program, 'uCameraUp'),
-      cameraForward: getUniformLocation(gl, this.program, 'uCameraForward'),
-      cameraTanHalfFov: getUniformLocation(gl, this.program, 'uCameraTanHalfFov'),
-      cameraAspect: getUniformLocation(gl, this.program, 'uCameraAspect'),
+      viewProjection: getUniformLocation(gl, this.program, 'uViewProjection'),
       reflectionProbeCount: getUniformLocation(gl, this.program, 'uReflectionProbeCount'),
       reflectionProbePositionRadius: getUniformLocation(gl, this.program, 'uReflectionProbePositionRadius[0]'),
       reflectionProbeTintStrength: getUniformLocation(gl, this.program, 'uReflectionProbeTintStrength[0]'),
@@ -178,16 +170,10 @@ export class ReflectionsPass {
     gl.uniform1i(this.uniforms.depth, 4);
 
     const cameraPosition = camera.getLocation();
-    const cameraRight = camera.rightDir();
-    const cameraUp = camera.upDir();
-    const cameraForward = camera.forwardDir();
+    const viewProjection = camera.getViewProjectionMatrix();
 
     gl.uniform3f(this.uniforms.cameraPosition, cameraPosition[0], cameraPosition[1], cameraPosition[2]);
-    gl.uniform3f(this.uniforms.cameraRight, cameraRight[0], cameraRight[1], cameraRight[2]);
-    gl.uniform3f(this.uniforms.cameraUp, cameraUp[0], cameraUp[1], cameraUp[2]);
-    gl.uniform3f(this.uniforms.cameraForward, cameraForward[0], cameraForward[1], cameraForward[2]);
-    gl.uniform1f(this.uniforms.cameraTanHalfFov, Math.tan(camera.getFovYRadians() * 0.5));
-    gl.uniform1f(this.uniforms.cameraAspect, camera.getAspectRatio());
+    gl.uniformMatrix4fv(this.uniforms.viewProjection, false, viewProjection);
 
     gl.uniform1i(this.uniforms.reflectionProbeCount, probeCount);
     gl.uniform4fv(this.uniforms.reflectionProbePositionRadius, probePositionRadiusData);

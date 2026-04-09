@@ -13,11 +13,7 @@ uniform sampler2D uWorldPosition;
 uniform sampler2D uDepth;
 
 uniform vec3 uCameraPosition;
-uniform vec3 uCameraRight;
-uniform vec3 uCameraUp;
-uniform vec3 uCameraForward;
-uniform float uCameraTanHalfFov;
-uniform float uCameraAspect;
+uniform mat4 uViewProjection;
 
 uniform int uReflectionProbeCount;
 uniform vec4 uReflectionProbePositionRadius[MAX_REFLECTION_PROBES];
@@ -43,22 +39,17 @@ bool isUvInBounds(vec2 uv) {
   return uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0;
 }
 
+vec3 sampleReflectionTexture(vec2 uv) {
+  return texture(uSource, uv).rgb;
+}
+
 vec2 projectWorldToUv(vec3 worldPosition) {
-  vec3 toPoint = worldPosition - uCameraPosition;
-  float z = dot(toPoint, uCameraForward);
-  if (z <= 0.0001) {
+  vec4 clip = uViewProjection * vec4(worldPosition, 1.0);
+  if (clip.w <= 0.0001) {
     return vec2(-1.0, -1.0);
   }
-
-  float x = dot(toPoint, uCameraRight);
-  float y = dot(toPoint, uCameraUp);
-
-  float ndcX = x / (z * uCameraAspect * max(0.0001, uCameraTanHalfFov));
-  float ndcY = y / (z * max(0.0001, uCameraTanHalfFov));
-  vec2 uv = vec2(ndcX, ndcY) * 0.5 + 0.5;
-  // WebGL2 reflection sampling uses the opposite raster-space orientation for
-  // this post source texture path; flip both axes to keep mirror probes aligned.
-  return vec2(1.0 - uv.x, 1.0 - uv.y);
+  vec2 ndc = clip.xy / clip.w;
+  return ndc * 0.5 + 0.5;
 }
 
 void main() {
@@ -133,7 +124,7 @@ void main() {
     if (probeWeight <= 0.0001) {
       continue;
     }
-    vec3 probeSampleColor = texture(uSource, probeUv).rgb * probeTintStrength.rgb;
+    vec3 probeSampleColor = sampleReflectionTexture(probeUv) * probeTintStrength.rgb;
     reflectionAccum += probeSampleColor * probeWeight;
     reflectionWeight += probeWeight;
   }
@@ -181,7 +172,7 @@ void main() {
     if (planarWeight <= 0.0001) {
       continue;
     }
-    vec3 planarSampleColor = texture(uSource, planarUv).rgb;
+    vec3 planarSampleColor = sampleReflectionTexture(planarUv);
     reflectionAccum += planarSampleColor * planarWeight;
     reflectionWeight += planarWeight;
   }
