@@ -617,21 +617,24 @@ struct SceneOut {
 }
 @fragment fn fsMain(in: VsOut, @builtin(front_facing) ff: bool) -> SceneOut {
   let textureUv = in.uv * material.uvScaleOffset.xy + material.uvScaleOffset.zw;
-  var N = normalize(in.worldNormal);
+  var N = safeNormalize3(in.worldNormal, vec3f(0.0, 1.0, 0.0));
   var coatN = N;
   if (material.twoSided > 0.5 && !ff) {
     N = -N;
     coatN = -coatN;
   }
-  let rawTangent = normalize(in.worldTangent);
-  let tangent = normalize(rawTangent - N * dot(rawTangent, N));
-  let bitangent = normalize(cross(N, tangent) * in.tangentSign);
+  let rawTangent = safeNormalize3(in.worldTangent, vec3f(1.0, 0.0, 0.0));
+  let tangent = safeNormalize3(rawTangent - N * dot(rawTangent, N), vec3f(1.0, 0.0, 0.0));
+  let bitangent = safeNormalize3(cross(N, tangent) * in.tangentSign, vec3f(0.0, 0.0, 1.0));
   let useNormalMap = clamp(material.shadowFlags.z, 0.0, 1.0);
   let sampledNormal = textureSample(normalTex, baseColorSamp, textureUv).xyz * 2.0 - vec3f(1.0);
-  let mappedNormal = normalize(tangent * sampledNormal.x + bitangent * sampledNormal.y + N * sampledNormal.z);
-  N = normalize(mix(N, mappedNormal, step(0.5, useNormalMap)));
+  let mappedNormal = safeNormalize3(
+    tangent * sampledNormal.x + bitangent * sampledNormal.y + N * sampledNormal.z,
+    N,
+  );
+  N = safeNormalize3(mix(N, mappedNormal, step(0.5, useNormalMap)), N);
 
-  let V = normalize(frame.cameraPosition - in.worldPos);
+  let V = safeNormalize3(frame.cameraPosition - in.worldPos, vec3f(0.0, 0.0, 1.0));
   let baseSample = textureSample(baseColorTex, baseColorSamp, textureUv);
   let ormSample = textureSample(ormTex, baseColorSamp, textureUv).rgb;
   let aoSample = textureSample(aoTex, baseColorSamp, textureUv).r;
@@ -661,7 +664,7 @@ struct SceneOut {
   );
 
   let directionalLightingScale = max(0.0, frame.directionalLightingEnabled);
-  let kd = normalize(frame.keyLightDir);
+  let kd = safeNormalize3(frame.keyLightDir, vec3f(0.0, 1.0, 0.0));
   let fd = normalize(vec3f(0.2,0.7,0.35));
   let fillStrength = max(0.0, frame.globalIllumination.x);
   let ambientStrength = max(0.0, frame.globalIllumination.y);
@@ -1346,20 +1349,23 @@ struct SceneOut {
   let effectiveRefractionDepthBias = clamp(max(material.refractionParams.w, instanceMaterial.refractionParams.w), 0.0005, 0.04);
 
   let textureUv = in.uv * effectiveUvScale + effectiveUvOffset;
-  var N = normalize(in.worldNormal);
+  var N = safeNormalize3(in.worldNormal, vec3f(0.0, 1.0, 0.0));
   var coatN = N;
   if (effectiveTwoSided > 0.5 && !ff) {
     N = -N;
     coatN = -coatN;
   }
-  let rawTangent = normalize(in.worldTangent);
-  let tangent = normalize(rawTangent - N * dot(rawTangent, N));
-  let bitangent = normalize(cross(N, tangent) * in.tangentSign);
+  let rawTangent = safeNormalize3(in.worldTangent, vec3f(1.0, 0.0, 0.0));
+  let tangent = safeNormalize3(rawTangent - N * dot(rawTangent, N), vec3f(1.0, 0.0, 0.0));
+  let bitangent = safeNormalize3(cross(N, tangent) * in.tangentSign, vec3f(0.0, 0.0, 1.0));
   let sampledNormal = textureSample(normalTex, baseColorSamp, textureUv).xyz * 2.0 - vec3f(1.0);
-  let mappedNormal = normalize(tangent * sampledNormal.x + bitangent * sampledNormal.y + N * sampledNormal.z);
-  N = normalize(mix(N, mappedNormal, step(0.5, clamp(effectiveUseNormalMap, 0.0, 1.0))));
+  let mappedNormal = safeNormalize3(
+    tangent * sampledNormal.x + bitangent * sampledNormal.y + N * sampledNormal.z,
+    N,
+  );
+  N = safeNormalize3(mix(N, mappedNormal, step(0.5, clamp(effectiveUseNormalMap, 0.0, 1.0))), N);
 
-  let V = normalize(frame.cameraPosition - in.worldPos);
+  let V = safeNormalize3(frame.cameraPosition - in.worldPos, vec3f(0.0, 0.0, 1.0));
   let baseColorLayer = clamp(
     i32(round(effectiveBaseColorLayer)),
     0,
@@ -1393,7 +1399,7 @@ struct SceneOut {
   );
 
   let directionalLightingScale = max(0.0, frame.directionalLightingEnabled);
-  let kd = normalize(frame.keyLightDir);
+  let kd = safeNormalize3(frame.keyLightDir, vec3f(0.0, 1.0, 0.0));
   let fd = normalize(vec3f(0.2,0.7,0.35));
   let fillStrength = max(0.0, frame.globalIllumination.x);
   let ambientStrength = max(0.0, frame.globalIllumination.y);
