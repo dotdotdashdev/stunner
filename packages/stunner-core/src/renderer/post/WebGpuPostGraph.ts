@@ -3,7 +3,7 @@ import { Camera } from '../../camera/Camera';
 import { FrameResourceStore } from '../graph/FrameResourceStore';
 import type { RenderPassTimingResult } from '../graph/RenderGraphTypes';
 import type { PbrMaterial } from '../mesh/MaterialTypes';
-import { createClusterGridInfo } from '../cluster/ClusterGrid';
+import type { ClusterGridInfo } from '../cluster/ClusterGrid';
 import { assignLightsToClusters } from '../cluster/ClusterAssignment';
 import type { RenderLight } from '../lights/LightTypes';
 import type {
@@ -6457,7 +6457,10 @@ export class WebGpuPostGraph {
     const viewSpaceLights: RenderLight[] = [];
     for (const light of this.scenePointLights) {
       const px = viewMatrix[0] * light.position[0] + viewMatrix[4] * light.position[1] + viewMatrix[8] * light.position[2] + viewMatrix[12];
-      const py = viewMatrix[1] * light.position[0] + viewMatrix[5] * light.position[1] + viewMatrix[9] * light.position[2] + viewMatrix[13];
+      // Negate Y: assignLightsToClusters maps view-space Y with GL convention
+      // (Y-up → high cluster row), but WebGPU's @builtin(position).y is 0 at
+      // the top of the framebuffer, so cluster rows must be mirrored.
+      const py = -(viewMatrix[1] * light.position[0] + viewMatrix[5] * light.position[1] + viewMatrix[9] * light.position[2] + viewMatrix[13]);
       const pz = viewMatrix[2] * light.position[0] + viewMatrix[6] * light.position[1] + viewMatrix[10] * light.position[2] + viewMatrix[14];
       if (light.type === 'spot') {
         viewSpaceLights.push({
@@ -6503,7 +6506,14 @@ export class WebGpuPostGraph {
       }
     }
 
-    const grid = createClusterGridInfo(this.width, this.height, config.clustered);
+    const grid: ClusterGridInfo = {
+      clustersX,
+      clustersY,
+      clustersZ,
+      clusterCount,
+      tileSizeX,
+      tileSizeY,
+    };
     const assignment = assignLightsToClusters({
       grid,
       nearPlane,
