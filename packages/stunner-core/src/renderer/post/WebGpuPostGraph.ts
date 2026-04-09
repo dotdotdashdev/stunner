@@ -56,7 +56,10 @@ type GpuMesh = {
 type LoadedTexture = {
   texture: GPUTexture;
   view: GPUTextureView;
+  estimatedBytes?: number;
 };
+
+const ESTIMATED_DYNAMIC_PIPELINE_BYTES = 512 * 1024;
 
 type GpuInstancedMesh = {
   vertexBuffer: GPUBuffer;
@@ -2678,6 +2681,8 @@ export class WebGpuPostGraph {
   private readonly ormDefaultTexture: LoadedTexture;
   private readonly textureCache = new Map<string, Promise<LoadedTexture>>();
   private readonly textureArrayCache = new Map<string, Promise<LoadedTexture>>();
+    private readonly textureMemoryByCacheKey = new Map<string, number>();
+    private readonly textureArrayMemoryByCacheKey = new Map<string, number>();
   private skyPipeline: GPURenderPipeline;
   private scenePipeline: GPURenderPipeline;
   private sceneTransparentPipeline: GPURenderPipeline;
@@ -6042,18 +6047,70 @@ export class WebGpuPostGraph {
     return {
       texture,
       view: texture.createView(),
+      estimatedBytes: 4,
     };
+  }
+
+  private estimateTextureBytes(
+    width: number,
+    height: number,
+    depthOrArrayLayers: number,
+    format: GPUTextureFormat,
+  ): number {
+    const safeWidth = Math.max(1, Math.floor(width));
+    const safeHeight = Math.max(1, Math.floor(height));
+    const safeDepth = Math.max(1, Math.floor(depthOrArrayLayers));
+    const bytesPerPixel = format === 'rgba16float' ? 8 : 4;
+    return safeWidth * safeHeight * safeDepth * bytesPerPixel;
+  }
+
+  getDynamicGpuMemoryUsageBytes(): number {
+    let meshBytes = 0;
+    for (const mesh of this.gpuMeshes) {
+      meshBytes += mesh.vertexBufferSize;
+      meshBytes += mesh.indexBufferSize;
+      meshBytes += MATERIAL_UNIFORM_FLOAT_COUNT * 4;
+      meshBytes += TRANSFORM_UNIFORM_FLOAT_COUNT * 4;
+    }
+
+    let instancedMeshBytes = 0;
+    for (const mesh of this.gpuInstancedMeshes) {
+      instancedMeshBytes += mesh.vertexBufferSize;
+      instancedMeshBytes += mesh.indexBufferSize;
+      instancedMeshBytes += MATERIAL_UNIFORM_FLOAT_COUNT * 4;
+      instancedMeshBytes += mesh.instancedMaterialCount * INSTANCED_MATERIAL_RECORD_FLOAT_COUNT * 4;
+      instancedMeshBytes += Math.max(1, mesh.instanceCapacity) * INSTANCE_STRIDE_FLOAT_COUNT * 4;
+      if (mesh.skinVertexCount > 0) {
+        instancedMeshBytes += mesh.skinVertexCount * (SKIN_JOINT_STRIDE_BYTES + SKIN_WEIGHT_STRIDE_BYTES);
+      }
+    }
+
+    let textureBytes = 0;
+    for (const bytes of this.textureMemoryByCacheKey.values()) {
+      textureBytes += bytes;
+    }
+    for (const bytes of this.textureArrayMemoryByCacheKey.values()) {
+      textureBytes += bytes;
+    }
+
+    const dynamicPipelineCount =
+      this.externalInstancedPipelineCache.size + this.externalRiggedInstancedPipelineCache.size;
+    const dynamicPipelineBytes = dynamicPipelineCount * ESTIMATED_DYNAMIC_PIPELINE_BYTES;
+
+    return meshBytes + instancedMeshBytes + textureBytes + dynamicPipelineBytes;
   }
 
   private loadTextureArrayFromUrls(urls: string[], format: GPUTextureFormat): Promise<LoadedTexture> {
     const normalizedUrls = urls.filter((url) => url.length > 0);
     if (normalizedUrls.length === 0) {
       return Promise.resolve({ texture: this.whiteTexture.texture, view: this.whiteTextureArrayView });
+        this.textureMemoryByCacheKey.clear();
     }
     const cacheKey = `${format}|${normalizedUrls.join('|')}`;
     const cached = this.textureArrayCache.get(cacheKey);
     if (cached) {
       return cached;
+        this.textureArrayMemoryByCacheKey.clear();
     }
 
     const pending = (async (): Promise<LoadedTexture> => {
@@ -6102,9 +6159,13 @@ export class WebGpuPostGraph {
       return {
         texture,
         view: texture.createView({ dimension: '2d-array', baseArrayLayer: 0, arrayLayerCount: bitmaps.length }),
+        estimatedBytes: this.estimateTextureBytes(width, height, bitmaps.length, format),
       };
     })();
 
+    void pending.then((loadedTexture) => {
+      this.textureArrayMemoryByCacheKey.set(cacheKey, loadedTexture.estimatedBytes ?? 0);
+    });
     this.textureArrayCache.set(cacheKey, pending);
     return pending;
   }
@@ -6137,9 +6198,13 @@ export class WebGpuPostGraph {
       return {
         texture,
         view: texture.createView(),
+        estimatedBytes: this.estimateTextureBytes(image.width, image.height, 1, format),
       };
     })();
 
+    void pending.then((loadedTexture) => {
+      this.textureMemoryByCacheKey.set(cacheKey, loadedTexture.estimatedBytes ?? 0);
+    });
     this.textureCache.set(cacheKey, pending);
     return pending;
   }
