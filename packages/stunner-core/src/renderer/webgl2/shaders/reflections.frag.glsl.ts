@@ -105,7 +105,14 @@ void main() {
 
     // Trace from the shaded surface along the reflected ray to the probe boundary.
     // Sampling from probe-center direction biases heavily toward sky-only results.
-    vec3 probeDirection = normalize(vec3(reflectionDirection.x, -reflectionDirection.y, reflectionDirection.z));
+    float opaqueMask = 1.0 - transparentMask;
+    vec3 probeDirection = normalize(
+      vec3(
+        reflectionDirection.x,
+        mix(reflectionDirection.y, -reflectionDirection.y, opaqueMask),
+        reflectionDirection.z
+      )
+    );
     vec3 toProbeCenter = worldPosition - probePositionRadius.xyz;
     float sphereB = dot(toProbeCenter, probeDirection);
     float sphereC = dot(toProbeCenter, toProbeCenter) - probeRadius * probeRadius;
@@ -220,15 +227,16 @@ void main() {
     vec3 refractedAlbedo = texture(uAlbedoMetallic, refractUv).rgb;
     float albedoPresence = refractHasGeometry * smoothstep(0.02, 0.95, dot(refractedAlbedo, vec3(0.3333)));
     vec3 transmissionColor = mix(refractedColor, mix(refractedColor, refractedAlbedo, 0.7), albedoPresence) + refractedEmissive;
-    transmissionColor *= mix(1.2, 1.06, edgeFresnel);
-    float transmissionAmount = clamp((1.0 - edgeFresnel * 0.2) * transparentMask, 0.0, 0.985);
-    transmissionAmount *= mix(0.85, 1.0, max(hitWeight, refractHasGeometry));
-    float reflectionEnergy = clamp(0.06 + edgeFresnel * 0.58 + metallic * 0.08, 0.05, 0.78);
-    vec3 transmissionBase = mix(sourceColor * 0.9, transmissionColor, transmissionAmount);
+    transmissionColor *= mix(1.24, 1.08, edgeFresnel);
+    float transmissionAmount = clamp((1.02 - edgeFresnel * 0.16) * transparentMask, 0.0, 0.99);
+    transmissionAmount *= mix(0.9, 1.0, max(hitWeight, refractHasGeometry));
+
+    float reflectionEnergy = clamp(0.12 + edgeFresnel * 0.62 + metallic * 0.08, 0.1, 0.82);
+    vec3 transmissionBase = mix(sourceColor, transmissionColor, transmissionAmount);
     vec3 glassColor = mix(transmissionBase, reflectedColor, reflectionEnergy);
     // Keep transparent surfaces present against empty background without milky whitening.
-    float subtlePresence = transparentMask * (0.005 + edgeFresnel * 0.03);
-    vec3 absorptionTint = mix(vec3(1.0), mix(vec3(0.97, 0.985, 1.0), albedo, 0.08), subtlePresence);
+    float subtlePresence = transparentMask * (0.003 + edgeFresnel * 0.02);
+    vec3 absorptionTint = mix(vec3(1.0), mix(vec3(0.985, 0.992, 1.0), albedo, 0.06), subtlePresence);
     reflectedColor = glassColor * absorptionTint;
   }
 
