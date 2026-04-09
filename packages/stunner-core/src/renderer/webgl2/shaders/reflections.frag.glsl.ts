@@ -11,6 +11,7 @@ uniform sampler2D uAlbedoMetallic;
 uniform sampler2D uNormalRoughness;
 uniform sampler2D uWorldPosition;
 uniform sampler2D uDepth;
+uniform sampler2D uEmissiveAo;
 
 uniform vec3 uCameraPosition;
 uniform mat4 uViewProjection;
@@ -215,17 +216,19 @@ void main() {
 
     float refractHasGeometry = 1.0 - step(0.9999, refractDepth);
     vec3 refractedColor = sampleReflectionTexture(refractUv);
+    vec3 refractedEmissive = texture(uEmissiveAo, refractUv).rgb;
     vec3 refractedAlbedo = texture(uAlbedoMetallic, refractUv).rgb;
     float albedoPresence = refractHasGeometry * smoothstep(0.02, 0.95, dot(refractedAlbedo, vec3(0.3333)));
-    vec3 transmissionColor = mix(refractedColor, mix(refractedColor, refractedAlbedo, 0.55), albedoPresence);
-    float transmissionAmount = clamp((0.88 - edgeFresnel * 0.4) * transparentMask, 0.0, 0.92);
-    transmissionAmount *= mix(0.55, 1.0, max(hitWeight, refractHasGeometry));
-    float reflectionEnergy = clamp(0.1 + edgeFresnel * 0.52 + metallic * 0.08, 0.08, 0.72);
-    vec3 transmissionBase = mix(sourceColor, transmissionColor, transmissionAmount);
+    vec3 transmissionColor = mix(refractedColor, mix(refractedColor, refractedAlbedo, 0.7), albedoPresence) + refractedEmissive;
+    transmissionColor *= mix(1.2, 1.06, edgeFresnel);
+    float transmissionAmount = clamp((1.0 - edgeFresnel * 0.2) * transparentMask, 0.0, 0.985);
+    transmissionAmount *= mix(0.85, 1.0, max(hitWeight, refractHasGeometry));
+    float reflectionEnergy = clamp(0.06 + edgeFresnel * 0.58 + metallic * 0.08, 0.05, 0.78);
+    vec3 transmissionBase = mix(sourceColor * 0.9, transmissionColor, transmissionAmount);
     vec3 glassColor = mix(transmissionBase, reflectedColor, reflectionEnergy);
     // Keep transparent surfaces present against empty background without milky whitening.
-    float subtlePresence = transparentMask * (0.015 + edgeFresnel * 0.09);
-    vec3 absorptionTint = mix(vec3(1.0), mix(vec3(0.94, 0.97, 1.0), albedo, 0.12), subtlePresence);
+    float subtlePresence = transparentMask * (0.005 + edgeFresnel * 0.03);
+    vec3 absorptionTint = mix(vec3(1.0), mix(vec3(0.97, 0.985, 1.0), albedo, 0.08), subtlePresence);
     reflectedColor = glassColor * absorptionTint;
   }
 

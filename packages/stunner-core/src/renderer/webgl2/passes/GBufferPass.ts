@@ -204,6 +204,9 @@ export class GBufferPass {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
+    // Preserve emissive written by opaque geometry so transparent overlays do not erase it.
+    const drawBuffersIndexed = gl.getExtension('OES_draw_buffers_indexed');
+    drawBuffersIndexed?.colorMaskiOES(2, false, false, false, false);
 
     for (const mesh of transparentMeshes) {
       this.drawMeshInstance(scene, mesh.geometry, mesh.material, mesh.transform ?? IDENTITY_MAT4, true);
@@ -237,6 +240,7 @@ export class GBufferPass {
 
     gl.disable(gl.BLEND);
     gl.depthMask(true);
+    drawBuffersIndexed?.colorMaskiOES(2, true, true, true, true);
 
     void config;
   }

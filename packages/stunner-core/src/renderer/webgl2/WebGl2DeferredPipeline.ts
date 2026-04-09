@@ -344,6 +344,7 @@ export class WebGl2DeferredPipeline {
       {
         const reflectionsStart = performance.now();
         const albedoMetallicTexture = this.gBufferPass.getAttachment(0);
+        const emissiveAoTexture = this.gBufferPass.getAttachment(2);
         const depthTexture = this.gBufferPass.getDepthTexture();
         const hasReflectionProbes = (scene?.reflectionProbes?.length ?? 0) > 0;
         const hasPlanarReflections = (scene?.planarReflections?.length ?? 0) > 0;
@@ -369,6 +370,7 @@ export class WebGl2DeferredPipeline {
           && normalRoughnessTexture
           && worldPositionTexture
           && depthTexture
+          && emissiveAoTexture
         ) {
           this.reflectionsPass.render(
             scene,
@@ -379,6 +381,7 @@ export class WebGl2DeferredPipeline {
             normalRoughnessTexture,
             worldPositionTexture,
             depthTexture,
+            emissiveAoTexture,
           );
           postTexture = this.reflectionsPass.getCompositedTexture() ?? postTexture;
         }

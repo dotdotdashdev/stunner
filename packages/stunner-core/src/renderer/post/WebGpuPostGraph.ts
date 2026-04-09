@@ -2349,7 +2349,7 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
     refractDepth = mix(refractDepth, marchDepth, capture);
     hitWeight = clamp(hitWeight + capture, 0.0, 1.0);
   }
-  let refracted = textureSample(motionTex, samp, refractUv).xyz;
+  let refracted = textureSample(motionTex, samp, refractUv).xyz + textureSample(emissiveTex, samp, refractUv).xyz;
   let thickness = clamp((refractDepth - depthProxy) / max(0.001, 1.0 - depthProxy), 0.0, 1.0);
   let backgroundMask = hitWeight * smoothstep(0.0015, 0.1, refractDepth - depthProxy) * smoothstep(0.004, 0.32, thickness) * refractEdgeFade;
   let metallicReflectionBoost = metallic * (1.0 - transmission);
@@ -6069,12 +6069,38 @@ export class WebGpuPostGraph {
           },
           {
             format: 'rgba16float',
-            blend: undefined,
+            blend: transparent
+              ? {
+                  color: {
+                    srcFactor: 'zero',
+                    dstFactor: 'one',
+                    operation: 'add',
+                  },
+                  alpha: {
+                    srcFactor: 'zero',
+                    dstFactor: 'one',
+                    operation: 'add',
+                  },
+                }
+              : undefined,
             writeMask: GPUColorWrite.ALL,
           },
           {
             format: 'rgba16float',
-            blend: undefined,
+            blend: transparent
+              ? {
+                  color: {
+                    srcFactor: 'zero',
+                    dstFactor: 'one',
+                    operation: 'add',
+                  },
+                  alpha: {
+                    srcFactor: 'zero',
+                    dstFactor: 'one',
+                    operation: 'add',
+                  },
+                }
+              : undefined,
             writeMask: GPUColorWrite.ALL,
           },
         ],
@@ -6150,7 +6176,20 @@ export class WebGpuPostGraph {
           },
           {
             format: 'rgba16float',
-            blend: undefined,
+            blend: transparent
+              ? {
+                  color: {
+                    srcFactor: 'zero',
+                    dstFactor: 'one',
+                    operation: 'add',
+                  },
+                  alpha: {
+                    srcFactor: 'zero',
+                    dstFactor: 'one',
+                    operation: 'add',
+                  },
+                }
+              : undefined,
             writeMask: GPUColorWrite.ALL,
           },
           {

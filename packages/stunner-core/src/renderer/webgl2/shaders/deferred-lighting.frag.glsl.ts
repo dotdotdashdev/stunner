@@ -125,7 +125,9 @@ void main() {
   vec4 albedoMetallic = texture(uAlbedoMetallic, vUv);
   vec4 normalRoughness = texture(uNormalRoughness, vUv);
   vec4 emissiveAo = texture(uEmissiveAo, vUv);
-  vec3 worldPos = texture(uWorldPosition, vUv).xyz;
+  vec4 worldPositionSample = texture(uWorldPosition, vUv);
+  vec3 worldPos = worldPositionSample.xyz;
+  float transparentMask = clamp(worldPositionSample.a, 0.0, 1.0);
 
   vec3 albedo = albedoMetallic.rgb;
   float metallic = clamp(albedoMetallic.a, 0.0, 1.0);
@@ -141,9 +143,12 @@ void main() {
   vec3 diffuse = albedo * (1.0 - metallic * 0.6);
   vec3 f0 = mix(vec3(0.04), albedo, metallic);
   vec3 specularTint = mix(vec3(1.0), f0, metallic);
+  float transmissionLightingSuppression = mix(1.0, 0.22, transparentMask);
+  float transmissionSpecularSuppression = mix(1.0, 0.38, transparentMask);
+  diffuse *= transmissionLightingSuppression;
   float specPower = mix(8.0, 96.0, 1.0 - roughness);
   float specFactor = pow(ndl, specPower) * mix(0.04, 1.0, metallic);
-  vec3 specular = specFactor * uDirectionalLightColor * specularTint;
+  vec3 specular = specFactor * uDirectionalLightColor * specularTint * transmissionSpecularSuppression;
   vec3 fillDiffuse = diffuse * fillNdl * clamp(uFillLightStrength, 0.0, 2.0) * 0.5 * uDirectionalLightColor;
 
   float fresnel = pow(1.0 - ndv, 5.0);
@@ -151,7 +156,7 @@ void main() {
   float envSpecBase = mix(0.08, 0.9, metallic) * mix(0.2, 1.0, 1.0 - roughness);
   float envSpecAngular = 0.35 + 0.65 * fresnel;
   vec3 envSpecColor = mix(vec3(0.06, 0.08, 0.1), uDirectionalLightColor, 0.6);
-  vec3 envSpecular = envSpecColor * envSpecBase * envSpecAngular * envSpecStrength * 1.8 * specularTint;
+  vec3 envSpecular = envSpecColor * envSpecBase * envSpecAngular * envSpecStrength * 1.8 * specularTint * transmissionSpecularSuppression;
 
   float shadowFactor = 1.0;
   if (uDirectionalShadowEnabled > 0.5 && ndl > 0.0001) {

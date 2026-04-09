@@ -11,6 +11,7 @@ type ReflectionsUniforms = {
   normalRoughness: WebGLUniformLocation;
   worldPosition: WebGLUniformLocation;
   depth: WebGLUniformLocation;
+  emissiveAo: WebGLUniformLocation;
   cameraPosition: WebGLUniformLocation;
   viewProjection: WebGLUniformLocation;
   reflectionProbeCount: WebGLUniformLocation;
@@ -55,6 +56,7 @@ export class ReflectionsPass {
       normalRoughness: getUniformLocation(gl, this.program, 'uNormalRoughness'),
       worldPosition: getUniformLocation(gl, this.program, 'uWorldPosition'),
       depth: getUniformLocation(gl, this.program, 'uDepth'),
+      emissiveAo: getUniformLocation(gl, this.program, 'uEmissiveAo'),
       cameraPosition: getUniformLocation(gl, this.program, 'uCameraPosition'),
       viewProjection: getUniformLocation(gl, this.program, 'uViewProjection'),
       reflectionProbeCount: getUniformLocation(gl, this.program, 'uReflectionProbeCount'),
@@ -92,6 +94,7 @@ export class ReflectionsPass {
     normalRoughnessTexture: WebGLTexture,
     worldPositionTexture: WebGLTexture,
     depthTexture: WebGLTexture,
+    emissiveAoTexture: WebGLTexture,
   ): void {
     if (!this.framebuffer || !this.texture) {
       return;
@@ -168,6 +171,10 @@ export class ReflectionsPass {
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, depthTexture);
     gl.uniform1i(this.uniforms.depth, 4);
+
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, emissiveAoTexture);
+    gl.uniform1i(this.uniforms.emissiveAo, 5);
 
     const cameraPosition = camera.getLocation();
     const viewProjection = camera.getViewProjectionMatrix();
