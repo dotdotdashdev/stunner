@@ -1,26 +1,38 @@
 # Anti-Aliasing
 
-Agent target: understand WebGL2 anti-aliasing options, where they run, and what Stunner's SMAA path currently implements.
+Agent target: understand global anti-aliasing controls, backend behavior, and where each AA stage executes.
 
 ## Source of truth
 
 - `packages/stunner-core/src/renderer/config/RendererConfig.ts`
+- `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts`
 - `packages/stunner-core/src/renderer/webgl2/passes/AntiAliasingPass.ts`
 - `packages/stunner-core/src/renderer/webgl2/shaders/fxaa.frag.glsl.ts`
 - `packages/stunner-core/src/renderer/webgl2/shaders/smaa.frag.glsl.ts`
 - `packages/stunner-core/src/renderer/webgl2/WebGl2DeferredPipeline.ts`
+- `packages/stunner-react/src/hud/RendererHud.tsx`
+
+## Config surface
+
+Anti-aliasing now lives at the top level:
+
+- `RendererConfig.antiAliasing.mode`: `'none' | 'fxaa' | 'smaa'`
+- `RendererConfig.antiAliasing.webgpuMsaaSamples`: `1 | 4`
+
+Default preset behavior:
+
+- `mode: 'fxaa'`
+- `webgpuMsaaSamples: 4`
 
 ## Supported modes
-
-`RendererConfig.webgl2.antiAliasing` supports:
 
 - `'none'`
 - `'fxaa'`
 - `'smaa'`
 
-Default preset behavior uses `'fxaa'`.
+## Where anti-aliasing runs (backend behavior)
 
-## Where anti-aliasing runs
+### WebGL2 deferred fallback
 
 - Anti-aliasing is part of the WebGL2 deferred fallback path.
 - The pass runs after `CompositePass` and before final backbuffer presentation.
@@ -28,8 +40,21 @@ Default preset behavior uses `'fxaa'`.
 
 Pipeline integration details:
 
-- Entry condition: `config.webgl2.antiAliasing !== 'none'`.
+- Entry condition: `config.antiAliasing.mode !== 'none'`.
 - Runtime timing label is `webgl2-fxaa` for FXAA and `webgl2-smaa` for SMAA.
+
+### WebGPU production path
+
+- Scene pass supports configurable MSAA for geometry pass color/depth attachments.
+- Composite/color grading now writes to an intermediate texture.
+- Final present step applies one of:
+	- passthrough present (`mode: 'none'`)
+	- FXAA (`mode: 'fxaa'`)
+	- SMAA-style single-pass filter (`mode: 'smaa'`)
+- Runtime timing labels are:
+	- `webgpu-present` (no post AA)
+	- `webgpu-fxaa`
+	- `webgpu-smaa`
 
 ## Pass architecture
 
@@ -61,6 +86,20 @@ Important scope note:
 - This is not the full canonical SMAA 1x three-stage pipeline (edge detection, blend weights with area/search textures, neighborhood blending).
 - It is an internal single-pass approximation designed for the WebGL2 fallback stack.
 
+WebGPU uses the same single-pass SMAA-style approximation philosophy.
+
+## HUD integration
+
+`RendererHud` exposes anti-aliasing as a dedicated top-level disclosure:
+
+- `Anti-Aliasing > Mode` controls global mode (`none` / `fxaa` / `smaa`).
+- `Anti-Aliasing > WebGPU MSAA Samples` controls scene MSAA (`1x` / `4x`).
+
+Backend behavior in HUD:
+
+- MSAA selector is enabled only when active backend is WebGPU.
+- Mode selector is available for both backends.
+
 ## Render target and precision behavior
 
 The AA output texture is recreated on resize and tracks the internal render resolution:
@@ -73,10 +112,12 @@ The AA output texture is recreated on resize and tracks the internal render reso
 
 - Use `'none'` for max throughput or if post filtering is undesirable.
 - Use `'fxaa'` for the lowest-cost smoothing.
-- Use `'smaa'` for stronger edge cleanup at higher shader cost than FXAA in the fallback path.
+- Use `'smaa'` for stronger edge cleanup at higher shader cost than FXAA.
+- On WebGPU, raise `webgpuMsaaSamples` for geometry-edge quality before increasing post-AA cost.
 
 ## Agent guidance
 
 - Document SMAA as implemented behavior, not as full reference SMAA 1x.
 - When changing thresholds, taps, or blend weighting in `smaa.frag.glsl.ts`, update this document.
+- When changing WebGPU AA pass order or `webgpuMsaaSamples` behavior, update this document and `webgpu-production-frame-pipeline.md`.
 - If a future full multi-pass SMAA implementation is introduced, split docs into "current fallback" and "reference/full" behavior sections.

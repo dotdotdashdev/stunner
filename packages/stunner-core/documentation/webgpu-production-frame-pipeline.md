@@ -8,10 +8,14 @@ Agent target: understand the active WebGPU render and post stack implementation.
 
 ## High-level flow
 
-1. Scene prepass writes scene targets (color/normal/material/depth).
+1. Scene prepass writes scene targets (color/normal/material/depth), with optional MSAA resolve controlled by `antiAliasing.webgpuMsaaSamples`.
 2. Optional external stages execute at configured injection points.
 3. Post stack runs AO, bloom, DoF, motion blur, light shafts, and emissive accumulation stages (config-gated where applicable).
-4. Composite/color-grading pass writes final color to canvas view, applying grading, fog/environment shaping, and debug-view routing.
+4. Composite/color-grading pass writes to an intermediate texture, applying grading, fog/environment shaping, and debug-view routing.
+5. Final present stage writes to canvas using `antiAliasing.mode`:
+	- `none`: direct present (`webgpu-present`)
+	- `fxaa`: fullscreen FXAA (`webgpu-fxaa`)
+	- `smaa`: single-pass SMAA-style filter (`webgpu-smaa`)
 
 ## Scene pass detail
 

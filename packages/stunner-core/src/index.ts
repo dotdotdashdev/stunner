@@ -7,6 +7,8 @@ export {
   RendererEngine,
   type RenderBackend,
   type RendererEngineOptions,
+  type RendererInvalidationReason,
+  type RendererInvalidationEvent,
   type RendererFrameHookContext,
   type RendererAfterFrameHookContext,
   type RendererFrameHooks,

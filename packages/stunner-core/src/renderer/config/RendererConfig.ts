@@ -115,6 +115,12 @@ export type ScreenSpaceReflectionsConfig = {
   roughnessCutoff: number;
 };
 export type ReflectionMode = 'none' | 'probe' | 'screenSpace';
+export type AntiAliasingMode = 'none' | 'fxaa' | 'smaa';
+export type WebGpuMsaaSampleCount = 1 | 4;
+export type AntiAliasingConfig = {
+  mode: AntiAliasingMode;
+  webgpuMsaaSamples: WebGpuMsaaSampleCount;
+};
 export type ProbeReflectionsConfig = {
   enabled: boolean;
   maxProbeCount: number;
@@ -137,7 +143,6 @@ export type ReflectionsConfig = {
 };
 export type WebGl2Config = {
   renderScale: number;
-  antiAliasing: 'none' | 'fxaa' | 'smaa';
   maxTextureUnits: number;
   deferredMrtEnabled: boolean;
   maxPointLights: number;
@@ -193,6 +198,7 @@ export type RendererConfig = {
   colorGrading: ColorGradingConfig;
   motionBlur: MotionBlurConfig;
   reflections: ReflectionsConfig;
+  antiAliasing: AntiAliasingConfig;
   webgl2: WebGl2Config;
   fog: FogConfig;
   environment: EnvironmentConfig;
@@ -233,6 +239,7 @@ const ARTISTIC_BASE_CONFIG: Pick<
   | 'colorGrading'
   | 'motionBlur'
   | 'reflections'
+  | 'antiAliasing'
   | 'webgl2'
   | 'fog'
   | 'environment'
@@ -306,9 +313,12 @@ const ARTISTIC_BASE_CONFIG: Pick<
     edgeFadeStart: 0.05,
     edgeFadeEnd: 0.2,
   },
+  antiAliasing: {
+    mode: 'fxaa',
+    webgpuMsaaSamples: 4,
+  },
   webgl2: {
     renderScale: 0.5,
-    antiAliasing: 'fxaa',
     maxTextureUnits: 16,
     deferredMrtEnabled: true,
     maxPointLights: 256,
@@ -379,6 +389,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
+    antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
     webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
@@ -445,6 +456,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
+    antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
     webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
@@ -511,6 +523,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
+    antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
     webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
@@ -577,6 +590,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     colorGrading: { ...ARTISTIC_BASE_CONFIG.colorGrading },
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
+    antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
     webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },

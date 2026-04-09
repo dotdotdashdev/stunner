@@ -25,6 +25,19 @@ export type RendererAfterFrameHookContext = RendererFrameHookContext & {
   frameTimeMs: number;
 };
 
+export type RendererInvalidationReason =
+  | 'backend-changed'
+  | 'pipeline-layout-changed'
+  | 'render-targets-recreated';
+
+export type RendererInvalidationEvent = {
+  reason: RendererInvalidationReason;
+  backend: RenderBackend;
+  generation: number;
+  requiresSceneReinit: boolean;
+  detail?: string;
+};
+
 export type RendererFrameHooks = {
   beforeFrame?: (context: RendererFrameHookContext) => void;
   afterFrame?: (context: RendererAfterFrameHookContext) => void;
@@ -42,6 +55,7 @@ export type RendererEngineOptions = {
   webGl2Only?: boolean;
   preferredBackend?: RenderBackend;
   onBackendChanged?: (backend: RenderBackend) => void;
+  onRendererInvalidated?: (event: RendererInvalidationEvent) => void;
   webGpuShaderOverrides?: WebGpuPostGraphShaderOverrides;
   frameHooks?: RendererFrameHooks;
   webGpuStages?: WebGpuStage[];
@@ -52,6 +66,7 @@ export type RendererEngineOptions = {
 };
 
 export class RendererEngine {
+  private static readonly RENDER_TARGET_INVALIDATION_THROTTLE_MS = 250;
   private readonly canvas: HTMLCanvasElement;
   private readonly camera: Camera;
   private config: RendererConfig;
@@ -72,6 +87,8 @@ export class RendererEngine {
   private readonly frameHooks: RendererFrameHooks;
   private lastWebGpuInitFailureReason: string | null = null;
   private lastWebGl2InitFailureReason: string | null = null;
+  private invalidationGeneration = 0;
+  private lastRenderTargetInvalidationTimeMs = -Infinity;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -126,6 +143,7 @@ export class RendererEngine {
 
     if (previousBackend !== this.backend) {
       this.options.onBackendChanged?.(this.backend);
+      this.emitRendererInvalidation('backend-changed', this.backend, true, 'Renderer backend changed.');
     }
 
     console.info(
@@ -155,6 +173,9 @@ export class RendererEngine {
           stageFailurePolicy: this.options.webGpuStageFailurePolicy,
           stageCpuBudgetMs: this.options.webGpuStageCpuBudgetMs,
           warnOnExternalLayoutMismatch: this.options.webGpuWarnOnExternalLayoutMismatch,
+          onInvalidation: ({ reason, detail }) => {
+            this.emitRendererInvalidation(reason, 'webgpu', false, detail);
+          },
         },
       );
       this.webGpuPostGraph.resize(this.canvas.width, this.canvas.height);
@@ -300,6 +321,22 @@ export class RendererEngine {
     if (this.webGl2DeferredPipeline) {
       this.webGl2DeferredPipeline.resize(width, height);
     }
+    const backend = this.backend;
+    if (!backend) {
+      return;
+    }
+    const nowMs = performance.now();
+    const elapsedMs = nowMs - this.lastRenderTargetInvalidationTimeMs;
+    if (elapsedMs < RendererEngine.RENDER_TARGET_INVALIDATION_THROTTLE_MS) {
+      return;
+    }
+    this.lastRenderTargetInvalidationTimeMs = nowMs;
+    this.emitRendererInvalidation(
+      'render-targets-recreated',
+      backend,
+      false,
+      `Renderer targets resized to ${width}x${height}.`,
+    );
   }
   private readonly loop = (timestamp: number): void => {
     if (!this.running) {
@@ -428,6 +465,22 @@ export class RendererEngine {
         maxAreaLights: Math.min(config.lights.maxAreaLights, maxAreaLights),
       },
     };
+  }
+
+  private emitRendererInvalidation(
+    reason: RendererInvalidationReason,
+    backend: RenderBackend,
+    requiresSceneReinit: boolean,
+    detail?: string,
+  ): void {
+    this.invalidationGeneration += 1;
+    this.options.onRendererInvalidated?.({
+      reason,
+      backend,
+      generation: this.invalidationGeneration,
+      requiresSceneReinit,
+      detail,
+    });
   }
 
 }

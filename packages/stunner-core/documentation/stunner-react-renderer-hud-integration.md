@@ -126,5 +126,8 @@ This allows a mixed setup where only selected examples define backend-specific v
 - The HUD emits `createRendererConfig('custom', overrides)` output, not preset ladder switching.
 - `Global Illumination` includes nested `Key Light` controls in the HUD.
 - `Lights` is a standalone disclosure section (separate from `Clustering`).
+- `Anti-Aliasing` is a standalone top-level disclosure (separate from `WebGL2`).
+  - `Mode` controls global AA (`none`, `fxaa`, `smaa`) for both backends.
+  - `WebGPU MSAA Samples` controls scene MSAA (`1x`, `4x`) when active backend is WebGPU.
 - The HUD exposes a unified `Reflections` section with an `Enabled` checkbox that toggles between `none` and `probe` reflection paths, plus nested probe/planar controls.
 - In WebGL2 mode, emitted config is backend-clamped for light budgets (`maxPointLights`, `maxSpotLights`, `maxAreaLights`).
