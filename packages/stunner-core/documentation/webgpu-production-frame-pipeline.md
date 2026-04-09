@@ -19,6 +19,8 @@ Agent target: understand the active WebGPU render and post stack implementation.
 - Transparent meshes are depth-sorted back-to-front before draw submission.
 - Transparent meshes do not cast shadow-map geometry in the WebGPU path.
 - In transparent scene passes, only color is alpha-blended; normal/material targets are written unblended so transmission/refraction metadata remains intact for composite.
+- Scene and instanced scene shaders now use NaN-safe vector normalization for world normal, tangent, bitangent, view vector, and key-light direction.
+	This prevents black-output regressions on assets that contain degenerate normal or tangent data.
 
 ## Composite dielectric behavior
 
@@ -40,3 +42,4 @@ Agent target: understand the active WebGPU render and post stack implementation.
 ## Agent guidance
 
 - Treat this file as canonical for pass ordering and resource naming.
+- If an asset appears fully black only on WebGPU while geometry and animation are present, inspect vector normalization and material-buffer values first before tuning post settings.
