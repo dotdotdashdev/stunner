@@ -138,16 +138,18 @@ void main() {
   vec3 viewDirection = normalize(uCameraPosition - worldPos);
   float ndl = max(dot(normal, lightDirection), 0.0);
   float ndv = max(dot(normal, viewDirection), 0.0);
+  vec3 halfVector = normalize(lightDirection + viewDirection);
+  float ndh = max(dot(normal, halfVector), 0.0);
   float fillNdl = max(dot(normal, -lightDirection), 0.0);
 
-  vec3 diffuse = albedo * (1.0 - metallic * 0.6);
+  vec3 diffuse = albedo * (1.0 - metallic);
   vec3 f0 = mix(vec3(0.04), albedo, metallic);
   vec3 specularTint = mix(vec3(1.0), f0, metallic);
   float transmissionLightingSuppression = mix(1.0, 0.22, transparentMask);
   float transmissionSpecularSuppression = mix(1.0, 0.38, transparentMask);
   diffuse *= transmissionLightingSuppression;
-  float specPower = mix(8.0, 96.0, 1.0 - roughness);
-  float specFactor = pow(ndl, specPower) * mix(0.04, 1.0, metallic);
+  float specPower = mix(16.0, 192.0, 1.0 - roughness);
+  float specFactor = pow(ndh, specPower) * ndl * mix(0.04, 1.0, metallic);
   vec3 specular = specFactor * uDirectionalLightColor * specularTint * transmissionSpecularSuppression;
   vec3 fillDiffuse = diffuse * fillNdl * clamp(uFillLightStrength, 0.0, 2.0) * 0.5 * uDirectionalLightColor;
 

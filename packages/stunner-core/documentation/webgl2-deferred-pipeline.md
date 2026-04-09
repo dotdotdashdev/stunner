@@ -65,6 +65,8 @@ The WebGL2 HUD exposes deferred-buffer-oriented debug views:
 
 - `off`
 - `gbuffer-albedo`
+- `metallic-buffer`
+- `roughness-buffer`
 - `gbuffer-normals`
 - `gbuffer-depth`
 - `deferred-lighting`
@@ -72,6 +74,8 @@ The WebGL2 HUD exposes deferred-buffer-oriented debug views:
 - `emissive-buffer`
 
 Current behavior has moved beyond fallback clear colors: WebGL2 debug views now sample actual G-buffer attachments (albedo, normals, emissive) and depth visualization.
+`metallic-buffer` visualizes the metallic channel stored in `gBufferAlbedoMetallic.a` as grayscale.
+`roughness-buffer` visualizes the roughness channel stored in `gBufferNormalRoughness.a` as grayscale.
 
 ## Agent guidance
 

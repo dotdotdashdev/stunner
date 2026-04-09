@@ -6,6 +6,8 @@ export type ClusterDebugView =
   | 'shadows'
   | 'emissive'
   | 'gbuffer-albedo'
+  | 'metallic-buffer'
+  | 'roughness-buffer'
   | 'gbuffer-normals'
   | 'gbuffer-depth'
   | 'deferred-lighting'

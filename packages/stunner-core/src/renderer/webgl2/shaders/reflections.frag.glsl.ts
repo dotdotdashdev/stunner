@@ -76,9 +76,12 @@ void main() {
 
   float ndv = max(dot(normal, viewDirection), 0.0);
   float fresnel = pow(1.0 - ndv, 5.0);
+  float opaqueMask = 1.0 - transparentMask;
+  float opaqueRoughnessSuppression = smoothstep(0.28, 0.9, roughness) * 0.45;
+  float opaqueRoughnessAttenuation = mix(1.0, 1.0 - opaqueRoughnessSuppression, opaqueMask);
   float metallicWeight = metallic * (1.0 - roughness * 0.82);
   float dielectricWeight = transparentMask * (0.06 + fresnel * 0.24) * (1.0 - roughness * 0.6);
-  float baseWeight = clamp(max(metallicWeight * (0.55 + 0.45 * fresnel), dielectricWeight), 0.0, 0.92);
+  float baseWeight = clamp(max(metallicWeight * (0.5 + 0.4 * fresnel) * opaqueRoughnessAttenuation, dielectricWeight), 0.0, 0.9);
   if (baseWeight <= 0.0001) {
     outColor = vec4(sourceColor, 1.0);
     return;
@@ -105,7 +108,6 @@ void main() {
 
     // Trace from the shaded surface along the reflected ray to the probe boundary.
     // Sampling from probe-center direction biases heavily toward sky-only results.
-    float opaqueMask = 1.0 - transparentMask;
     vec3 probeDirection = normalize(
       vec3(
         reflectionDirection.x,
@@ -193,7 +195,8 @@ void main() {
   vec3 reflectedColor = sourceColor;
   if (reflectionWeight > 0.0001) {
     vec3 reflectionColor = reflectionAccum / reflectionWeight;
-    reflectedColor = mix(sourceColor, reflectionColor, clamp(reflectionWeight, 0.0, 0.85));
+    float opaqueReflectionMax = mix(0.86, 0.74, smoothstep(0.35, 0.9, roughness) * opaqueMask);
+    reflectedColor = mix(sourceColor, reflectionColor, clamp(reflectionWeight, 0.0, opaqueReflectionMax));
   }
 
   if (transparentMask > 0.0001) {

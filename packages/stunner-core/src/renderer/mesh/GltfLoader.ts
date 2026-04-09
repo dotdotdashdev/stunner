@@ -762,6 +762,13 @@ const materialFromGltf = (
   const anisotropyTextureIndex = anisotropyExtension?.anisotropyTexture?.index;
   const emissiveTextureIndex = material?.emissiveTexture?.index;
 
+  const resolveTextureUri = (textureIndex: number | undefined): string | undefined => {
+    if (typeof textureIndex !== 'number') {
+      return undefined;
+    }
+    return textureUris.get(textureIndex);
+  };
+
   const uvScale = material?.normalTexture?.extensions?.KHR_texture_transform?.scale;
   const uvOffset = material?.normalTexture?.extensions?.KHR_texture_transform?.offset;
 
@@ -784,7 +791,14 @@ const materialFromGltf = (
       uvOffset?.[0] ?? 0,
       uvOffset?.[1] ?? 0,
     ],
-    textures: {},
+    textures: {
+      baseColor: resolveTextureUri(baseColorTextureIndex),
+      orm: resolveTextureUri(ormTextureIndex),
+      ao: resolveTextureUri(aoTextureIndex),
+      normal: resolveTextureUri(normalTextureIndex),
+      anisotropy: resolveTextureUri(anisotropyTextureIndex),
+      emissive: resolveTextureUri(emissiveTextureIndex),
+    },
     textureIds: {
       baseColor:
         typeof baseColorTextureIndex === 'number' && textureUris.has(baseColorTextureIndex)

@@ -122,7 +122,7 @@ This allows a mixed setup where only selected examples define backend-specific v
 - The HUD imports its own CSS (`RendererHud.css`) internally.
 - Debug view options are backend-specific and switch with active backend.
 - WebGPU debug views: `off`, `clusters`, `lights`, `shadows`, `emissive`.
-- WebGL2 debug views: `off`, `gbuffer-albedo`, `gbuffer-normals`, `gbuffer-depth`, `deferred-lighting`, `ssao-buffer`, `emissive-buffer`.
+- WebGL2 debug views: `off`, `gbuffer-albedo`, `metallic-buffer`, `roughness-buffer`, `gbuffer-normals`, `gbuffer-depth`, `deferred-lighting`, `ssao-buffer`, `emissive-buffer`.
 - The HUD emits `createRendererConfig('custom', overrides)` output, not preset ladder switching.
 - `Global Illumination` includes nested `Key Light` controls in the HUD.
 - `Lights` is a standalone disclosure section (separate from `Clustering`).

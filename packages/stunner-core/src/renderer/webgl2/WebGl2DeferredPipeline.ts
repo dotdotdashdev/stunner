@@ -20,12 +20,14 @@ import { GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER } from './shaders/gbuffer-debug-p
 
 const DEFAULT_UPPER_SKY: [number, number, number] = [0.12, 0.18, 0.28];
 
-const WEBGL2_DEBUG_MODES: Record<string, { attachment: 0 | 1 | 2 | 3; depth: boolean }> = {
-  'gbuffer-albedo': { attachment: 0, depth: false },
-  'gbuffer-normals': { attachment: 1, depth: false },
-  'gbuffer-depth': { attachment: 0, depth: true },
-  'ssao-buffer': { attachment: 0, depth: false },
-  'emissive-buffer': { attachment: 2, depth: false },
+const WEBGL2_DEBUG_MODES: Record<string, { attachment: 0 | 1 | 2 | 3; presentMode: 0 | 1 | 2 | 3 }> = {
+  'gbuffer-albedo': { attachment: 0, presentMode: 0 },
+  'metallic-buffer': { attachment: 0, presentMode: 2 },
+  'roughness-buffer': { attachment: 1, presentMode: 3 },
+  'gbuffer-normals': { attachment: 1, presentMode: 0 },
+  'gbuffer-depth': { attachment: 0, presentMode: 1 },
+  'ssao-buffer': { attachment: 0, presentMode: 0 },
+  'emissive-buffer': { attachment: 2, presentMode: 0 },
 };
 
 type PresentUniforms = {
@@ -452,7 +454,7 @@ export class WebGl2DeferredPipeline {
       return;
     }
 
-    const mode = WEBGL2_DEBUG_MODES[config.clustered.debugView] ?? { attachment: 0 as const, depth: false };
+    const mode = WEBGL2_DEBUG_MODES[config.clustered.debugView] ?? { attachment: 0 as const, presentMode: 0 as const };
     const deferredColorTexture = this.latestPostTexture ?? this.lightingPass.getColorTexture();
     const selectedColorTexture = config.clustered.debugView === 'off'
       ? deferredColorTexture
@@ -484,7 +486,7 @@ export class WebGl2DeferredPipeline {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, depthTexture);
     gl.uniform1i(this.presentUniforms.depthTexture, 1);
-    gl.uniform1f(this.presentUniforms.presentMode, mode.depth ? 1 : 0);
+    gl.uniform1f(this.presentUniforms.presentMode, mode.presentMode);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

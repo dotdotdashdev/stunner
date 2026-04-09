@@ -25,6 +25,8 @@ WebGL2 debug views:
 
 - `off`
 - `gbuffer-albedo`
+- `metallic-buffer`
+- `roughness-buffer`
 - `gbuffer-normals`
 - `gbuffer-depth`
 - `deferred-lighting`
