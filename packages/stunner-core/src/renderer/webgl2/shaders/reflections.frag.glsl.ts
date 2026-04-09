@@ -62,8 +62,11 @@ void main() {
 
   vec4 albedoMetallic = texture(uAlbedoMetallic, vUv);
   vec4 normalRoughness = texture(uNormalRoughness, vUv);
-  vec3 worldPosition = texture(uWorldPosition, vUv).xyz;
+  vec4 worldPositionSample = texture(uWorldPosition, vUv);
+  vec3 worldPosition = worldPositionSample.xyz;
+  float transparentMask = clamp(worldPositionSample.a, 0.0, 1.0);
 
+  vec3 albedo = clamp(albedoMetallic.rgb, 0.0, 1.0);
   float metallic = clamp(albedoMetallic.a, 0.0, 1.0);
   float roughness = clamp(normalRoughness.a, 0.04, 1.0);
   vec3 normal = normalize(normalRoughness.rgb * 2.0 - 1.0);
@@ -73,7 +76,8 @@ void main() {
   float ndv = max(dot(normal, viewDirection), 0.0);
   float fresnel = pow(1.0 - ndv, 5.0);
   float metallicWeight = metallic * (1.0 - roughness * 0.82);
-  float baseWeight = clamp(metallicWeight * (0.55 + 0.45 * fresnel), 0.0, 0.92);
+  float dielectricWeight = transparentMask * (0.06 + fresnel * 0.24) * (1.0 - roughness * 0.6);
+  float baseWeight = clamp(max(metallicWeight * (0.55 + 0.45 * fresnel), dielectricWeight), 0.0, 0.92);
   if (baseWeight <= 0.0001) {
     outColor = vec4(sourceColor, 1.0);
     return;
@@ -182,6 +186,47 @@ void main() {
   if (reflectionWeight > 0.0001) {
     vec3 reflectionColor = reflectionAccum / reflectionWeight;
     reflectedColor = mix(sourceColor, reflectionColor, clamp(reflectionWeight, 0.0, 0.85));
+  }
+
+  if (transparentMask > 0.0001) {
+    float edgeFresnel = pow(1.0 - ndv, 3.0);
+    float grazingStability = smoothstep(0.0, 0.35, ndv);
+    vec2 refractDir = normalize(normal.xy + vec2(0.0001, 0.0001));
+    float distortion = (0.0012 + (1.0 - roughness) * 0.0065) * transparentMask * grazingStability;
+    vec2 refractUv = clamp(vUv + refractDir * distortion, vec2(0.0), vec2(1.0));
+    float hitWeight = 0.0;
+    float refractDepth = texture(uDepth, refractUv).r;
+
+    // March along the refraction direction to find geometry behind the glass.
+    // This recovers scene color detail (textures/stripes) that a single sample misses.
+    for (int marchStep = 1; marchStep <= 8; marchStep += 1) {
+      float stepT = float(marchStep) / 8.0;
+      vec2 candidateUv = clamp(vUv + refractDir * distortion * (1.0 + stepT * 4.0), vec2(0.0), vec2(1.0));
+      float candidateDepth = texture(uDepth, candidateUv).r;
+      float hasGeometry = 1.0 - step(0.9999, candidateDepth);
+      // Transparent pixels do not reliably write depth in this path, so treat
+      // nearby/equal depth as valid transmission targets instead of strict "behind" only.
+      float depthLikelyValid = smoothstep(depth - 0.003, depth + 0.08, candidateDepth) * hasGeometry;
+      float capture = (1.0 - hitWeight) * depthLikelyValid;
+      refractUv = mix(refractUv, candidateUv, capture);
+      refractDepth = mix(refractDepth, candidateDepth, capture);
+      hitWeight = clamp(hitWeight + capture, 0.0, 1.0);
+    }
+
+    float refractHasGeometry = 1.0 - step(0.9999, refractDepth);
+    vec3 refractedColor = sampleReflectionTexture(refractUv);
+    vec3 refractedAlbedo = texture(uAlbedoMetallic, refractUv).rgb;
+    float albedoPresence = refractHasGeometry * smoothstep(0.02, 0.95, dot(refractedAlbedo, vec3(0.3333)));
+    vec3 transmissionColor = mix(refractedColor, mix(refractedColor, refractedAlbedo, 0.55), albedoPresence);
+    float transmissionAmount = clamp((0.88 - edgeFresnel * 0.4) * transparentMask, 0.0, 0.92);
+    transmissionAmount *= mix(0.55, 1.0, max(hitWeight, refractHasGeometry));
+    float reflectionEnergy = clamp(0.1 + edgeFresnel * 0.52 + metallic * 0.08, 0.08, 0.72);
+    vec3 transmissionBase = mix(sourceColor, transmissionColor, transmissionAmount);
+    vec3 glassColor = mix(transmissionBase, reflectedColor, reflectionEnergy);
+    // Keep transparent surfaces present against empty background without milky whitening.
+    float subtlePresence = transparentMask * (0.015 + edgeFresnel * 0.09);
+    vec3 absorptionTint = mix(vec3(1.0), mix(vec3(0.94, 0.97, 1.0), albedo, 0.12), subtlePresence);
+    reflectedColor = glassColor * absorptionTint;
   }
 
   outColor = vec4(reflectedColor, 1.0);
