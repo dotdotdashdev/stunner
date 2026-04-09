@@ -2260,7 +2260,8 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
     frame.cameraRight * (ndc.x * aspect * tanFov) +
     frame.cameraUp * (ndc.y * tanFov)
   );
-  let nDotV = clamp(dot(normal, viewDir), 0.0, 1.0);
+  let viewToCamera = -viewDir;
+  let nDotV = clamp(dot(normal, viewToCamera), 0.0, 1.0);
   let fresnelPow = pow(1.0 - nDotV, 5.0);
   let f0Dielectric = pow((ior - 1.0) / max(1.001, ior + 1.0), 2.0);
   let fresnel = f0Dielectric + (1.0 - f0Dielectric) * fresnelPow;
@@ -2268,7 +2269,7 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   let worldPosition = frame.cameraPosition + viewDir * (depthProxy * frame.cameraFar);
 
   // Reflection mode: 0 = none, 1 = probe/planar, 2 = screen-space.
-  let probeDir = reflect(-viewDir, normal);
+  let probeDir = reflect(viewDir, normal);
   let environmentProbe = sampleCompositeEnvironment(probeDir);
   let dielectricProbeWeight = smoothstep(0.18, 0.9, transmission) * (1.0 - metallic) * 0.28;
   let metallicProbeWeight = metallic * (1.0 - roughness * 0.82) * (0.55 + 0.45 * fresnel);
@@ -2335,13 +2336,26 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
       let planeParams = frame.planarReflectionParams[planarIndex];
       let fadeStart = min(planeParams.x, planeParams.y);
       let fadeEnd = max(planeParams.x, planeParams.y);
+      let planeDistanceAbs = abs(planeDistance);
+      let planarReceiverDistanceCutoff = max(0.18, fadeStart + 0.28);
+      if (planeDistanceAbs > planarReceiverDistanceCutoff) {
+        continue;
+      }
       var fade = 1.0;
       if (fadeEnd > fadeStart + 0.0001) {
-        fade = 1.0 - smoothstep(fadeStart, fadeEnd, abs(planeDistance));
+        fade = 1.0 - smoothstep(fadeStart, fadeEnd, planeDistanceAbs);
       }
+      let receiverPlanarity = smoothstep(0.93, 0.995, abs(dot(normal, planeNormal)));
+      // Keep planar reflections anchored to surfaces that are actually near the plane.
+      // This avoids small upright "ghost" insets on floating curved objects.
+      let nearPlaneStart = max(0.02, fadeStart + 0.05);
+      let nearPlaneEnd = max(nearPlaneStart + 0.05, fadeStart + 0.45);
+      let receiverNearPlane = 1.0 - smoothstep(nearPlaneStart, nearPlaneEnd, planeDistanceAbs);
       let planarWeight =
         baseProbeWeight *
         fade *
+        receiverPlanarity *
+        receiverNearPlane *
         max(0.0, planeParams.z) *
         max(0.0, frame.planarReflectionStrength);
       if (planarWeight <= 0.0001) {
@@ -2363,12 +2377,24 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
     let roughnessCutoff = max(0.001, frame.ssrRoughnessCutoff);
     let smoothMask = 1.0 - smoothstep(roughnessCutoff * 0.7, roughnessCutoff, roughness);
     let dielectricGlassMask = smoothstep(0.18, 0.9, transmission) * (1.0 - metallic);
-    let metallicReflectiveMask = smoothMask * smoothstep(0.22, 0.62, metallic);
+    var metallicReflectiveMask = smoothMask * smoothstep(0.22, 0.62, metallic);
+    // When probe reflections are available, prefer them for mirror-like metals.
+    // SSR still remains active for dielectric glass to preserve contact detail.
+    if (frame.reflectionProbeCount > 0.5) {
+      metallicReflectiveMask *= 0.05;
+    }
     let reflectiveMask = clamp(max(metallicReflectiveMask, dielectricGlassMask * 0.95), 0.0, 1.0);
     // SSR pass already bakes resolve into confidence; avoid double attenuation here.
     let ssrConfidence = clamp(ssrSample.w, 0.0, 1.0);
     let dielectricSsrFloor = dielectricGlassMask * clamp(frame.ssrResolve, 0.0, 1.0) * (1.0 - roughness * 0.5) * 0.18;
-    let ssrBlend = clamp(max(ssrConfidence, dielectricSsrFloor) * reflectiveMask, 0.0, 0.82);
+    var ssrBlend = clamp(max(ssrConfidence, dielectricSsrFloor) * reflectiveMask, 0.0, 0.82);
+    let mirrorLikeMetalMask =
+      smoothstep(0.82, 0.96, metallic) *
+      (1.0 - smoothstep(0.05, 0.22, roughness)) *
+      (1.0 - smoothstep(0.08, 0.4, transmission));
+    if (frame.reflectionProbeCount > 0.5) {
+      ssrBlend *= 1.0 - mirrorLikeMetalMask;
+    }
     reflectionColor = mix(reflectionColor, ssrSample.xyz, ssrBlend);
   }
 
