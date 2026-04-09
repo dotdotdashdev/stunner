@@ -2158,6 +2158,7 @@ ${POST_UNIFORMS_WGSL}
 @group(0) @binding(9) var shaftsTex: texture_2d<f32>;
 @group(0) @binding(10) var emissiveTex: texture_2d<f32>;
 @group(0) @binding(11) var emissiveEffectsTex: texture_2d<f32>;
+@group(0) @binding(12) var reflectionSceneTex: texture_2d<f32>;
 ${FULLSCREEN_VS_WGSL}
 fn aces(x: vec3f) -> vec3f {
   return clamp((x * (2.51 * x + vec3f(0.03))) / (x * (2.43 * x + vec3f(0.59)) + vec3f(0.14)), vec3f(0), vec3f(1));
@@ -2306,25 +2307,15 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
         continue;
       }
       let attenuation = 1.0 - clamp(distanceToProbe / probeRadius, 0.0, 1.0);
-      let probeExpectedDepth = clamp(distance(probeSamplePosition, frame.cameraPosition) / max(0.0001, frame.cameraFar), 0.0, 1.0);
-      let probeDepth = clamp(textureSampleLevel(matTex, samp, probeUv, 0.0).y, 0.0, 1.0);
-      let probeDepthTolerance = mix(0.012, 0.06, roughness);
-      let probeDepthMatch = 1.0 - smoothstep(probeDepthTolerance, probeDepthTolerance * 2.5, abs(probeDepth - probeExpectedDepth));
-      let probeGeometryMask = 1.0 - smoothstep(0.995, 0.9999, probeDepth);
-      let probeNormal = normalize(textureSampleLevel(normTex, samp, probeUv, 0.0).xyz * 2.0 - vec3f(1.0));
-      let probeFacing = smoothstep(0.06, 0.5, max(dot(probeNormal, -probeDir), 0.0));
       let probeWeight =
         baseProbeWeight *
         attenuation *
         max(0.0, probeTintStrength.w) *
-        max(0.0, frame.probeReflectionStrength) *
-        probeDepthMatch *
-        probeGeometryMask *
-        probeFacing;
+        max(0.0, frame.probeReflectionStrength);
       if (probeWeight <= 0.0001) {
         continue;
       }
-      let probeColor = textureSampleLevel(motionTex, samp, probeUv, 0.0).xyz * max(vec3f(0.0), probeTintStrength.xyz);
+      let probeColor = textureSampleLevel(reflectionSceneTex, samp, probeUv, 0.0).xyz * max(vec3f(0.0), probeTintStrength.xyz);
       reflectionAccum += probeColor * probeWeight;
       reflectionWeight += probeWeight;
     }
@@ -2348,28 +2339,15 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
       if (fadeEnd > fadeStart + 0.0001) {
         fade = 1.0 - smoothstep(fadeStart, fadeEnd, abs(planeDistance));
       }
-      let planarExpectedDepth = clamp(distance(reflectedPosition, frame.cameraPosition) / max(0.0001, frame.cameraFar), 0.0, 1.0);
-      let planarDepth = clamp(textureSampleLevel(matTex, samp, planarUv, 0.0).y, 0.0, 1.0);
-      let planarDepthTolerance = mix(0.012, 0.06, roughness);
-      let planarDepthMatch = 1.0 - smoothstep(planarDepthTolerance, planarDepthTolerance * 2.5, abs(planarDepth - planarExpectedDepth));
-      let planarGeometryMask = 1.0 - smoothstep(0.995, 0.9999, planarDepth);
-      let planarNormal = normalize(textureSampleLevel(normTex, samp, planarUv, 0.0).xyz * 2.0 - vec3f(1.0));
-      let planarIncoming = normalize(reflectedPosition - worldPosition);
-      let planarFacing = smoothstep(0.06, 0.5, max(dot(planarNormal, -planarIncoming), 0.0));
-      let receiverPlanarity = smoothstep(0.9, 0.985, abs(dot(normal, planeNormal)));
       let planarWeight =
         baseProbeWeight *
         fade *
         max(0.0, planeParams.z) *
-        max(0.0, frame.planarReflectionStrength) *
-        planarDepthMatch *
-        planarGeometryMask *
-        planarFacing *
-        receiverPlanarity;
+        max(0.0, frame.planarReflectionStrength);
       if (planarWeight <= 0.0001) {
         continue;
       }
-      let planarColor = textureSampleLevel(motionTex, samp, planarUv, 0.0).xyz;
+      let planarColor = textureSampleLevel(reflectionSceneTex, samp, planarUv, 0.0).xyz;
       reflectionAccum += planarColor * planarWeight;
       reflectionWeight += planarWeight;
     }
@@ -3915,6 +3893,7 @@ export class WebGpuPostGraph {
         { binding: 9, resource: lightShafts.view },
         { binding: 10, resource: emissive.view },
         { binding: 11, resource: activeEmissiveAccum.view },
+        { binding: 12, resource: hdr.view },
       ],
     });
 
@@ -6141,7 +6120,7 @@ export class WebGpuPostGraph {
     this.ssrBindGroup = this.device.createBindGroup({ layout: this.ssrPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:hdr.view},{binding:3,resource:mat.view},{binding:4,resource:ssrHistory.view},{binding:5,resource:norm.view}] });
     this.motionBlurBindGroup = this.device.createBindGroup({ layout: this.motionBlurPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:dof.view},{binding:3,resource:mat.view}] });
     this.lightShaftsBindGroup = this.device.createBindGroup({ layout: this.lightShaftsPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:emissive.view}] });
-    this.compositeBindGroup = this.device.createBindGroup({ layout: this.compositePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:mat.view},{binding:3,resource:ao.view},{binding:4,resource:bloom.view},{binding:5,resource:dof.view},{binding:6,resource:motionBlur.view},{binding:7,resource:ssr.view},{binding:8,resource:norm.view},{binding:9,resource:shafts.view},{binding:10,resource:emissive.view},{binding:11,resource:emissiveAccumA.view}] });
+    this.compositeBindGroup = this.device.createBindGroup({ layout: this.compositePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:mat.view},{binding:3,resource:ao.view},{binding:4,resource:bloom.view},{binding:5,resource:dof.view},{binding:6,resource:motionBlur.view},{binding:7,resource:ssr.view},{binding:8,resource:norm.view},{binding:9,resource:shafts.view},{binding:10,resource:emissive.view},{binding:11,resource:emissiveAccumA.view},{binding:12,resource:hdr.view}] });
   }
 
   private createSkyPipeline(): GPURenderPipeline {
