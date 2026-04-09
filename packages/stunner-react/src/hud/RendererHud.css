@@ -191,6 +191,12 @@
   display: none;
 }
 
+.settings-hud .disclosure-action-row {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 0.55rem;
+}
+
 .settings-hud .disclosure-content {
   padding: 0 0.55rem 0.55rem;
   display: grid;
