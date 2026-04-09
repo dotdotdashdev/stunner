@@ -34,6 +34,14 @@ type GBufferUniforms = {
   baseColorTexture: WebGLUniformLocation;
   useEmissiveTexture: WebGLUniformLocation;
   emissiveTexture: WebGLUniformLocation;
+  useOrmTexture: WebGLUniformLocation;
+  ormTexture: WebGLUniformLocation;
+  useRmTexture: WebGLUniformLocation;
+  rmTexture: WebGLUniformLocation;
+  useRoughnessTexture: WebGLUniformLocation;
+  roughnessTexture: WebGLUniformLocation;
+  useMetallicTexture: WebGLUniformLocation;
+  metallicTexture: WebGLUniformLocation;
 };
 
 type GBufferInstancedUniforms = Omit<GBufferUniforms, 'model'>;
@@ -99,6 +107,14 @@ export class GBufferPass {
       baseColorTexture: getUniformLocation(gl, this.program, 'uBaseColorTexture'),
       useEmissiveTexture: getUniformLocation(gl, this.program, 'uUseEmissiveTexture'),
       emissiveTexture: getUniformLocation(gl, this.program, 'uEmissiveTexture'),
+      useOrmTexture: getUniformLocation(gl, this.program, 'uUseOrmTexture'),
+      ormTexture: getUniformLocation(gl, this.program, 'uOrmTexture'),
+      useRmTexture: getUniformLocation(gl, this.program, 'uUseRmTexture'),
+      rmTexture: getUniformLocation(gl, this.program, 'uRmTexture'),
+      useRoughnessTexture: getUniformLocation(gl, this.program, 'uUseRoughnessTexture'),
+      roughnessTexture: getUniformLocation(gl, this.program, 'uRoughnessTexture'),
+      useMetallicTexture: getUniformLocation(gl, this.program, 'uUseMetallicTexture'),
+      metallicTexture: getUniformLocation(gl, this.program, 'uMetallicTexture'),
     };
     this.instancedUniforms = {
       viewProjection: getUniformLocation(gl, this.instancedProgram, 'uViewProjection'),
@@ -112,6 +128,14 @@ export class GBufferPass {
       baseColorTexture: getUniformLocation(gl, this.instancedProgram, 'uBaseColorTexture'),
       useEmissiveTexture: getUniformLocation(gl, this.instancedProgram, 'uUseEmissiveTexture'),
       emissiveTexture: getUniformLocation(gl, this.instancedProgram, 'uEmissiveTexture'),
+      useOrmTexture: getUniformLocation(gl, this.instancedProgram, 'uUseOrmTexture'),
+      ormTexture: getUniformLocation(gl, this.instancedProgram, 'uOrmTexture'),
+      useRmTexture: getUniformLocation(gl, this.instancedProgram, 'uUseRmTexture'),
+      rmTexture: getUniformLocation(gl, this.instancedProgram, 'uRmTexture'),
+      useRoughnessTexture: getUniformLocation(gl, this.instancedProgram, 'uUseRoughnessTexture'),
+      roughnessTexture: getUniformLocation(gl, this.instancedProgram, 'uRoughnessTexture'),
+      useMetallicTexture: getUniformLocation(gl, this.instancedProgram, 'uUseMetallicTexture'),
+      metallicTexture: getUniformLocation(gl, this.instancedProgram, 'uMetallicTexture'),
     };
 
     const fallbackWhiteTexture = gl.createTexture();
@@ -161,6 +185,10 @@ export class GBufferPass {
     gl.uniformMatrix4fv(this.uniforms.viewProjection, false, camera.getViewProjectionMatrix());
     gl.uniform1i(this.uniforms.baseColorTexture, 0);
     gl.uniform1i(this.uniforms.emissiveTexture, 1);
+    gl.uniform1i(this.uniforms.ormTexture, 2);
+    gl.uniform1i(this.uniforms.rmTexture, 3);
+    gl.uniform1i(this.uniforms.roughnessTexture, 4);
+    gl.uniform1i(this.uniforms.metallicTexture, 5);
 
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
@@ -204,6 +232,9 @@ export class GBufferPass {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
+    // Preserve emissive written by opaque geometry so transparent overlays do not erase it.
+    const drawBuffersIndexed = gl.getExtension('OES_draw_buffers_indexed');
+    drawBuffersIndexed?.colorMaskiOES(2, false, false, false, false);
 
     for (const mesh of transparentMeshes) {
       this.drawMeshInstance(scene, mesh.geometry, mesh.material, mesh.transform ?? IDENTITY_MAT4, true);
@@ -237,6 +268,7 @@ export class GBufferPass {
 
     gl.disable(gl.BLEND);
     gl.depthMask(true);
+    drawBuffersIndexed?.colorMaskiOES(2, true, true, true, true);
 
     void config;
   }
@@ -430,6 +462,14 @@ export class GBufferPass {
     const useBaseColorTexture = textureUrl ? 1 : 0;
     const emissiveTextureUrl = this.resolveEmissiveTextureUrl(scene, material);
     const emissiveTexture = emissiveTextureUrl ? this.getOrCreateTexture(emissiveTextureUrl) : this.fallbackWhiteTexture;
+    const ormTextureUrl = this.resolveOrmTextureUrl(scene, material);
+    const ormTexture = ormTextureUrl ? this.getOrCreateTexture(ormTextureUrl) : this.fallbackWhiteTexture;
+    const rmTextureUrl = this.resolveRmTextureUrl(scene, material);
+    const rmTexture = rmTextureUrl ? this.getOrCreateTexture(rmTextureUrl) : this.fallbackWhiteTexture;
+    const roughnessTextureUrl = this.resolveRoughnessTextureUrl(scene, material);
+    const roughnessTexture = roughnessTextureUrl ? this.getOrCreateTexture(roughnessTextureUrl) : this.fallbackWhiteTexture;
+    const metallicTextureUrl = this.resolveMetallicTextureUrl(scene, material);
+    const metallicTexture = metallicTextureUrl ? this.getOrCreateTexture(metallicTextureUrl) : this.fallbackWhiteTexture;
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, baseColorTexture);
@@ -437,6 +477,18 @@ export class GBufferPass {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, emissiveTexture);
     gl.uniform1f(this.uniforms.useEmissiveTexture, emissiveTextureUrl ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, ormTexture);
+    gl.uniform1f(this.uniforms.useOrmTexture, ormTextureUrl ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, rmTexture);
+    gl.uniform1f(this.uniforms.useRmTexture, rmTextureUrl ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, roughnessTexture);
+    gl.uniform1f(this.uniforms.useRoughnessTexture, roughnessTextureUrl ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, metallicTexture);
+    gl.uniform1f(this.uniforms.useMetallicTexture, metallicTextureUrl ? 1 : 0);
 
     if (material.twoSided) {
       gl.disable(gl.CULL_FACE);
@@ -475,6 +527,10 @@ export class GBufferPass {
     gl.uniformMatrix4fv(this.instancedUniforms.viewProjection, false, camera.getViewProjectionMatrix());
     gl.uniform1i(this.instancedUniforms.baseColorTexture, 0);
     gl.uniform1i(this.instancedUniforms.emissiveTexture, 1);
+    gl.uniform1i(this.instancedUniforms.ormTexture, 2);
+    gl.uniform1i(this.instancedUniforms.rmTexture, 3);
+    gl.uniform1i(this.instancedUniforms.roughnessTexture, 4);
+    gl.uniform1i(this.instancedUniforms.metallicTexture, 5);
 
     gl.bindVertexArray(cachedGeometry.vao);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cachedGeometry.indexBuffer);
@@ -514,12 +570,32 @@ export class GBufferPass {
     const baseColorTexture = textureUrl ? this.getOrCreateTexture(textureUrl) : this.fallbackWhiteTexture;
     const emissiveTextureUrl = this.resolveEmissiveTextureUrl(scene, material);
     const emissiveTexture = emissiveTextureUrl ? this.getOrCreateTexture(emissiveTextureUrl) : this.fallbackWhiteTexture;
+    const ormTextureUrl = this.resolveOrmTextureUrl(scene, material);
+    const ormTexture = ormTextureUrl ? this.getOrCreateTexture(ormTextureUrl) : this.fallbackWhiteTexture;
+    const rmTextureUrl = this.resolveRmTextureUrl(scene, material);
+    const rmTexture = rmTextureUrl ? this.getOrCreateTexture(rmTextureUrl) : this.fallbackWhiteTexture;
+    const roughnessTextureUrl = this.resolveRoughnessTextureUrl(scene, material);
+    const roughnessTexture = roughnessTextureUrl ? this.getOrCreateTexture(roughnessTextureUrl) : this.fallbackWhiteTexture;
+    const metallicTextureUrl = this.resolveMetallicTextureUrl(scene, material);
+    const metallicTexture = metallicTextureUrl ? this.getOrCreateTexture(metallicTextureUrl) : this.fallbackWhiteTexture;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, baseColorTexture);
     gl.uniform1f(this.instancedUniforms.useBaseColorTexture, textureUrl ? 1 : 0);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, emissiveTexture);
     gl.uniform1f(this.instancedUniforms.useEmissiveTexture, emissiveTextureUrl ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, ormTexture);
+    gl.uniform1f(this.instancedUniforms.useOrmTexture, ormTextureUrl ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, rmTexture);
+    gl.uniform1f(this.instancedUniforms.useRmTexture, rmTextureUrl ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, roughnessTexture);
+    gl.uniform1f(this.instancedUniforms.useRoughnessTexture, roughnessTextureUrl ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, metallicTexture);
+    gl.uniform1f(this.instancedUniforms.useMetallicTexture, metallicTextureUrl ? 1 : 0);
 
     if (material.twoSided) {
       gl.disable(gl.CULL_FACE);
@@ -582,6 +658,38 @@ export class GBufferPass {
     return material.textures.emissive ?? null;
   }
 
+  private resolveOrmTextureUrl(scene: RenderScene, material: PbrMaterial): string | null {
+    const textureId = material.textureIds?.orm;
+    if (textureId && scene.textureLibrary?.[textureId]) {
+      return scene.textureLibrary[textureId];
+    }
+    return material.textures.orm ?? null;
+  }
+
+  private resolveRmTextureUrl(scene: RenderScene, material: PbrMaterial): string | null {
+    const textureId = material.textureIds?.rm;
+    if (textureId && scene.textureLibrary?.[textureId]) {
+      return scene.textureLibrary[textureId];
+    }
+    return material.textures.rm ?? null;
+  }
+
+  private resolveRoughnessTextureUrl(scene: RenderScene, material: PbrMaterial): string | null {
+    const textureId = material.textureIds?.roughness;
+    if (textureId && scene.textureLibrary?.[textureId]) {
+      return scene.textureLibrary[textureId];
+    }
+    return material.textures.roughness ?? null;
+  }
+
+  private resolveMetallicTextureUrl(scene: RenderScene, material: PbrMaterial): string | null {
+    const textureId = material.textureIds?.metallic;
+    if (textureId && scene.textureLibrary?.[textureId]) {
+      return scene.textureLibrary[textureId];
+    }
+    return material.textures.metallic ?? null;
+  }
+
   private getOrCreateTexture(url: string): WebGLTexture {
     const existing = this.textureCache.get(url);
     if (existing) {
@@ -616,7 +724,7 @@ export class GBufferPass {
     const image = new Image();
     image.onload = () => {
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);

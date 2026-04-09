@@ -117,6 +117,26 @@ export type RenderScene = {
   textureLibrary?: Record<string, string>;
   textureArrayLibrary?: Record<string, string[]>;
   /**
+   * Optional local reflection probes used by the WebGL2 deferred fallback reflection pass.
+   */
+  reflectionProbes?: {
+    position: [number, number, number];
+    radius: number;
+    strength?: number;
+    tint?: [number, number, number];
+  }[];
+  /**
+   * Optional planar reflection descriptors used by the WebGL2 deferred fallback reflection pass.
+   * Plane equation is dot(normal, worldPosition) + offset = 0.
+   */
+  planarReflections?: {
+    normal: [number, number, number];
+    offset: number;
+    fadeStart?: number;
+    fadeEnd?: number;
+    strength?: number;
+  }[];
+  /**
    * Enables the renderer's directional/fill light terms for this scene.
    * Defaults to true when omitted.
    */

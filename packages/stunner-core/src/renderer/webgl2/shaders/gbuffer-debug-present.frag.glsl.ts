@@ -15,8 +15,20 @@ void main() {
     return;
   }
 
-  float depth = texture(uDepthTexture, vUv).r;
-  float visual = 1.0 - depth;
-  outColor = vec4(vec3(visual), 1.0);
+  if (uPresentMode < 1.5) {
+    float depth = texture(uDepthTexture, vUv).r;
+    float visual = 1.0 - depth;
+    outColor = vec4(vec3(visual), 1.0);
+    return;
+  }
+
+  if (uPresentMode < 2.5) {
+    float metallic = texture(uColorTexture, vUv).a;
+    outColor = vec4(vec3(clamp(metallic, 0.0, 1.0)), 1.0);
+    return;
+  }
+
+  float roughness = texture(uColorTexture, vUv).a;
+  outColor = vec4(vec3(clamp(roughness, 0.0, 1.0)), 1.0);
 }
 `;

@@ -11,7 +11,7 @@ import {
   type GlobalIlluminationConfig,
   type LightBudgetConfig,
   type MotionBlurConfig,
-  type ScreenSpaceReflectionsConfig,
+  type ReflectionsConfig,
   type ShadowConfig,
   type VisibilityConfig,
   type WebGl2Config,
@@ -31,7 +31,7 @@ export type PanelSettings = {
   ambientOcclusion: AmbientOcclusionConfig;
   bloom: BloomConfig;
   emissiveEffects: EmissiveEffectsConfig;
-  screenSpaceReflections: ScreenSpaceReflectionsConfig;
+  reflections: ReflectionsConfig;
   depthOfField: DepthOfFieldConfig;
   colorGrading: ColorGradingConfig;
   motionBlur: MotionBlurConfig;
@@ -110,8 +110,8 @@ export const createDefaultPanelSettings = (): PanelSettings => {
     emissiveEffects: {
       ...base.emissiveEffects,
     },
-    screenSpaceReflections: {
-      ...base.screenSpaceReflections,
+    reflections: {
+      ...base.reflections,
     },
     depthOfField: {
       ...base.depthOfField,

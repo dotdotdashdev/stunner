@@ -12,6 +12,7 @@ import { EmissiveEffectsPass } from './passes/EmissiveEffectsPass';
 import { DepthOfFieldPass } from './passes/DepthOfFieldPass';
 import { MotionBlurPass } from './passes/MotionBlurPass';
 import { CompositePass } from './passes/CompositePass';
+import { ReflectionsPass } from './passes/ReflectionsPass';
 import { AntiAliasingPass } from './passes/AntiAliasingPass';
 import { ShadowAtlasPass } from './passes/ShadowAtlasPass';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from './shaders/fullscreen-quad.vert.glsl';
@@ -19,12 +20,14 @@ import { GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER } from './shaders/gbuffer-debug-p
 
 const DEFAULT_UPPER_SKY: [number, number, number] = [0.12, 0.18, 0.28];
 
-const WEBGL2_DEBUG_MODES: Record<string, { attachment: 0 | 1 | 2 | 3; depth: boolean }> = {
-  'gbuffer-albedo': { attachment: 0, depth: false },
-  'gbuffer-normals': { attachment: 1, depth: false },
-  'gbuffer-depth': { attachment: 0, depth: true },
-  'ssao-buffer': { attachment: 0, depth: false },
-  'emissive-buffer': { attachment: 2, depth: false },
+const WEBGL2_DEBUG_MODES: Record<string, { attachment: 0 | 1 | 2 | 3; presentMode: 0 | 1 | 2 | 3 }> = {
+  'gbuffer-albedo': { attachment: 0, presentMode: 0 },
+  'metallic-buffer': { attachment: 0, presentMode: 2 },
+  'roughness-buffer': { attachment: 1, presentMode: 3 },
+  'gbuffer-normals': { attachment: 1, presentMode: 0 },
+  'gbuffer-depth': { attachment: 0, presentMode: 1 },
+  'ssao-buffer': { attachment: 0, presentMode: 0 },
+  'emissive-buffer': { attachment: 2, presentMode: 0 },
 };
 
 type PresentUniforms = {
@@ -85,6 +88,7 @@ export class WebGl2DeferredPipeline {
   private readonly depthOfFieldPass: DepthOfFieldPass;
   private readonly motionBlurPass: MotionBlurPass;
   private readonly compositePass: CompositePass;
+  private readonly reflectionsPass: ReflectionsPass;
   private readonly antiAliasingPass: AntiAliasingPass;
   private readonly presentProgram: WebGLProgram;
   private readonly presentUniforms: PresentUniforms;
@@ -112,6 +116,7 @@ export class WebGl2DeferredPipeline {
     this.depthOfFieldPass = new DepthOfFieldPass(gl);
     this.motionBlurPass = new MotionBlurPass(gl);
     this.compositePass = new CompositePass(gl);
+    this.reflectionsPass = new ReflectionsPass(gl);
     this.antiAliasingPass = new AntiAliasingPass(gl);
     this.presentProgram = linkProgram(gl, FULLSCREEN_QUAD_VERTEX_SHADER, GBUFFER_DEBUG_PRESENT_FRAGMENT_SHADER);
     this.presentUniforms = {
@@ -338,14 +343,64 @@ export class WebGl2DeferredPipeline {
         });
       }
 
-      if (config.webgl2.antiAliasing === 'fxaa') {
+      {
+        const reflectionsStart = performance.now();
+        const albedoMetallicTexture = this.gBufferPass.getAttachment(0);
+        const emissiveAoTexture = this.gBufferPass.getAttachment(2);
+        const depthTexture = this.gBufferPass.getDepthTexture();
+        const hasReflectionProbes = (scene?.reflectionProbes?.length ?? 0) > 0;
+        const hasPlanarReflections = (scene?.planarReflections?.length ?? 0) > 0;
+        const effectiveReflectionMode = config.reflections.mode === 'screenSpace'
+          ? 'probe'
+          : config.reflections.mode;
+        const probesEnabled =
+          effectiveReflectionMode === 'probe'
+          && config.reflections.probe.enabled
+          && config.reflections.probe.strength > 0
+          && hasReflectionProbes;
+        const planarEnabled =
+          effectiveReflectionMode === 'probe'
+          && config.reflections.planar.enabled
+          && config.reflections.planar.strength > 0
+          && hasPlanarReflections;
+        const shouldRunReflections = effectiveReflectionMode !== 'none' && (probesEnabled || planarEnabled);
+        if (
+          shouldRunReflections
+          && scene
+          && postTexture
+          && albedoMetallicTexture
+          && normalRoughnessTexture
+          && worldPositionTexture
+          && depthTexture
+          && emissiveAoTexture
+        ) {
+          this.reflectionsPass.render(
+            scene,
+            config,
+            this.camera,
+            postTexture,
+            albedoMetallicTexture,
+            normalRoughnessTexture,
+            worldPositionTexture,
+            depthTexture,
+            emissiveAoTexture,
+          );
+          postTexture = this.reflectionsPass.getCompositedTexture() ?? postTexture;
+        }
+        timings.push({
+          passName: 'webgl2-reflections',
+          cpuTimeMs: performance.now() - reflectionsStart,
+        });
+      }
+
+      if (config.webgl2.antiAliasing !== 'none') {
         const antiAliasingStart = performance.now();
         if (postTexture) {
-          this.antiAliasingPass.render(postTexture);
+          this.antiAliasingPass.render(postTexture, config.webgl2.antiAliasing);
           postTexture = this.antiAliasingPass.getCompositedTexture() ?? postTexture;
         }
         timings.push({
-          passName: 'webgl2-fxaa',
+          passName: config.webgl2.antiAliasing === 'smaa' ? 'webgl2-smaa' : 'webgl2-fxaa',
           cpuTimeMs: performance.now() - antiAliasingStart,
         });
       }
@@ -376,6 +431,7 @@ export class WebGl2DeferredPipeline {
     this.depthOfFieldPass.dispose();
     this.motionBlurPass.dispose();
     this.compositePass.dispose();
+    this.reflectionsPass.dispose();
     this.antiAliasingPass.dispose();
     this.gl.deleteProgram(this.presentProgram);
     this.resources.dispose();
@@ -398,7 +454,7 @@ export class WebGl2DeferredPipeline {
       return;
     }
 
-    const mode = WEBGL2_DEBUG_MODES[config.clustered.debugView] ?? { attachment: 0 as const, depth: false };
+    const mode = WEBGL2_DEBUG_MODES[config.clustered.debugView] ?? { attachment: 0 as const, presentMode: 0 as const };
     const deferredColorTexture = this.latestPostTexture ?? this.lightingPass.getColorTexture();
     const selectedColorTexture = config.clustered.debugView === 'off'
       ? deferredColorTexture
@@ -430,7 +486,7 @@ export class WebGl2DeferredPipeline {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, depthTexture);
     gl.uniform1i(this.presentUniforms.depthTexture, 1);
-    gl.uniform1f(this.presentUniforms.presentMode, mode.depth ? 1 : 0);
+    gl.uniform1f(this.presentUniforms.presentMode, mode.presentMode);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -457,6 +513,7 @@ export class WebGl2DeferredPipeline {
     this.depthOfFieldPass.resize(this.renderWidth, this.renderHeight);
     this.motionBlurPass.resize(this.renderWidth, this.renderHeight);
     this.compositePass.resize(this.renderWidth, this.renderHeight);
+    this.reflectionsPass.resize(this.renderWidth, this.renderHeight);
     this.antiAliasingPass.resize(this.renderWidth, this.renderHeight);
   }
 

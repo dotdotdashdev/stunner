@@ -343,51 +343,8 @@ export class PostProcessingGraph {
       },
     });
     this.graph.addPass({
-      name: 'screen-space-reflections',
-      enabled: (config) => config.screenSpaceReflections.enabled,
-      reads: [
-        { name: 'hdr-color', usage: 'read' },
-        { name: 'scene-local-contrast', usage: 'read' },
-        { name: 'scene-highlight', usage: 'read' },
-      ],
-      writes: [
-        { name: 'screen-space-reflections-result', usage: 'write' },
-        { name: 'hdr-color', usage: 'write' },
-      ],
-      execute: (context) => {
-        const hdrColor = context.resources.get<Vec3>('hdr-color');
-        if (!hdrColor) {
-          return;
-        }
-
-        const localContrast = context.resources.get<number>('scene-local-contrast') ?? 0;
-        const highlight = context.resources.get<number>('scene-highlight') ?? 0;
-        const ssr = context.config.screenSpaceReflections;
-        const qualityFactor = ssr.quality === 'high' ? 1 : ssr.quality === 'medium' ? 0.7 : 0.45;
-        const stageFactor = ssr.stage === 2 ? 1 : ssr.stage === 1 ? 0.65 : 0.35;
-        const enabledFactor = ssr.experimentalEnabled ? 1 : 0.75;
-        const blend = clamp01(
-          ssr.resolve * 0.35 * qualityFactor * stageFactor * enabledFactor * (0.5 + localContrast * 0.5),
-        );
-        const reflectionTint: Vec3 = [
-          clamp01(hdrColor[2] * 0.7 + highlight * 0.3),
-          clamp01(hdrColor[1] * 0.85 + highlight * 0.18),
-          clamp01(hdrColor[0] * 0.45 + localContrast * 0.2),
-        ];
-        context.resources.set('screen-space-reflections-result', {
-          blend,
-          quality: ssr.quality,
-        });
-        context.resources.set('hdr-color', [
-          hdrColor[0] * (1 - blend) + reflectionTint[0] * blend,
-          hdrColor[1] * (1 - blend) + reflectionTint[1] * blend,
-          hdrColor[2] * (1 - blend) + reflectionTint[2] * blend,
-        ] satisfies Vec3);
-      },
-    });
-    this.graph.addPass({
       name: 'screen-space-reflections-bypass',
-      enabled: (config) => !config.screenSpaceReflections.enabled,
+      enabled: () => true,
       reads: [{ name: 'hdr-color', usage: 'read' }],
       execute: (context) => {
         if (!context.resources.has('screen-space-reflections-result')) {

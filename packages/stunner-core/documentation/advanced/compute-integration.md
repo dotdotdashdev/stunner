@@ -14,12 +14,22 @@ Agent target: integrate bespoke compute simulation with renderer-owned presentat
 - `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts`
 - `packages/stunner-core/src/renderer/mesh/SceneTypes.ts`
 - Example implementation: `stunner-demo/src/examples/flocking.ts`
+- Example implementation: `stunner-demo/src/examples/crowdCompute.ts`
 
 ## Required checks
 
 - Buffer layouts match shader locations.
 - `instanceCount` reflects produced compute output size.
 - `worldBounds` is provided for stable culling behavior.
+
+## Multi-stage pattern (crowdCompute)
+
+`stunner-demo/src/examples/crowdCompute.ts` demonstrates a two-stage pattern:
+
+1. `pre-scene` simulation stage updates external instance data each frame.
+2. `pre-composite` stylization stage (cel shading) reads scene/post resources and writes updated texture handles for downstream consumption.
+
+The stylization stage also updates resource aliases (`dof`, `motion-blur`) after custom writes so later stages and custom tooling resolve the newest handles.
 
 ## Agent guidance
 

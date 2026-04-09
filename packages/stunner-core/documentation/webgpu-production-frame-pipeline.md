@@ -10,7 +10,7 @@ Agent target: understand the active WebGPU render and post stack implementation.
 
 1. Scene prepass writes scene targets (color/normal/material/depth).
 2. Optional external stages execute at configured injection points.
-3. Post stack runs AO, bloom, DoF, motion blur, light shafts, SSR, and emissive accumulation stages (config-gated where applicable).
+3. Post stack runs AO, bloom, DoF, motion blur, light shafts, and emissive accumulation stages (config-gated where applicable).
 4. Composite/color-grading pass writes final color to canvas view, applying grading, fog/environment shaping, and debug-view routing.
 
 ## Scene pass detail
@@ -19,12 +19,14 @@ Agent target: understand the active WebGPU render and post stack implementation.
 - Transparent meshes are depth-sorted back-to-front before draw submission.
 - Transparent meshes do not cast shadow-map geometry in the WebGPU path.
 - In transparent scene passes, only color is alpha-blended; normal/material targets are written unblended so transmission/refraction metadata remains intact for composite.
+- Scene and instanced scene shaders now use NaN-safe vector normalization for world normal, tangent, bitangent, view vector, and key-light direction.
+	This prevents black-output regressions on assets that contain degenerate normal or tangent data.
 
 ## Composite dielectric behavior
 
 - Composite reads `normal.w` as transmission strength and unpacks refraction data from `matBuf.x`.
 - For transparent dielectric materials, the shader mixes:
-	- Fresnel-weighted reflection (SSR/probe-driven)
+	- Fresnel-weighted reflection (probe/planar-driven)
 	- Screen-space refraction of scene color behind the surface
 - Refraction march quality depends on packed material params:
 	- `ior`
@@ -40,3 +42,4 @@ Agent target: understand the active WebGPU render and post stack implementation.
 ## Agent guidance
 
 - Treat this file as canonical for pass ordering and resource naming.
+- If an asset appears fully black only on WebGPU while geometry and animation are present, inspect vector normalization and material-buffer values first before tuning post settings.

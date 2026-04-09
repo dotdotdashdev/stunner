@@ -8,6 +8,8 @@ export type WebGpuDebugView = 'off' | 'clusters' | 'lights' | 'shadows' | 'emiss
 export type WebGl2DebugView =
   | 'off'
   | 'gbuffer-albedo'
+  | 'metallic-buffer'
+  | 'roughness-buffer'
   | 'gbuffer-normals'
   | 'gbuffer-depth'
   | 'deferred-lighting'
@@ -21,7 +23,7 @@ export type RuntimeFeatureToggles = {
   depthOfField: boolean;
   colorGrading: boolean;
   motionBlur: boolean;
-  screenSpaceReflections: boolean;
+  reflections: boolean;
   fog: boolean;
   frustumCulling: boolean;
 };
@@ -30,6 +32,8 @@ export const WEBGPU_DEBUG_VIEWS: WebGpuDebugView[] = ['off', 'clusters', 'lights
 export const WEBGL2_DEBUG_VIEWS: WebGl2DebugView[] = [
   'off',
   'gbuffer-albedo',
+  'metallic-buffer',
+  'roughness-buffer',
   'gbuffer-normals',
   'gbuffer-depth',
   'deferred-lighting',
@@ -49,7 +53,7 @@ export const createDefaultRuntimeToggles = (): RuntimeFeatureToggles => {
     depthOfField: true,
     colorGrading: true,
     motionBlur: true,
-    screenSpaceReflections: true,
+    reflections: true,
     fog: true,
     frustumCulling: false,
   };
@@ -87,10 +91,8 @@ export const buildRuntimeRendererConfig = (
     motionBlur: {
       enabled: toggles.motionBlur,
     },
-    screenSpaceReflections: {
-      enabled: toggles.screenSpaceReflections,
-      experimentalEnabled: toggles.screenSpaceReflections,
-      stage: toggles.screenSpaceReflections ? 2 : 0,
+    reflections: {
+      mode: toggles.reflections ? 'probe' : 'none',
     },
     fog: {
       enabled: toggles.fog,

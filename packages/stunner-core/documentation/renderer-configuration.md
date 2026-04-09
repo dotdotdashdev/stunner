@@ -32,7 +32,7 @@ Preset behavior note:
 - `depthOfField`
 - `colorGrading`
 - `motionBlur`
-- `screenSpaceReflections`
+- `reflections`
 - `webgl2`
 - `fog`
 - `environment`
@@ -42,6 +42,13 @@ Preset behavior note:
 Schema notes:
 
 - `lightShafts` is not a top-level `RendererConfig` group. Use `emissiveEffects.lightShafts`.
+- Reflection controls are grouped under `reflections` with nested children:
+	- `mode` (`'none' | 'probe'`)
+	- `edgeFadeStart` (normalized border distance in `[0, 1]` where reflection contribution fade begins; `0` = border, `1` = screen center)
+	- `edgeFadeEnd` (normalized border distance in `[0, 1]` where full reflection contribution is restored)
+	- `probe`
+	- `planar`
+- `reflections.edgeFadeStart` and `reflections.edgeFadeEnd` reduce edge-seam artifacts in reflection compositing. They are used by WebGPU probe/refraction compositing and WebGL2 probe/planar reflection compositing.
 - Global key light controls all live in `globalIllumination`, including `keyLightAzimuthDeg` and `keyLightElevationDeg`.
 - `lightingTuning` is deprecated and not supported in current docs/API.
 
@@ -50,7 +57,7 @@ Schema notes:
 `RendererConfig.webgl2` defines fallback-path controls and runtime limits:
 
 - `renderScale`
-- `antiAliasing` (`'none' | 'fxaa'`)
+- `antiAliasing` (`'none' | 'fxaa' | 'smaa'`)
 - `maxTextureUnits`
 - `deferredMrtEnabled`
 - `maxPointLights`
@@ -60,10 +67,9 @@ Schema notes:
 Runtime behavior notes:
 
 - In WebGL2 mode, the engine clamps `lights.maxPointLights`, `lights.maxSpotLights`, and `lights.maxAreaLights` against `webgl2` caps.
-- In WebGL2 mode, SSR stages are not part of the pipeline. `screenSpaceReflections` controls apply to WebGPU only.
 - For glass/transmission fallback on WebGL2, use transparent materials with alpha + Fresnel refraction tuning.
 - In WebGL2 mode, deferred and post passes run at `webgl2.renderScale` internal resolution and present to full canvas.
-- In WebGL2 mode, `webgl2.antiAliasing` controls final post AA (`none` or `fxaa`).
+- In WebGL2 mode, `webgl2.antiAliasing` controls final post AA (`none`, `fxaa`, or `smaa`).
 - In WebGPU mode, these WebGL2-specific constraints do not apply.
 
 ## Shadow config notes

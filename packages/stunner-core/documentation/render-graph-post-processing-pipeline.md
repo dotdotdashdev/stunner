@@ -1,6 +1,6 @@
 # Post-Processing Graph Integration
 
-Agent target: understand the CPU-side post graph wiring used by the non-WebGPU fallback path.
+Agent target: understand the CPU-side post graph reference flow and where it is (and is not) used.
 
 ## Source of truth
 
@@ -16,4 +16,6 @@ Agent target: understand the CPU-side post graph wiring used by the non-WebGPU f
 ## Scope notes
 
 - This is not the WebGPU render-pass implementation.
+- This graph is not wired into `RendererEngine` runtime execution for either backend.
 - WebGPU production path is implemented in `WebGpuPostGraph.ts`.
+- WebGL2 runtime path is implemented in `webgl2/WebGl2DeferredPipeline.ts`.

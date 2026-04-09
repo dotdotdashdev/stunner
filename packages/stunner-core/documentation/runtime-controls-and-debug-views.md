@@ -25,6 +25,8 @@ WebGL2 debug views:
 
 - `off`
 - `gbuffer-albedo`
+- `metallic-buffer`
+- `roughness-buffer`
 - `gbuffer-normals`
 - `gbuffer-depth`
 - `deferred-lighting`
@@ -41,7 +43,7 @@ Behavior notes:
 
 - `RendererHud` uses `getDebugViewsForBackend(activeBackend)` so the debug selector always matches the active runtime backend.
 - WebGL2 debug modes map to deferred-buffer outputs and are presented from live G-buffer attachments/depth.
-- `screenSpaceReflections` runtime toggles are effective on WebGPU; WebGL2 deferred does not include an SSR stage.
+- Runtime reflections toggles map to `reflections.mode` (`none` or `probe`) for both WebGPU and WebGL2 deferred pipelines.
 - For glass/transmission behavior on WebGL2, use transparent alpha + Fresnel material tuning as fallback.
 
 ## Agent guidance
@@ -64,4 +66,6 @@ Behavior notes:
 - Example HUD (`stunner-demo/src/App.tsx`) exposes pointLights-specific controls including:
   - point light count
   - point light speed
+  - point light range
+  - point light intensity
   - toggle to enable/disable shadow casting for all dynamic point lights

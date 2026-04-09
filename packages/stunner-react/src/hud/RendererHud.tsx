@@ -9,8 +9,8 @@ import {
 import {
   createRendererConfig,
   type AmbientOcclusionConfig,
+  type ReflectionMode,
   type RendererConfig,
-  type ScreenSpaceReflectionsConfig,
   type ShadowConfig,
   type ShadowFilter,
   type ShadowTechnique,
@@ -44,9 +44,8 @@ const SHADOW_DIRECTIONAL_RESOLUTIONS: Array<ShadowConfig['directionalResolution'
 const SHADOW_SPOT_RESOLUTIONS: Array<ShadowConfig['spotResolution']> = [256, 512, 1024, 2048, 4096, 8192];
 const SHADOW_POINT_RESOLUTIONS: Array<ShadowConfig['pointResolution']> = [256, 512, 1024, 2048, 4096, 8192];
 const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'high'];
-const SSR_QUALITIES: ScreenSpaceReflectionsConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
-const WEBGL2_ANTI_ALIASING_MODES: WebGl2Config['antiAliasing'][] = ['none', 'fxaa'];
+const WEBGL2_ANTI_ALIASING_MODES: WebGl2Config['antiAliasing'][] = ['none', 'fxaa', 'smaa'];
 const BACKEND_OPTIONS: RenderBackend[] = ['webgpu', 'webgl2'];
 const WEBGL2_LIGHT_LIMITS = {
   maxPointLights: 256,
@@ -103,14 +102,12 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   emissiveEffectsTrailLength: { min: 0, max: 0.9995, step: 0.001 },
   emissiveEffectsBlur: { min: 0, max: 4, step: 0.01 },
   emissiveEffectsBoost: { min: 0, max: 30, step: 0.01 },
-  ssrQualityIndex: { min: 0, max: SSR_QUALITIES.length - 1, step: 1 },
-  ssrStage: { min: 0, max: 2, step: 1 },
-  ssrMaxSteps: { min: 1, max: 128, step: 1 },
-  ssrMaxDistance: { min: 0.01, max: 2, step: 0.01 },
-  ssrThickness: { min: 0.001, max: 0.2, step: 0.001 },
-  ssrStride: { min: 0.1, max: 4, step: 0.01 },
-  ssrResolve: { min: 0, max: 1, step: 0.01 },
-  ssrRoughnessCutoff: { min: 0, max: 1, step: 0.01 },
+  reflectionProbeMaxCount: { min: 0, max: 4, step: 1 },
+  reflectionPlanarMaxCount: { min: 0, max: 2, step: 1 },
+  reflectionProbeStrength: { min: 0, max: 2, step: 0.01 },
+  reflectionPlanarStrength: { min: 0, max: 2, step: 0.01 },
+  reflectionEdgeFadeStart: { min: 0, max: 0.999, step: 0.001 },
+  reflectionEdgeFadeEnd: { min: 0.001, max: 1, step: 0.001 },
   dofFocusDistance: { min: 0.1, max: 300, step: 0.1 },
   dofFocusRange: { min: 0.001, max: 120, step: 0.001 },
   dofAperture: { min: 0, max: 16, step: 0.01 },
@@ -206,6 +203,7 @@ type ExportableSliderControlProps = SliderControlProps & {
 type SelectOption = {
   value: string;
   label: string;
+  disabled?: boolean;
 };
 
 type SelectControlProps = {
@@ -343,7 +341,7 @@ const SelectControl = ({
       </label>
       <select id={id} value={value} onChange={(event) => onValueChange(event.target.value)}>
         {options.map((option) => (
-          <option key={option.value} value={option.value}>
+          <option key={option.value} value={option.value} disabled={option.disabled}>
             {option.label}
           </option>
         ))}
@@ -517,14 +515,13 @@ export const RendererHud = ({
       'motion-blur-intensity': { path: ['motionBlur', 'intensity'], value: panelSettings.motionBlur.intensity },
       'motion-blur-shutter': { path: ['motionBlur', 'shutterAngle'], value: panelSettings.motionBlur.shutterAngle },
       'motion-blur-samples': { path: ['motionBlur', 'sampleCount'], value: panelSettings.motionBlur.sampleCount },
-      'ssr-quality': { path: ['screenSpaceReflections', 'quality'], value: panelSettings.screenSpaceReflections.quality },
-      'ssr-stage': { path: ['screenSpaceReflections', 'stage'], value: panelSettings.screenSpaceReflections.stage },
-      'ssr-steps': { path: ['screenSpaceReflections', 'maxSteps'], value: panelSettings.screenSpaceReflections.maxSteps },
-      'ssr-distance': { path: ['screenSpaceReflections', 'maxDistance'], value: panelSettings.screenSpaceReflections.maxDistance },
-      'ssr-thickness': { path: ['screenSpaceReflections', 'thickness'], value: panelSettings.screenSpaceReflections.thickness },
-      'ssr-stride': { path: ['screenSpaceReflections', 'stride'], value: panelSettings.screenSpaceReflections.stride },
-      'ssr-resolve': { path: ['screenSpaceReflections', 'resolve'], value: panelSettings.screenSpaceReflections.resolve },
-      'ssr-roughness': { path: ['screenSpaceReflections', 'roughnessCutoff'], value: panelSettings.screenSpaceReflections.roughnessCutoff },
+      'reflections-mode': { path: ['reflections', 'mode'], value: panelSettings.reflections.mode },
+      'reflections-probe-max-count': { path: ['reflections', 'probe', 'maxProbeCount'], value: panelSettings.reflections.probe.maxProbeCount },
+      'reflections-probe-strength': { path: ['reflections', 'probe', 'strength'], value: panelSettings.reflections.probe.strength },
+      'reflections-planar-max-count': { path: ['reflections', 'planar', 'maxPlanarCount'], value: panelSettings.reflections.planar.maxPlanarCount },
+      'reflections-planar-strength': { path: ['reflections', 'planar', 'strength'], value: panelSettings.reflections.planar.strength },
+      'reflections-edge-fade-start': { path: ['reflections', 'edgeFadeStart'], value: panelSettings.reflections.edgeFadeStart },
+      'reflections-edge-fade-end': { path: ['reflections', 'edgeFadeEnd'], value: panelSettings.reflections.edgeFadeEnd },
       'shadow-filter': { path: ['shadows', 'filter'], value: panelSettings.shadows.filter },
       'shadow-atlas': { path: ['shadows', 'atlasSize'], value: panelSettings.shadows.atlasSize },
       'shadow-map-bias': { path: ['shadows', 'shadowMapBias'], value: panelSettings.shadows.shadowMapBias },
@@ -669,9 +666,22 @@ export const RendererHud = ({
             ...parsed.panelSettings?.emissiveEffects?.lightShafts,
           },
         },
-        screenSpaceReflections: {
-          ...baseSettings.screenSpaceReflections,
-          ...parsed.panelSettings?.screenSpaceReflections,
+        reflections: {
+          ...baseSettings.reflections,
+          ...parsed.panelSettings?.reflections,
+          screenSpaceReflections: {
+            ...baseSettings.reflections.screenSpaceReflections,
+            ...(parsed.panelSettings as { screenSpaceReflections?: RendererConfig['reflections']['screenSpaceReflections'] } | undefined)?.screenSpaceReflections,
+            ...parsed.panelSettings?.reflections?.screenSpaceReflections,
+          },
+          probe: {
+            ...baseSettings.reflections.probe,
+            ...parsed.panelSettings?.reflections?.probe,
+          },
+          planar: {
+            ...baseSettings.reflections.planar,
+            ...parsed.panelSettings?.reflections?.planar,
+          },
         },
         depthOfField: {
           ...baseSettings.depthOfField,
@@ -836,8 +846,14 @@ export const RendererHud = ({
     };
   }, [applyImportedSettings, autoImportSettingsUrl]);
 
+  const isWebGl2Backend = displayedActiveBackend === 'webgl2';
+
   const computedRendererConfig = useMemo(() => {
-    const isWebGl2Backend = displayedActiveBackend === 'webgl2';
+    const selectedReflectionMode = panelSettings.reflections.mode;
+    const effectiveReflectionMode: ReflectionMode =
+      selectedReflectionMode === 'screenSpace'
+        ? 'probe'
+        : selectedReflectionMode;
 
     return createRendererConfig('custom', {
       clustered: {
@@ -856,7 +872,13 @@ export const RendererHud = ({
           ? Math.min(WEBGL2_LIGHT_LIMITS.maxAreaLights, Math.max(0, Math.round(panelSettings.lights.maxAreaLights)))
           : Math.max(0, Math.round(panelSettings.lights.maxAreaLights)),
       },
-      shadows: panelSettings.shadows,
+      shadows: {
+        ...panelSettings.shadows,
+        directionalTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.directionalTechnique,
+        pointTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.pointTechnique,
+        spotTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.spotTechnique,
+        areaTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.areaTechnique,
+      },
       ambientOcclusion: panelSettings.ambientOcclusion,
       bloom: panelSettings.bloom,
       emissiveEffects: {
@@ -867,15 +889,30 @@ export const RendererHud = ({
         lightShafts: {
           enabled: panelSettings.emissiveEffects.enabled && panelSettings.emissiveEffects.lightShafts.enabled,
           intensity: Math.max(0, panelSettings.emissiveEffects.lightShafts.intensity),
-          decay: Math.max(0, panelSettings.emissiveEffects.lightShafts.decay),
+          decay: clamp(panelSettings.emissiveEffects.lightShafts.decay, 0, 1),
           sampleCount: Math.max(1, Math.round(panelSettings.emissiveEffects.lightShafts.sampleCount)),
           threshold: Math.max(0, panelSettings.emissiveEffects.lightShafts.threshold),
         },
       },
-      screenSpaceReflections: {
-        ...panelSettings.screenSpaceReflections,
-        enabled: isWebGl2Backend ? false : panelSettings.screenSpaceReflections.enabled,
-        experimentalEnabled: isWebGl2Backend ? false : panelSettings.screenSpaceReflections.enabled,
+      reflections: {
+        ...panelSettings.reflections,
+        mode: effectiveReflectionMode,
+        edgeFadeStart: clamp(panelSettings.reflections.edgeFadeStart, 0, 0.999),
+        edgeFadeEnd: clamp(
+          panelSettings.reflections.edgeFadeEnd,
+          clamp(panelSettings.reflections.edgeFadeStart, 0, 0.999) + 0.001,
+          1,
+        ),
+        probe: {
+          ...panelSettings.reflections.probe,
+          enabled: effectiveReflectionMode === 'probe',
+        },
+        screenSpaceReflections: {
+          ...panelSettings.reflections.screenSpaceReflections,
+          enabled: false,
+          experimentalEnabled: false,
+          stage: 0,
+        },
       },
       depthOfField: panelSettings.depthOfField,
       colorGrading: panelSettings.colorGrading,
@@ -936,7 +973,10 @@ export const RendererHud = ({
     });
   }, [debugView, displayedActiveBackend, panelSettings]);
 
-  const isWebGl2Backend = displayedActiveBackend === 'webgl2';
+  const selectedReflectionMode = panelSettings.reflections.mode;
+  const effectiveReflectionMode: ReflectionMode = selectedReflectionMode === 'screenSpace' ? 'probe' : selectedReflectionMode;
+  const probeControlsDisabled = effectiveReflectionMode !== 'probe';
+  const reflectionEdgeControlsDisabled = effectiveReflectionMode === 'none';
 
   useEffect(() => {
     onRendererConfigChange(computedRendererConfig);
@@ -1020,8 +1060,8 @@ export const RendererHud = ({
       case 'WebGL2':
         await exportPanelSettingsPath(['webgl2'], panelSettings.webgl2, 'webgl2');
         return;
-      case 'Screen-Space Reflections':
-        await exportPanelSettingsPath(['screenSpaceReflections'], panelSettings.screenSpaceReflections, 'screen-space-reflections');
+      case 'Reflections':
+        await exportPanelSettingsPath(['reflections'], panelSettings.reflections, 'reflections');
         return;
       case 'Shadows':
       case 'Shared':
@@ -1093,8 +1133,7 @@ export const RendererHud = ({
 
       {isWebGl2Backend ? (
         <div className="capability-note capability-warning" role="note" aria-live="polite">
-          WebGL2 deferred fallback is active. This pipeline does not include SSR or compute-driven GPU draw sources.
-          For glass-like surfaces use transparent alpha + Fresnel refraction tuning; advanced effects may run at reduced visual fidelity and lower light budgets for stability.
+          WebGL2 deferred fallback is active. Expect reduced performance and visual fidelity.
         </div>
       ) : null}
 
@@ -1232,7 +1271,7 @@ export const RendererHud = ({
                 <span>Enabled</span>
               </label>
               <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-intensity" label="Intensity" value={panelSettings.emissiveEffects.lightShafts.intensity} bounds={sliderBounds.lightShaftsIntensity} onBoundsChange={(side, value) => setBoundsValue('lightShaftsIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, intensity: Math.max(0, value) } } }))} />
-              <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-decay" label="Decay" value={panelSettings.emissiveEffects.lightShafts.decay} bounds={sliderBounds.lightShaftsDecay} onBoundsChange={(side, value) => setBoundsValue('lightShaftsDecay', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, decay: Math.max(0, value) } } }))} />
+              <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-decay" label="Decay" value={panelSettings.emissiveEffects.lightShafts.decay} bounds={sliderBounds.lightShaftsDecay} onBoundsChange={(side, value) => setBoundsValue('lightShaftsDecay', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, decay: clamp(value, 0, 1) } } }))} />
               <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-samples" label="Radial Samples" value={panelSettings.emissiveEffects.lightShafts.sampleCount} bounds={sliderBounds.lightShaftsSampleCount} onBoundsChange={(side, value) => setBoundsValue('lightShaftsSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, sampleCount: Math.max(1, Math.round(value)) } } }))} />
               <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-threshold" label="Source Threshold" value={panelSettings.emissiveEffects.lightShafts.threshold} bounds={sliderBounds.lightShaftsThreshold} onBoundsChange={(side, value) => setBoundsValue('lightShaftsThreshold', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, threshold: Math.max(0, value) } } }))} />
             </div>
@@ -1505,42 +1544,46 @@ export const RendererHud = ({
       </details>
 
       <details className="hud-disclosure">
-        <DisclosureSummary label="Screen-Space Reflections" onExport={() => { void exportDisclosure('Screen-Space Reflections'); }} />
+        <DisclosureSummary label="Reflections" onExport={() => { void exportDisclosure('Reflections'); }} />
         <div className="disclosure-content">
-          <fieldset className="capability-fieldset" disabled={isWebGl2Backend}>
-            {isWebGl2Backend ? (
-              <small className="capability-note">SSR is unavailable on the WebGL2 deferred fallback path.</small>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={effectiveReflectionMode !== 'none'}
+              onChange={(event) => updatePanelSettings((current) => ({
+                ...current,
+                reflections: {
+                  ...current.reflections,
+                  mode: event.target.checked ? 'probe' : 'none',
+                },
+              }))}
+            />
+            <span>Enabled</span>
+          </label>
+
+          <fieldset className="capability-fieldset" disabled={probeControlsDisabled}>
+            {effectiveReflectionMode === 'none' ? (
+              <small className="capability-note">Probe controls are disabled because reflections mode is set to none.</small>
             ) : null}
             <label className="checkbox-row">
-              <input type="checkbox" checked={panelSettings.screenSpaceReflections.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, enabled: event.target.checked, experimentalEnabled: event.target.checked } }))} />
-              <span>Enabled</span>
+              <input type="checkbox" checked={panelSettings.reflections.planar.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, planar: { ...current.reflections.planar, enabled: event.target.checked } } }))} />
+              <span>Planar Reflections Enabled</span>
             </label>
-            <ExportableSelectControl
-              onExportSelect={exportSliderById}
-              id="ssr-quality"
-              label="Quality"
-              value={panelSettings.screenSpaceReflections.quality}
-              options={SSR_QUALITIES.map((quality) => ({ value: quality, label: quality }))}
-              onValueChange={(value) => {
-                if (!SSR_QUALITIES.includes(value as ScreenSpaceReflectionsConfig['quality'])) {
-                  return;
-                }
-                updatePanelSettings((current) => ({
-                  ...current,
-                  screenSpaceReflections: {
-                    ...current.screenSpaceReflections,
-                    quality: value as ScreenSpaceReflectionsConfig['quality'],
-                  },
-                }));
-              }}
-            />
-            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stage" label="Stage" value={panelSettings.screenSpaceReflections.stage} bounds={sliderBounds.ssrStage} onBoundsChange={(side, value) => setBoundsValue('ssrStage', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stage: clampInt(value, 0, 2) as ScreenSpaceReflectionsConfig['stage'] } }))} />
-            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-steps" label="Max Steps" value={panelSettings.screenSpaceReflections.maxSteps} bounds={sliderBounds.ssrMaxSteps} onBoundsChange={(side, value) => setBoundsValue('ssrMaxSteps', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxSteps: Math.max(1, Math.round(value)) } }))} />
-            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-distance" label="Max Distance" value={panelSettings.screenSpaceReflections.maxDistance} bounds={sliderBounds.ssrMaxDistance} onBoundsChange={(side, value) => setBoundsValue('ssrMaxDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, maxDistance: Math.max(0.001, value) } }))} />
-            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-thickness" label="Thickness" value={panelSettings.screenSpaceReflections.thickness} bounds={sliderBounds.ssrThickness} onBoundsChange={(side, value) => setBoundsValue('ssrThickness', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, thickness: Math.max(0.0001, value) } }))} />
-            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-stride" label="Stride" value={panelSettings.screenSpaceReflections.stride} bounds={sliderBounds.ssrStride} onBoundsChange={(side, value) => setBoundsValue('ssrStride', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, stride: Math.max(0.0001, value) } }))} />
-            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-resolve" label="Resolve" value={panelSettings.screenSpaceReflections.resolve} bounds={sliderBounds.ssrResolve} onBoundsChange={(side, value) => setBoundsValue('ssrResolve', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, resolve: clamp(value, 0, 1) } }))} />
-            <ExportableSliderControl onExportSlider={exportSliderById} id="ssr-roughness" label="Roughness Cutoff" value={panelSettings.screenSpaceReflections.roughnessCutoff} bounds={sliderBounds.ssrRoughnessCutoff} onBoundsChange={(side, value) => setBoundsValue('ssrRoughnessCutoff', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, screenSpaceReflections: { ...current.screenSpaceReflections, roughnessCutoff: clamp(value, 0, 1) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-probe-max-count" label="Probe Max Count" value={panelSettings.reflections.probe.maxProbeCount} bounds={sliderBounds.reflectionProbeMaxCount} onBoundsChange={(side, value) => setBoundsValue('reflectionProbeMaxCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, probe: { ...current.reflections.probe, maxProbeCount: Math.max(0, Math.round(value)) } } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-probe-strength" label="Probe Strength" value={panelSettings.reflections.probe.strength} bounds={sliderBounds.reflectionProbeStrength} onBoundsChange={(side, value) => setBoundsValue('reflectionProbeStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, probe: { ...current.reflections.probe, strength: Math.max(0, value) } } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-planar-max-count" label="Planar Max Count" value={panelSettings.reflections.planar.maxPlanarCount} bounds={sliderBounds.reflectionPlanarMaxCount} onBoundsChange={(side, value) => setBoundsValue('reflectionPlanarMaxCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, planar: { ...current.reflections.planar, maxPlanarCount: Math.max(0, Math.round(value)) } } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-planar-strength" label="Planar Strength" value={panelSettings.reflections.planar.strength} bounds={sliderBounds.reflectionPlanarStrength} onBoundsChange={(side, value) => setBoundsValue('reflectionPlanarStrength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, planar: { ...current.reflections.planar, strength: Math.max(0, value) } } }))} />
+          </fieldset>
+
+          <fieldset className="capability-fieldset" disabled={reflectionEdgeControlsDisabled}>
+            {effectiveReflectionMode === 'none' ? (
+              <small className="capability-note">Edge fade controls are disabled because reflections mode is set to none.</small>
+            ) : null}
+            {isWebGl2Backend ? (
+              <small className="capability-note">Edge fade controls also apply to the WebGL2 probe/planar reflection composite.</small>
+            ) : null}
+            <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-edge-fade-start" label="Edge Fade Start" value={panelSettings.reflections.edgeFadeStart} bounds={sliderBounds.reflectionEdgeFadeStart} onBoundsChange={(side, value) => setBoundsValue('reflectionEdgeFadeStart', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, edgeFadeStart: clamp(value, 0, 0.999), edgeFadeEnd: Math.max(clamp(value, 0, 0.999) + 0.001, current.reflections.edgeFadeEnd) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-edge-fade-end" label="Edge Fade End" value={panelSettings.reflections.edgeFadeEnd} bounds={sliderBounds.reflectionEdgeFadeEnd} onBoundsChange={(side, value) => setBoundsValue('reflectionEdgeFadeEnd', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, edgeFadeEnd: clamp(value, current.reflections.edgeFadeStart + 0.001, 1) } }))} />
           </fieldset>
         </div>
       </details>
@@ -1548,6 +1591,9 @@ export const RendererHud = ({
       <details className="hud-disclosure">
         <DisclosureSummary label="Shadows" onExport={() => { void exportDisclosure('Shadows'); }} />
         <div className="disclosure-content">
+          {isWebGl2Backend ? (
+            <small className="capability-note">Approximate shadow technique is unavailable on WebGL2 deferred fallback path.</small>
+          ) : null}
           <label className="checkbox-row">
             <input
               type="checkbox"
@@ -1628,7 +1674,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-directional-technique">Technique</label>
                 <select
                   id="shadow-directional-technique"
-                  value={panelSettings.shadows.directionalTechnique}
+                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.directionalTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -1638,7 +1684,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique}>
+                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
                       {technique}
                     </option>
                   ))}
@@ -1719,7 +1765,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-point-technique">Technique</label>
                 <select
                   id="shadow-point-technique"
-                  value={panelSettings.shadows.pointTechnique}
+                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.pointTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -1729,7 +1775,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique}>
+                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
                       {technique}
                     </option>
                   ))}
@@ -1793,7 +1839,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-spot-technique">Technique</label>
                 <select
                   id="shadow-spot-technique"
-                  value={panelSettings.shadows.spotTechnique}
+                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.spotTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -1803,7 +1849,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique}>
+                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
                       {technique}
                     </option>
                   ))}
@@ -1867,7 +1913,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-area-technique">Technique</label>
                 <select
                   id="shadow-area-technique"
-                  value={panelSettings.shadows.areaTechnique}
+                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.areaTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -1877,7 +1923,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique}>
+                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
                       {technique}
                     </option>
                   ))}
@@ -1916,10 +1962,13 @@ export const RendererHud = ({
         </div>
       </details>
 
-      {isWebGl2Backend ? (
-        <details className="hud-disclosure">
-          <DisclosureSummary label="WebGL2" onExport={() => { void exportDisclosure('WebGL2'); }} />
-          <div className="disclosure-content">
+      <details className="hud-disclosure">
+        <DisclosureSummary label="WebGL2" onExport={() => { void exportDisclosure('WebGL2'); }} />
+        <div className="disclosure-content">
+          <fieldset className="capability-fieldset" disabled={!isWebGl2Backend}>
+            {!isWebGl2Backend ? (
+              <small className="capability-note">Set backend to WebGL2 to enable these options.</small>
+            ) : null}
             <ExportableSliderControl onExportSlider={exportSliderById}
               id="webgl2-render-scale"
               label="Render Scale"
@@ -1941,7 +1990,7 @@ export const RendererHud = ({
               value={panelSettings.webgl2.antiAliasing}
               options={WEBGL2_ANTI_ALIASING_MODES.map((mode) => ({
                 value: mode,
-                label: mode === 'none' ? 'none' : 'fxaa',
+                label: mode,
               }))}
               onValueChange={(value) => {
                 if (!WEBGL2_ANTI_ALIASING_MODES.includes(value as WebGl2Config['antiAliasing'])) {
@@ -1956,9 +2005,9 @@ export const RendererHud = ({
                 }));
               }}
             />
-          </div>
-        </details>
-      ) : null}
+          </fieldset>
+        </div>
+      </details>
     </aside>
   );
 };

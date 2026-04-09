@@ -79,10 +79,27 @@ const toTileRange = (
   }
 
   const nearDepth = Math.max(nearPlane, depth - radius);
-  const minNdcX = (light.position[0] - radius) / (nearDepth * tanHalfFovX);
-  const maxNdcX = (light.position[0] + radius) / (nearDepth * tanHalfFovX);
-  const minNdcY = (light.position[1] - radius) / (nearDepth * tanHalfFovY);
-  const maxNdcY = (light.position[1] + radius) / (nearDepth * tanHalfFovY);
+  const farDepth = Math.max(nearDepth, depth + radius);
+
+  // Use both near/far candidate depths for conservative projected coverage.
+  // This avoids underestimating one side of the light bounds for off-center lights.
+  const xCandidates = [
+    (light.position[0] - radius) / (nearDepth * tanHalfFovX),
+    (light.position[0] + radius) / (nearDepth * tanHalfFovX),
+    (light.position[0] - radius) / (farDepth * tanHalfFovX),
+    (light.position[0] + radius) / (farDepth * tanHalfFovX),
+  ];
+  const yCandidates = [
+    (light.position[1] - radius) / (nearDepth * tanHalfFovY),
+    (light.position[1] + radius) / (nearDepth * tanHalfFovY),
+    (light.position[1] - radius) / (farDepth * tanHalfFovY),
+    (light.position[1] + radius) / (farDepth * tanHalfFovY),
+  ];
+
+  const minNdcX = Math.min(...xCandidates);
+  const maxNdcX = Math.max(...xCandidates);
+  const minNdcY = Math.min(...yCandidates);
+  const maxNdcY = Math.max(...yCandidates);
 
   const toClusterX = (ndc: number): number => {
     const normalized = ndc * 0.5 + 0.5;

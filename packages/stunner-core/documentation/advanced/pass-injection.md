@@ -5,6 +5,7 @@ Agent target: insert custom WebGPU work into deterministic points of the interna
 ## Source of truth
 
 - `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts`
+- `packages/stunner-core/src/renderer/RendererEngine.ts`
 - Types: `WebGpuStage`, `WebGpuStageContext`, `WebGpuStageInjectionPoint`
 
 ## Injection points
@@ -25,6 +26,11 @@ Agent target: insert custom WebGPU work into deterministic points of the interna
 
 - `skip-stage`
 - `fail-fast`
+
+## Engine options for stage operations
+
+- `RendererEngineOptions.webGpuStageCpuBudgetMs`: optional CPU-time warning threshold (milliseconds) per stage execution. When set and a stage exceeds the threshold, runtime logs a warning and continues.
+- `RendererEngineOptions.webGpuWarnOnExternalLayoutMismatch`: enables warnings when external instance buffer layouts do not match expected shader contracts. Intended for `gpuExternal` integration diagnostics; does not disable rendering by itself.
 
 ## Agent guidance
 
