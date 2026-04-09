@@ -125,6 +125,8 @@ export type PlanarReflectionsConfig = {
 };
 export type ReflectionsConfig = {
   mode: ReflectionMode;
+  // Legacy SSR config retained for backward-compatible settings import.
+  // Runtime now disables SSR and uses probe/planar reflections only.
   screenSpaceReflections: ScreenSpaceReflectionsConfig;
   probe: ProbeReflectionsConfig;
   planar: PlanarReflectionsConfig;
@@ -276,9 +278,9 @@ const ARTISTIC_BASE_CONFIG: Pick<
     sampleCount: 10,
   },
   reflections: {
-    mode: 'screenSpace',
+    mode: 'probe',
     screenSpaceReflections: {
-      enabled: true,
+      enabled: false,
       experimentalEnabled: false,
       stage: 0,
       quality: 'high',

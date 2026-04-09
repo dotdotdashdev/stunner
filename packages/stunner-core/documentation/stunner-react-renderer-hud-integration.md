@@ -126,6 +126,5 @@ This allows a mixed setup where only selected examples define backend-specific v
 - The HUD emits `createRendererConfig('custom', overrides)` output, not preset ladder switching.
 - `Global Illumination` includes nested `Key Light` controls in the HUD.
 - `Lights` is a standalone disclosure section (separate from `Clustering`).
-- The HUD exposes a unified `Reflections` section with `mode` (`none | probe | screenSpace`) and nested probe/planar/SSR controls.
-- When the active backend is WebGL2, the HUD shows a fallback capability warning and disables screen-space controls.
+- The HUD exposes a unified `Reflections` section with an `Enabled` checkbox that toggles between `none` and `probe` reflection paths, plus nested probe/planar controls.
 - In WebGL2 mode, emitted config is backend-clamped for light budgets (`maxPointLights`, `maxSpotLights`, `maxAreaLights`).

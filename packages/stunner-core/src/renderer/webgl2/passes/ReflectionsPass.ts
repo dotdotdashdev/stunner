@@ -1,4 +1,5 @@
 import type { Camera } from '../../../camera/Camera';
+import type { RendererConfig } from '../../config/RendererConfig';
 import type { RenderScene } from '../../mesh/SceneTypes';
 import { getUniformLocation, linkProgram } from '../WebGl2ShaderLib';
 import { FULLSCREEN_QUAD_VERTEX_SHADER } from '../shaders/fullscreen-quad.vert.glsl';
@@ -19,10 +20,14 @@ type ReflectionsUniforms = {
   reflectionProbeCount: WebGLUniformLocation;
   reflectionProbePositionRadius: WebGLUniformLocation;
   reflectionProbeTintStrength: WebGLUniformLocation;
+  probeReflectionStrength: WebGLUniformLocation;
   planarReflectionCount: WebGLUniformLocation;
   planarReflectionNormalOffset: WebGLUniformLocation;
   planarReflectionFadeRange: WebGLUniformLocation;
   planarReflectionStrength: WebGLUniformLocation;
+  planarReflectionsStrength: WebGLUniformLocation;
+  reflectionEdgeFadeStart: WebGLUniformLocation;
+  reflectionEdgeFadeEnd: WebGLUniformLocation;
 };
 
 const MAX_REFLECTION_PROBES = 4;
@@ -63,10 +68,14 @@ export class ReflectionsPass {
       reflectionProbeCount: getUniformLocation(gl, this.program, 'uReflectionProbeCount'),
       reflectionProbePositionRadius: getUniformLocation(gl, this.program, 'uReflectionProbePositionRadius[0]'),
       reflectionProbeTintStrength: getUniformLocation(gl, this.program, 'uReflectionProbeTintStrength[0]'),
+      probeReflectionStrength: getUniformLocation(gl, this.program, 'uProbeReflectionStrength'),
       planarReflectionCount: getUniformLocation(gl, this.program, 'uPlanarReflectionCount'),
       planarReflectionNormalOffset: getUniformLocation(gl, this.program, 'uPlanarReflectionNormalOffset[0]'),
       planarReflectionFadeRange: getUniformLocation(gl, this.program, 'uPlanarReflectionFadeRange[0]'),
       planarReflectionStrength: getUniformLocation(gl, this.program, 'uPlanarReflectionStrength[0]'),
+      planarReflectionsStrength: getUniformLocation(gl, this.program, 'uPlanarReflectionsStrength'),
+      reflectionEdgeFadeStart: getUniformLocation(gl, this.program, 'uReflectionEdgeFadeStart'),
+      reflectionEdgeFadeEnd: getUniformLocation(gl, this.program, 'uReflectionEdgeFadeEnd'),
     };
   }
 
@@ -84,6 +93,7 @@ export class ReflectionsPass {
 
   render(
     scene: RenderScene,
+    config: RendererConfig,
     camera: Camera,
     sourceTexture: WebGLTexture,
     albedoMetallicTexture: WebGLTexture,
@@ -182,11 +192,18 @@ export class ReflectionsPass {
     gl.uniform1i(this.uniforms.reflectionProbeCount, probeCount);
     gl.uniform4fv(this.uniforms.reflectionProbePositionRadius, probePositionRadiusData);
     gl.uniform4fv(this.uniforms.reflectionProbeTintStrength, probeTintStrengthData);
+    gl.uniform1f(this.uniforms.probeReflectionStrength, Math.max(0, config.reflections.probe.strength));
 
     gl.uniform1i(this.uniforms.planarReflectionCount, planeCount);
     gl.uniform4fv(this.uniforms.planarReflectionNormalOffset, planeNormalOffsetData);
     gl.uniform2fv(this.uniforms.planarReflectionFadeRange, planeFadeRangeData);
     gl.uniform1fv(this.uniforms.planarReflectionStrength, planeStrengthData);
+    gl.uniform1f(this.uniforms.planarReflectionsStrength, Math.max(0, config.reflections.planar.strength));
+
+    const edgeFadeStart = Math.min(0.999, Math.max(0, config.reflections.edgeFadeStart));
+    const edgeFadeEnd = Math.min(1, Math.max(edgeFadeStart + 0.001, config.reflections.edgeFadeEnd));
+    gl.uniform1f(this.uniforms.reflectionEdgeFadeStart, edgeFadeStart);
+    gl.uniform1f(this.uniforms.reflectionEdgeFadeEnd, edgeFadeEnd);
 
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

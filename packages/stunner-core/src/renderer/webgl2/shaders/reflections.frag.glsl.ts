@@ -22,11 +22,16 @@ uniform float uCameraAspect;
 uniform int uReflectionProbeCount;
 uniform vec4 uReflectionProbePositionRadius[MAX_REFLECTION_PROBES];
 uniform vec4 uReflectionProbeTintStrength[MAX_REFLECTION_PROBES];
+uniform float uProbeReflectionStrength;
 
 uniform int uPlanarReflectionCount;
 uniform vec4 uPlanarReflectionNormalOffset[MAX_PLANAR_REFLECTIONS];
 uniform vec2 uPlanarReflectionFadeRange[MAX_PLANAR_REFLECTIONS];
 uniform float uPlanarReflectionStrength[MAX_PLANAR_REFLECTIONS];
+uniform float uPlanarReflectionsStrength;
+
+uniform float uReflectionEdgeFadeStart;
+uniform float uReflectionEdgeFadeEnd;
 
 out vec4 outColor;
 
@@ -80,6 +85,9 @@ void main() {
     return;
   }
 
+  float edgeFadeStart = clamp(uReflectionEdgeFadeStart, 0.0, 0.999);
+  float edgeFadeEnd = clamp(max(edgeFadeStart + 0.001, uReflectionEdgeFadeEnd), 0.001, 1.0);
+
   vec3 reflectionAccum = vec3(0.0);
   float reflectionWeight = 0.0;
 
@@ -114,7 +122,14 @@ void main() {
     }
 
     float attenuation = 1.0 - clamp01(distanceToProbe / probeRadius);
-    float probeWeight = baseWeight * attenuation * probeTintStrength.w;
+    float probeWeight = baseWeight * attenuation * probeTintStrength.w * max(0.0, uProbeReflectionStrength);
+    float probeEdgeDistance = min(min(probeUv.x, 1.0 - probeUv.x), min(probeUv.y, 1.0 - probeUv.y));
+    float probeEdgeDistance01 = clamp(probeEdgeDistance * 2.0, 0.0, 1.0);
+    float probeEdgeFade = smoothstep(edgeFadeStart, edgeFadeEnd, probeEdgeDistance01);
+    probeWeight *= probeEdgeFade;
+    if (probeWeight <= 0.0001) {
+      continue;
+    }
     vec3 probeSampleColor = texture(uSource, probeUv).rgb * probeTintStrength.rgb;
     reflectionAccum += probeSampleColor * probeWeight;
     reflectionWeight += probeWeight;
@@ -142,7 +157,27 @@ void main() {
       fade = 1.0 - smoothstep(fadeStart, fadeEnd, abs(planeDistance));
     }
 
-    float planarWeight = baseWeight * fade * max(0.0, uPlanarReflectionStrength[i]);
+    float planeDistanceAbs = abs(planeDistance);
+    float receiverPlanarity = smoothstep(0.93, 0.995, abs(dot(normal, planeNormal)));
+    float nearPlaneStart = max(0.02, fadeStart + 0.05);
+    float nearPlaneEnd = max(nearPlaneStart + 0.05, fadeStart + 0.45);
+    float receiverNearPlane = 1.0 - smoothstep(nearPlaneStart, nearPlaneEnd, planeDistanceAbs);
+
+    float planarEdgeDistance = min(min(planarUv.x, 1.0 - planarUv.x), min(planarUv.y, 1.0 - planarUv.y));
+    float planarEdgeDistance01 = clamp(planarEdgeDistance * 2.0, 0.0, 1.0);
+    float planarEdgeFade = smoothstep(edgeFadeStart, edgeFadeEnd, planarEdgeDistance01);
+
+    float planarWeight =
+      baseWeight *
+      fade *
+      receiverPlanarity *
+      receiverNearPlane *
+      max(0.0, uPlanarReflectionStrength[i]) *
+      max(0.0, uPlanarReflectionsStrength) *
+      planarEdgeFade;
+    if (planarWeight <= 0.0001) {
+      continue;
+    }
     vec3 planarSampleColor = texture(uSource, planarUv).rgb;
     reflectionAccum += planarSampleColor * planarWeight;
     reflectionWeight += planarWeight;

@@ -1770,106 +1770,6 @@ fn loadRigPaletteMatrix(matrixIndex: u32) -> mat4x4f {
 }
 `;
 
-const SSR_SHADER = /* wgsl */ `
-${POST_UNIFORMS_WGSL}
-@group(0) @binding(1) var samp: sampler;
-@group(0) @binding(2) var hdrTex: texture_2d<f32>;
-@group(0) @binding(3) var matTex: texture_2d<f32>;
-@group(0) @binding(4) var historyTex: texture_2d<f32>;
-@group(0) @binding(5) var normTex: texture_2d<f32>;
-${FULLSCREEN_VS_WGSL}
-@fragment fn fsMain(in: VsOut) -> @location(0) vec4f {
-  let sampleUv = vec2f(in.uv.x, 1.0 - in.uv.y);
-  let matInfo = textureSample(matTex, samp, sampleUv);
-  let normalInfo = textureSample(normTex, samp, sampleUv);
-  let roughness = clamp(matInfo.z, 0.0, 1.0);
-  let metallic = clamp(matInfo.w, 0.0, 1.0);
-  let depthProxy = clamp(matInfo.y, 0.0, 1.0);
-  let src = textureSample(hdrTex, samp, sampleUv).xyz;
-  let normal = normalize(normalInfo.xyz * 2.0 - vec3f(1.0));
-  let transmission = clamp(normalInfo.w, 0.0, 1.0);
-  let viewDir = normalize(vec3f((sampleUv - vec2f(0.5, 0.5)) * vec2f(1.8, -1.8), 1.0));
-  let reflDir = normalize(reflect(-viewDir, normal));
-  let roughnessCutoff = max(0.001, frame.ssrRoughnessCutoff);
-  let smoothMask = 1.0 - smoothstep(roughnessCutoff * 0.7, roughnessCutoff, roughness);
-  let metallicMask = smoothstep(0.22, 0.62, metallic);
-  let dielectricGlassMask = select(0.0, 1.0, transmission > 0.55 && metallic < 0.25) * (1.0 - roughness * 0.6);
-  let glassFallback = dielectricGlassMask * (1.0 - roughness * 0.72);
-  let reflectiveMask = clamp(max(smoothMask * metallicMask, dielectricGlassMask * 0.95), 0.0, 1.0);
-  let reflSpanBase = clamp(0.016 + frame.ssrMaxDistance * 0.18, 0.016, 0.1);
-  let reflSpanGlass = clamp(0.002 + frame.ssrMaxDistance * 0.01, 0.002, 0.012);
-  let reflSpan = mix(reflSpanBase, reflSpanGlass, dielectricGlassMask);
-  let reflOffset = normalize(reflDir.xy + vec2f(0.0001, 0.0001)) * reflSpan;
-  let reflUvScaleBase = 0.35 + reflectiveMask * 1.1;
-  let reflUvScaleGlass = 0.1 + (1.0 - roughness) * 0.12;
-  let reflUvScale = mix(reflUvScaleBase, reflUvScaleGlass, dielectricGlassMask);
-  let reflUv = vec2f(
-    clamp(sampleUv.x + reflOffset.x * reflUvScale, 0.0, 1.0),
-    clamp(sampleUv.y - reflOffset.y * reflUvScale, 0.0, 1.0),
-  );
-  let reflectedBase = textureSample(hdrTex, samp, reflUv).xyz;
-  let reflectedHistory = textureSample(historyTex, samp, reflUv).xyz;
-  let reflMat = textureSample(matTex, samp, reflUv);
-  let reflDepth = clamp(reflMat.y, 0.0, 1.0);
-  let opaqueMask = 1.0 - transmission;
-  let selfHitMin = mix(0.0006, 0.0035, opaqueMask);
-  let selfHitMax = mix(0.0022, 0.009, opaqueMask);
-  let selfHitReject = smoothstep(depthProxy + selfHitMin, depthProxy + selfHitMax, reflDepth);
-  let expectedDepthBiasBase = max(0.0008, frame.ssrMaxDistance * 0.004);
-  let expectedDepthBiasGlass = max(0.0008, frame.ssrMaxDistance * 0.0007);
-  let expectedDepth = clamp(depthProxy + mix(expectedDepthBiasBase, expectedDepthBiasGlass, dielectricGlassMask), 0.0, 1.0);
-  let depthDelta = abs(reflDepth - expectedDepth);
-  let depthTolerance = max(0.002, frame.ssrThickness * 0.08);
-  let hitMask = (1.0 - smoothstep(depthTolerance, depthTolerance * 2.5, depthDelta)) * selfHitReject;
-
-  let dir = normalize(reflDir.xy + vec2f(0.0001, 0.0001));
-  let texel = vec2f(1.0 / frame.width, 1.0 / frame.height);
-  let dirSpan = texel * max(1.0, frame.ssrStride) * (0.8 + (1.0 - roughness) * 1.6);
-  let tapUv0 = vec2f(clamp(reflUv.x + dir.x * dirSpan.x * 0.7, 0.0, 1.0), clamp(reflUv.y - dir.y * dirSpan.y * 0.7, 0.0, 1.0));
-  let tapUv1 = vec2f(clamp(reflUv.x + dir.x * dirSpan.x * 1.35, 0.0, 1.0), clamp(reflUv.y - dir.y * dirSpan.y * 1.35, 0.0, 1.0));
-  let tapCol0 = textureSample(hdrTex, samp, tapUv0).xyz;
-  let tapCol1 = textureSample(hdrTex, samp, tapUv1).xyz;
-  let tapDepth0 = clamp(textureSample(matTex, samp, tapUv0).y, 0.0, 1.0);
-  let tapDepth1 = clamp(textureSample(matTex, samp, tapUv1).y, 0.0, 1.0);
-  let tapSelfReject0 = smoothstep(depthProxy + selfHitMin, depthProxy + selfHitMax, tapDepth0);
-  let tapSelfReject1 = smoothstep(depthProxy + selfHitMin, depthProxy + selfHitMax, tapDepth1);
-  let tapDepthBias0Base = max(0.0005, frame.ssrMaxDistance * 0.0015);
-  let tapDepthBias1Base = max(0.001, frame.ssrMaxDistance * 0.003);
-  let tapDepthBias0Glass = max(0.0004, frame.ssrMaxDistance * 0.0005);
-  let tapDepthBias1Glass = max(0.0006, frame.ssrMaxDistance * 0.001);
-  let tapDelta0 = abs(tapDepth0 - clamp(expectedDepth + mix(tapDepthBias0Base, tapDepthBias0Glass, dielectricGlassMask), 0.0, 1.0));
-  let tapDelta1 = abs(tapDepth1 - clamp(expectedDepth + mix(tapDepthBias1Base, tapDepthBias1Glass, dielectricGlassMask), 0.0, 1.0));
-  let tapHit0 = (1.0 - smoothstep(depthTolerance, depthTolerance * 2.5, tapDelta0)) * tapSelfReject0;
-  let tapHit1 = (1.0 - smoothstep(depthTolerance, depthTolerance * 2.5, tapDelta1)) * tapSelfReject1;
-  let tapWeight0 = tapHit0 * 0.75;
-  let tapWeight1 = tapHit1 * 0.5;
-  let tapWeightSum = tapWeight0 + tapWeight1;
-  let reflectedTaps = (tapCol0 * tapWeight0 + tapCol1 * tapWeight1) / max(0.0001, tapWeightSum);
-  var reflected = mix(reflectedBase, reflectedTaps, clamp(tapWeightSum, 0.0, 1.0));
-  let historyClamp = mix(0.07, 0.22, roughness);
-  let historyMin = max(vec3f(0.0), reflected - vec3f(historyClamp));
-  let historyMax = reflected + vec3f(historyClamp);
-  let historyClamped = clamp(reflectedHistory, historyMin, historyMax);
-  let cameraMotion = abs(frame.motionDeltaRight) + abs(frame.motionDeltaUp) + abs(frame.motionDeltaForward);
-  let motionFade = 1.0 - smoothstep(0.002, 0.05, cameraMotion);
-  let historyConfidence = clamp(hitMask * (0.45 + 0.55 * clamp(tapWeightSum, 0.0, 1.0)), 0.0, 1.0);
-  let glassHistorySuppress = clamp(dielectricGlassMask * 2.0, 0.0, 1.0);
-  let historyBlend = clamp(frame.ssrResolve, 0.0, 1.0) * 0.22 * (1.0 - roughness) * motionFade * historyConfidence * (1.0 - glassHistorySuppress);
-  reflected = mix(reflected, historyClamped, historyBlend);
-  reflected = mix(reflected, reflectedTaps, glassFallback * 0.35);
-
-  // Transparent dielectric surfaces often fail strict SSR depth validation.
-  // Keep a controlled fallback so glass still gets visible screen-space reflections.
-  let localHitEvidence = max(hitMask, max(tapHit0, tapHit1));
-  let glassDetailFloor = glassFallback * clamp(tapWeightSum * 1.25, 0.0, 0.55);
-  let effectiveHitMask = max(hitMask, max(glassFallback * localHitEvidence * 0.9, glassDetailFloor));
-  let distanceMask = clamp(1.0 - depthProxy * 0.8, 0.15, 1.0);
-  let strength = clamp(frame.ssrResolve, 0.0, 1.0) * reflectiveMask * distanceMask * effectiveHitMask;
-  // Output reflection color and confidence separately; compositing happens in the main pass.
-  return vec4f(reflected, strength);
-}
-`;
-
 const AO_SHADER = /* wgsl */ `
 ${POST_UNIFORMS_WGSL}
 @group(0) @binding(1) var samp: sampler;
@@ -2154,7 +2054,7 @@ ${POST_UNIFORMS_WGSL}
 @group(0) @binding(4) var bloomTex: texture_2d<f32>;
 @group(0) @binding(5) var dofTex: texture_2d<f32>;
 @group(0) @binding(6) var motionTex: texture_2d<f32>;
-@group(0) @binding(7) var ssrTex: texture_2d<f32>;
+@group(0) @binding(7) var screenReflectionTex: texture_2d<f32>;
 @group(0) @binding(8) var normTex: texture_2d<f32>;
 @group(0) @binding(9) var shaftsTex: texture_2d<f32>;
 @group(0) @binding(10) var emissiveTex: texture_2d<f32>;
@@ -2269,7 +2169,7 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
 
   let worldPosition = frame.cameraPosition + viewDir * (depthProxy * frame.cameraFar);
 
-  // Reflection mode: 0 = none, 1 = probe/planar, 2 = screen-space.
+  // Reflection mode: 0 = none, 1 = probe/planar.
   let probeDir = reflect(viewDir, normal);
   let environmentProbe = sampleCompositeEnvironment(probeDir);
   let dielectricProbeWeight = smoothstep(0.18, 0.9, transmission) * (1.0 - metallic) * 0.28;
@@ -2384,29 +2284,29 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   }
 
   if (frame.reflectionMode > 1.5 && frame.ssrEnabled > 0.5) {
-    let ssrSample = textureSample(ssrTex, samp, sampleUv);
+    let screenReflectionSample = textureSample(screenReflectionTex, samp, sampleUv);
     let roughnessCutoff = max(0.001, frame.ssrRoughnessCutoff);
     let smoothMask = 1.0 - smoothstep(roughnessCutoff * 0.7, roughnessCutoff, roughness);
     let dielectricGlassMask = smoothstep(0.18, 0.9, transmission) * (1.0 - metallic);
     var metallicReflectiveMask = smoothMask * smoothstep(0.22, 0.62, metallic);
     // When probe reflections are available, prefer them for mirror-like metals.
-    // SSR still remains active for dielectric glass to preserve contact detail.
+    // Screen reflections still remain active for dielectric glass to preserve contact detail.
     if (frame.reflectionProbeCount > 0.5) {
       metallicReflectiveMask *= 0.05;
     }
     let reflectiveMask = clamp(max(metallicReflectiveMask, dielectricGlassMask * 0.95), 0.0, 1.0);
-    // SSR pass already bakes resolve into confidence; avoid double attenuation here.
-    let ssrConfidence = clamp(ssrSample.w, 0.0, 1.0);
-    let dielectricSsrFloor = dielectricGlassMask * clamp(frame.ssrResolve, 0.0, 1.0) * (1.0 - roughness * 0.5) * 0.18;
-    var ssrBlend = clamp(max(ssrConfidence, dielectricSsrFloor) * reflectiveMask, 0.0, 0.82);
+    // Screen-reflection pass already bakes resolve into confidence; avoid double attenuation here.
+    let screenReflectionConfidence = clamp(screenReflectionSample.w, 0.0, 1.0);
+    let dielectricScreenReflectionFloor = dielectricGlassMask * clamp(frame.ssrResolve, 0.0, 1.0) * (1.0 - roughness * 0.5) * 0.18;
+    var screenReflectionBlend = clamp(max(screenReflectionConfidence, dielectricScreenReflectionFloor) * reflectiveMask, 0.0, 0.82);
     let mirrorLikeMetalMask =
       smoothstep(0.82, 0.96, metallic) *
       (1.0 - smoothstep(0.05, 0.22, roughness)) *
       (1.0 - smoothstep(0.08, 0.4, transmission));
     if (frame.reflectionProbeCount > 0.5) {
-      ssrBlend *= 1.0 - mirrorLikeMetalMask;
+      screenReflectionBlend *= 1.0 - mirrorLikeMetalMask;
     }
-    reflectionColor = mix(reflectionColor, ssrSample.xyz, ssrBlend);
+    reflectionColor = mix(reflectionColor, screenReflectionSample.xyz, screenReflectionBlend);
   }
 
   // Refract the scene color behind transparent surfaces using a screen-space UV warp.
@@ -2656,7 +2556,6 @@ export class WebGpuPostGraph {
   private readonly dofPrefilterPipeline: GPURenderPipeline;
   private readonly dofBlurHorizontalPipeline: GPURenderPipeline;
   private readonly dofBlurVerticalCombinePipeline: GPURenderPipeline;
-  private readonly ssrPipeline: GPURenderPipeline;
   private readonly motionBlurPipeline: GPURenderPipeline;
   private readonly lightShaftsPipeline: GPURenderPipeline;
   private readonly compositePipeline: GPURenderPipeline;
@@ -2668,7 +2567,6 @@ export class WebGpuPostGraph {
   private dofPrefilterBindGroup: GPUBindGroup | null = null;
   private dofBlurHorizontalBindGroup: GPUBindGroup | null = null;
   private dofBlurVerticalCombineBindGroup: GPUBindGroup | null = null;
-  private ssrBindGroup: GPUBindGroup | null = null;
   private motionBlurBindGroup: GPUBindGroup | null = null;
   private lightShaftsBindGroup: GPUBindGroup | null = null;
   private compositeBindGroup: GPUBindGroup | null = null;
@@ -2700,7 +2598,6 @@ export class WebGpuPostGraph {
   private scenePlanarReflections: NonNullable<RenderScene['planarReflections']> = [];
   private previousCameraPosition: [number, number, number] | null = null;
   private previousCameraForward: [number, number, number] | null = null;
-  private ssrHistoryInitialized = false;
   private readonly shaderOverrides: WebGpuPostGraphShaderOverrides;
   private readonly stageFailurePolicy: WebGpuStageFailurePolicy;
   private readonly stageCpuBudgetMs: number;
@@ -2782,7 +2679,6 @@ export class WebGpuPostGraph {
     this.dofPrefilterPipeline = this.createPostPipeline(this.resolveShaderCode('depthOfFieldPrefilter', DOF_PREFILTER_SHADER), 'rgba16float');
     this.dofBlurHorizontalPipeline = this.createPostPipeline(this.resolveShaderCode('depthOfFieldBlurHorizontal', DOF_BLUR_HORIZONTAL_SHADER), 'rgba16float');
     this.dofBlurVerticalCombinePipeline = this.createPostPipeline(this.resolveShaderCode('depthOfFieldBlurVerticalCombine', DOF_BLUR_VERTICAL_COMBINE_SHADER), 'rgba16float');
-    this.ssrPipeline = this.createPostPipeline(this.resolveShaderCode('screenSpaceReflections', SSR_SHADER), 'rgba16float');
     this.motionBlurPipeline = this.createPostPipeline(this.resolveShaderCode('motionBlur', MOTION_BLUR_SHADER), 'rgba16float');
     this.lightShaftsPipeline = this.createPostPipeline(this.resolveShaderCode('lightShafts', LIGHT_SHAFTS_SHADER), 'rgba16float');
     this.compositePipeline = this.createPostPipeline(this.resolveShaderCode('composite', COMPOSITE_SHADER), this.format);
@@ -2984,12 +2880,11 @@ export class WebGpuPostGraph {
     const w = Math.max(1, width); const h = Math.max(1, height);
     if (this.width === w && this.height === h) { return; }
     this.width = w; this.height = h;
-    for (const name of ['scene-hdr', 'scene-normal', 'scene-material', 'scene-emissive', 'ssr', 'ssr-history', 'ao', 'bloom-prefilter', 'bloom-temp', 'bloom', 'dof-prefilter', 'dof-temp', 'dof', 'motion-blur', 'light-shafts', 'emissive-accum-a', 'emissive-accum-b'] as const) {
+    for (const name of ['scene-hdr', 'scene-normal', 'scene-material', 'scene-emissive', 'ao', 'bloom-prefilter', 'bloom-temp', 'bloom', 'dof-prefilter', 'dof-temp', 'dof', 'motion-blur', 'light-shafts', 'emissive-accum-a', 'emissive-accum-b'] as const) {
       const fmt = name === 'ao' ? 'r8unorm' : 'rgba16float';
       this.allocTexture(name, fmt);
     }
     this.allocTexture('scene-depth', 'depth24plus');
-    this.ssrHistoryInitialized = false;
     this.emissiveAccumReadIsA = true;
     this.emissiveAccumInitialized = false;
     this.rebuildBindGroups();
@@ -3012,13 +2907,8 @@ export class WebGpuPostGraph {
     const cameraNear = this.camera.getNear();
     const cameraFar = this.camera.getFar();
     const reflections = config.reflections;
-    const ssrConfig = reflections.screenSpaceReflections;
-    const ssrFeatureEnabled =
-      reflections.mode === 'screenSpace' && ssrConfig.enabled && ssrConfig.experimentalEnabled;
-    const ssrStage = ssrFeatureEnabled ? Math.max(0, Math.min(2, ssrConfig.stage)) : 0;
-    const ssrPassEnabled = ssrStage >= 1;
-    const ssrCopyEnabled = ssrStage >= 2;
-    const reflectionModeIndex = reflections.mode === 'none' ? 0 : reflections.mode === 'probe' ? 1 : 2;
+    const screenReflectionPassEnabled = false;
+    const reflectionModeIndex = reflections.mode === 'none' ? 0 : 1;
 
     const activeReflectionProbes = (reflections.probe.enabled ? this.sceneReflectionProbes : [])
       .slice(0, Math.max(0, Math.min(MAX_REFLECTION_PROBES, Math.round(reflections.probe.maxProbeCount))));
@@ -3201,13 +3091,13 @@ export class WebGpuPostGraph {
       config.motionBlur.enabled ? 1 : 0, config.motionBlur.intensity, motionShutterScale, config.motionBlur.sampleCount,
       motionDeltaRight, motionDeltaUp, motionDeltaForward, 0,
       Math.max(1, config.clustered.tileSizeX), Math.max(1, config.clustered.tileSizeY), config.shadows.enabled ? 1 : 0, config.colorGrading.enabled ? 1 : 0,
-      ssrPassEnabled ? 1 : 0,
-      ssrConfig.maxSteps,
-      ssrConfig.maxDistance,
-      ssrConfig.thickness,
-      ssrConfig.stride,
-      ssrConfig.resolve,
-      ssrConfig.roughnessCutoff,
+      screenReflectionPassEnabled ? 1 : 0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
       reflectionModeIndex,
       activeReflectionProbes.length,
       activePlanarReflections.length,
@@ -3477,7 +3367,7 @@ export class WebGpuPostGraph {
     this.stageResources.set('viewport-height', this.height);
 
     const hdr = this.req('scene-hdr'); const norm = this.req('scene-normal'); const mat = this.req('scene-material'); const emissive = this.req('scene-emissive');
-    const depth = this.req('scene-depth'); const ssr = this.req('ssr'); const ssrHistory = this.req('ssr-history'); const ao = this.req('ao'); const bloomPrefilter = this.req('bloom-prefilter');
+    const depth = this.req('scene-depth'); const ao = this.req('ao'); const bloomPrefilter = this.req('bloom-prefilter');
     const bloomTemp = this.req('bloom-temp'); const bloom = this.req('bloom');
     const dofPrefilter = this.req('dof-prefilter'); const dofTemp = this.req('dof-temp');
     const dof = this.req('dof'); const motionBlur = this.req('motion-blur'); const lightShafts = this.req('light-shafts');
@@ -3488,8 +3378,6 @@ export class WebGpuPostGraph {
     this.stageResources.set('scene-material', mat);
     this.stageResources.set('scene-emissive', emissive);
     this.stageResources.set('scene-depth', depth);
-    this.stageResources.set('ssr', ssr);
-    this.stageResources.set('ssr-history', ssrHistory);
     this.stageResources.set('ao', ao);
     this.stageResources.set('bloom-prefilter', bloomPrefilter);
     this.stageResources.set('bloom-temp', bloomTemp);
@@ -3793,49 +3681,9 @@ export class WebGpuPostGraph {
       },
     );
 
-    if (ssrCopyEnabled) {
-      this.tp(timings, 'screen-space-reflections-copy', () => {
-        enc.copyTextureToTexture(
-          { texture: hdr.texture },
-          { texture: ssr.texture },
-          { width: this.width, height: this.height, depthOrArrayLayers: 1 },
-        );
-      });
-    }
-
-    if (ssrPassEnabled && !this.ssrHistoryInitialized) {
-      this.tp(timings, 'screen-space-reflections-history-bootstrap', () => {
-        enc.copyTextureToTexture(
-          { texture: hdr.texture },
-          { texture: ssrHistory.texture },
-          { width: this.width, height: this.height, depthOrArrayLayers: 1 },
-        );
-      });
-      this.ssrHistoryInitialized = true;
-    }
-
     this.tp(timings, 'ambient-occlusion', () => {
       const pass = enc.beginRenderPass({ colorAttachments: [{view:ao.view, loadOp:'clear', storeOp:'store', clearValue:{r:1,g:1,b:1,a:1}}] });
       if (this.aoBindGroup) { pass.setPipeline(this.aoPipeline); pass.setBindGroup(0, this.aoBindGroup); pass.draw(3); }
-      pass.end();
-    });
-    this.tp(timings, 'screen-space-reflections', () => {
-      if (!ssrPassEnabled) {
-        return;
-      }
-      const pass = enc.beginRenderPass({
-        colorAttachments: [{
-          view: ssr.view,
-          loadOp: ssrCopyEnabled ? 'load' : 'clear',
-          storeOp: 'store',
-          clearValue: { r: 0, g: 0, b: 0, a: 1 },
-        }],
-      });
-      pass.setPipeline(this.ssrPipeline);
-      if (this.ssrBindGroup) {
-        pass.setBindGroup(0, this.ssrBindGroup);
-      }
-      pass.draw(3);
       pass.end();
     });
     this.tp(timings, 'bloom-prefilter', () => {
@@ -3945,7 +3793,7 @@ export class WebGpuPostGraph {
         { binding: 4, resource: bloom.view },
         { binding: 5, resource: dof.view },
         { binding: 6, resource: motionBlur.view },
-        { binding: 7, resource: ssr.view },
+        { binding: 7, resource: hdr.view },
         { binding: 8, resource: norm.view },
         { binding: 9, resource: lightShafts.view },
         { binding: 10, resource: emissive.view },
@@ -3975,16 +3823,6 @@ export class WebGpuPostGraph {
       if (this.compositeBindGroup) { pass.setPipeline(this.compositePipeline); pass.setBindGroup(0, this.compositeBindGroup); pass.draw(3); }
       pass.end();
     });
-
-    if (ssrPassEnabled) {
-      this.tp(timings, 'screen-space-reflections-history-store', () => {
-        enc.copyTextureToTexture(
-          { texture: ssr.texture },
-          { texture: ssrHistory.texture },
-          { width: this.width, height: this.height, depthOrArrayLayers: 1 },
-        );
-      });
-    }
 
     this.device.queue.submit([enc.finish()]);
 
@@ -6157,8 +5995,6 @@ export class WebGpuPostGraph {
   private rebuildBindGroups(): void {
     const hdr = this.req('scene-hdr'); const norm = this.req('scene-normal');
     const mat = this.req('scene-material'); const emissive = this.req('scene-emissive'); const ao = this.req('ao');
-    const ssr = this.req('ssr');
-    const ssrHistory = this.req('ssr-history');
     const bloom = this.req('bloom'); const dof = this.req('dof'); const shafts = this.req('light-shafts');
     const motionBlur = this.req('motion-blur');
     const emissiveAccumA = this.req('emissive-accum-a');
@@ -6174,10 +6010,9 @@ export class WebGpuPostGraph {
     this.dofPrefilterBindGroup = this.device.createBindGroup({ layout: this.dofPrefilterPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:hdr.view},{binding:3,resource:mat.view}] });
     this.dofBlurHorizontalBindGroup = this.device.createBindGroup({ layout: this.dofBlurHorizontalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:dofPrefilter.view}] });
     this.dofBlurVerticalCombineBindGroup = this.device.createBindGroup({ layout: this.dofBlurVerticalCombinePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:dofTemp.view},{binding:3,resource:hdr.view}] });
-    this.ssrBindGroup = this.device.createBindGroup({ layout: this.ssrPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:hdr.view},{binding:3,resource:mat.view},{binding:4,resource:ssrHistory.view},{binding:5,resource:norm.view}] });
     this.motionBlurBindGroup = this.device.createBindGroup({ layout: this.motionBlurPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:dof.view},{binding:3,resource:mat.view}] });
     this.lightShaftsBindGroup = this.device.createBindGroup({ layout: this.lightShaftsPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:emissive.view}] });
-    this.compositeBindGroup = this.device.createBindGroup({ layout: this.compositePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:mat.view},{binding:3,resource:ao.view},{binding:4,resource:bloom.view},{binding:5,resource:dof.view},{binding:6,resource:motionBlur.view},{binding:7,resource:ssr.view},{binding:8,resource:norm.view},{binding:9,resource:shafts.view},{binding:10,resource:emissive.view},{binding:11,resource:emissiveAccumA.view},{binding:12,resource:hdr.view}] });
+    this.compositeBindGroup = this.device.createBindGroup({ layout: this.compositePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:mat.view},{binding:3,resource:ao.view},{binding:4,resource:bloom.view},{binding:5,resource:dof.view},{binding:6,resource:motionBlur.view},{binding:7,resource:hdr.view},{binding:8,resource:norm.view},{binding:9,resource:shafts.view},{binding:10,resource:emissive.view},{binding:11,resource:emissiveAccumA.view},{binding:12,resource:hdr.view}] });
   }
 
   private createSkyPipeline(): GPURenderPipeline {
@@ -6228,7 +6063,7 @@ export class WebGpuPostGraph {
           {
             format: 'rgba16float',
             // Keep transparent shading visually blended in color, but write full
-            // normal/transmission data for composite SSR + refraction.
+            // normal/transmission data for composite reflection + refraction.
             blend: undefined,
             writeMask: GPUColorWrite.ALL,
           },
@@ -6309,7 +6144,7 @@ export class WebGpuPostGraph {
           {
             format: 'rgba16float',
             // Keep transparent shading visually blended in color, but write full
-            // normal/transmission data for composite SSR + refraction.
+            // normal/transmission data for composite reflection + refraction.
             blend: undefined,
             writeMask: GPUColorWrite.ALL,
           },

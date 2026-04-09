@@ -10,7 +10,7 @@ Agent target: understand the active WebGPU render and post stack implementation.
 
 1. Scene prepass writes scene targets (color/normal/material/depth).
 2. Optional external stages execute at configured injection points.
-3. Post stack runs AO, bloom, DoF, motion blur, light shafts, SSR, and emissive accumulation stages (config-gated where applicable).
+3. Post stack runs AO, bloom, DoF, motion blur, light shafts, and emissive accumulation stages (config-gated where applicable).
 4. Composite/color-grading pass writes final color to canvas view, applying grading, fog/environment shaping, and debug-view routing.
 
 ## Scene pass detail
@@ -24,7 +24,7 @@ Agent target: understand the active WebGPU render and post stack implementation.
 
 - Composite reads `normal.w` as transmission strength and unpacks refraction data from `matBuf.x`.
 - For transparent dielectric materials, the shader mixes:
-	- Fresnel-weighted reflection (SSR/probe-driven)
+	- Fresnel-weighted reflection (probe/planar-driven)
 	- Screen-space refraction of scene color behind the surface
 - Refraction march quality depends on packed material params:
 	- `ior`

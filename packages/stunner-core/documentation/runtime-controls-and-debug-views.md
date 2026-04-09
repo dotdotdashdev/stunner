@@ -41,7 +41,7 @@ Behavior notes:
 
 - `RendererHud` uses `getDebugViewsForBackend(activeBackend)` so the debug selector always matches the active runtime backend.
 - WebGL2 debug modes map to deferred-buffer outputs and are presented from live G-buffer attachments/depth.
-- `reflections.mode` and `reflections.screenSpaceReflections` runtime toggles are effective on WebGPU; WebGL2 deferred does not include an SSR stage.
+- Runtime reflections toggles map to `reflections.mode` (`none` or `probe`) for both WebGPU and WebGL2 deferred pipelines.
 - For glass/transmission behavior on WebGL2, use transparent alpha + Fresnel material tuning as fallback.
 
 ## Agent guidance

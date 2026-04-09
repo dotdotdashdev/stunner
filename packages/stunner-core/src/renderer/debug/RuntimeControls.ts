@@ -21,7 +21,7 @@ export type RuntimeFeatureToggles = {
   depthOfField: boolean;
   colorGrading: boolean;
   motionBlur: boolean;
-  screenSpaceReflections: boolean;
+  reflections: boolean;
   fog: boolean;
   frustumCulling: boolean;
 };
@@ -49,7 +49,7 @@ export const createDefaultRuntimeToggles = (): RuntimeFeatureToggles => {
     depthOfField: true,
     colorGrading: true,
     motionBlur: true,
-    screenSpaceReflections: true,
+    reflections: true,
     fog: true,
     frustumCulling: false,
   };
@@ -88,12 +88,7 @@ export const buildRuntimeRendererConfig = (
       enabled: toggles.motionBlur,
     },
     reflections: {
-      mode: toggles.screenSpaceReflections ? 'screenSpace' : 'none',
-      screenSpaceReflections: {
-        enabled: toggles.screenSpaceReflections,
-        experimentalEnabled: toggles.screenSpaceReflections,
-        stage: toggles.screenSpaceReflections ? 2 : 0,
-      },
+      mode: toggles.reflections ? 'probe' : 'none',
     },
     fog: {
       enabled: toggles.fog,

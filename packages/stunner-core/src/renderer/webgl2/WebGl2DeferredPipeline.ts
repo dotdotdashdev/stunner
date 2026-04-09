@@ -347,7 +347,20 @@ export class WebGl2DeferredPipeline {
         const depthTexture = this.gBufferPass.getDepthTexture();
         const hasReflectionProbes = (scene?.reflectionProbes?.length ?? 0) > 0;
         const hasPlanarReflections = (scene?.planarReflections?.length ?? 0) > 0;
-        const shouldRunReflections = hasReflectionProbes || hasPlanarReflections;
+        const effectiveReflectionMode = config.reflections.mode === 'screenSpace'
+          ? 'probe'
+          : config.reflections.mode;
+        const probesEnabled =
+          effectiveReflectionMode === 'probe'
+          && config.reflections.probe.enabled
+          && config.reflections.probe.strength > 0
+          && hasReflectionProbes;
+        const planarEnabled =
+          effectiveReflectionMode === 'probe'
+          && config.reflections.planar.enabled
+          && config.reflections.planar.strength > 0
+          && hasPlanarReflections;
+        const shouldRunReflections = effectiveReflectionMode !== 'none' && (probesEnabled || planarEnabled);
         if (
           shouldRunReflections
           && scene
@@ -359,6 +372,7 @@ export class WebGl2DeferredPipeline {
         ) {
           this.reflectionsPass.render(
             scene,
+            config,
             this.camera,
             postTexture,
             albedoMetallicTexture,

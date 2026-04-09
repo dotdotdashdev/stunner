@@ -43,13 +43,12 @@ Schema notes:
 
 - `lightShafts` is not a top-level `RendererConfig` group. Use `emissiveEffects.lightShafts`.
 - Reflection controls are grouped under `reflections` with nested children:
-	- `mode` (`'none' | 'probe' | 'screenSpace'`)
+	- `mode` (`'none' | 'probe'`)
 	- `edgeFadeStart` (normalized border distance in `[0, 1]` where reflection contribution fade begins; `0` = border, `1` = screen center)
 	- `edgeFadeEnd` (normalized border distance in `[0, 1]` where full reflection contribution is restored)
-	- `screenSpaceReflections`
 	- `probe`
 	- `planar`
-- `reflections.edgeFadeStart` and `reflections.edgeFadeEnd` are primarily used by the WebGPU composite reflection path to reduce edge-seam artifacts from screen-space probe/refraction sampling.
+- `reflections.edgeFadeStart` and `reflections.edgeFadeEnd` reduce edge-seam artifacts in reflection compositing. They are used by WebGPU probe/refraction compositing and WebGL2 probe/planar reflection compositing.
 - Global key light controls all live in `globalIllumination`, including `keyLightAzimuthDeg` and `keyLightElevationDeg`.
 - `lightingTuning` is deprecated and not supported in current docs/API.
 
@@ -68,8 +67,6 @@ Schema notes:
 Runtime behavior notes:
 
 - In WebGL2 mode, the engine clamps `lights.maxPointLights`, `lights.maxSpotLights`, and `lights.maxAreaLights` against `webgl2` caps.
-- In WebGL2 mode, `reflections.mode = 'screenSpace'` is coerced to probe fallback behavior in the HUD/runtime path.
-- In WebGL2 mode, `reflections.screenSpaceReflections` controls do not activate an SSR pass.
 - For glass/transmission fallback on WebGL2, use transparent materials with alpha + Fresnel refraction tuning.
 - In WebGL2 mode, deferred and post passes run at `webgl2.renderScale` internal resolution and present to full canvas.
 - In WebGL2 mode, `webgl2.antiAliasing` controls final post AA (`none`, `fxaa`, or `smaa`).

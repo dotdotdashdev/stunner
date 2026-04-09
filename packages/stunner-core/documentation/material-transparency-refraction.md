@@ -4,8 +4,8 @@ Agent target: configure physically plausible glass-like surfaces using the exist
 
 ## Backend scope
 
-- WebGPU path: supports SSR-assisted reflection/refraction workflows described below.
-- WebGL2 deferred path: intentionally does not include SSR. Use transparent alpha + Fresnel refraction tuning as the glass fallback behavior.
+- WebGPU path: supports probe/planar reflection-assisted refraction workflows described below.
+- WebGL2 deferred path: uses probe/planar reflection fallback with transparent alpha + Fresnel refraction tuning.
 
 ## Source of truth
 
@@ -28,11 +28,10 @@ Use these `PbrMaterial` fields for transparent dielectric behavior:
 - Transparent meshes are rendered in the transparent scene pipeline and sorted back-to-front.
 - Transparent color is alpha-blended, but `normal` and `matBuf` are written without blend in transparent passes so composite sees full per-surface transmission/refraction state.
 - Transmission/refraction metadata is packed into scene G-buffer targets (`normal` and `matBuf`).
-- Composite SSR/refraction decisions read transmission/roughness/metallic/IOR data from G-buffer fields; clear-coat parameters are not read directly in composite.
+- Composite reflection/refraction decisions read transmission/roughness/metallic/IOR data from G-buffer fields; clear-coat parameters are not read directly in composite.
 - Final composite applies dielectric reflection + refraction mixing:
-  - Reflection uses SSR/probe blending and Fresnel weighting.
+  - Reflection uses probe/planar blending and Fresnel weighting.
   - Refraction warps scene color behind the surface using screen-space marching.
-  - Dielectric SSR uses confidence from SSR pass plus a small glass floor to avoid disappearing highlights on low-confidence transparent hits.
   - When refraction march cannot confidently find background, composite falls back to transmitted scene color to avoid dark-tinted glass.
 - Transparent meshes are skipped by shadow-map casting passes.
 
@@ -46,14 +45,13 @@ Use these `PbrMaterial` fields for transparent dielectric behavior:
   - `refractionStrength` in `1.0 - 1.4`
 - Increase `refractionSteps` when background detail pops or breaks on curved surfaces.
 - Increase `refractionDepthBias` slightly if refraction misses the expected background.
-- Enable SSR (`enabled`, `experimentalEnabled`, `stage >= 1`) for stronger scene-driven reflections.
-- Tune `reflections.edgeFadeStart` / `reflections.edgeFadeEnd` (renderer config) to smooth gray seams near frame boundaries on reflective/transmissive surfaces. Values are normalized border distance in `[0, 1]` (`0` = border, `1` = center). A practical starting point is `edgeFadeStart: 0.05` and `edgeFadeEnd: 0.2`.
+- Tune `reflections.edgeFadeStart` / `reflections.edgeFadeEnd` (renderer config) to smooth gray seams near frame boundaries on reflective/transmissive surfaces. Values are normalized border distance in `[0, 1]` (`0` = border, `1` = center). A practical starting point is `edgeFadeStart: 0.05` and `edgeFadeEnd: 0.2`. These controls now affect both WebGPU reflection compositing and WebGL2 probe/planar reflection compositing.
 
 ## Troubleshooting notes (current engine behavior)
 
-- If glass has weak reflections even with SSR enabled:
+- If glass has weak reflections:
   - Keep transparent-glass clear-coat at `0` unless you explicitly want that look.
-  - Increasing `metallic` toward `1` can noticeably increase visible SSR contribution for this art-directed glass path.
+  - Increasing `metallic` toward `1` can noticeably increase visible probe/planar reflection contribution for this art-directed glass path.
 - If glass looks too dark:
   - Lower `roughness` and/or `metallic`, or raise `baseColor.a` transmission.
   - Verify `refractionDepthBias` is not excessively high for the scene scale.

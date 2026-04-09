@@ -12,7 +12,7 @@ Agent target: configure and reason about the WebGL2 deferred fallback reflection
 ## Scope and intent
 
 - This stage is a WebGL2 fallback reflection enhancement for metallic surfaces.
-- It is not SSR and does not perform depth ray marching.
+- It does not perform depth ray marching.
 - It blends reflections after `CompositePass` and before anti-aliasing.
 
 ## Scene fields
