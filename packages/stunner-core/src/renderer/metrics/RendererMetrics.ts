@@ -11,35 +11,45 @@ export type FrameMetrics = {
 const DEFAULT_HISTORY_SIZE = 180;
 export class RendererMetricsStore {
   private readonly maxHistory: number;
-  private readonly history: FrameMetrics[] = [];
+  private readonly ring: FrameMetrics[];
+  private head = 0;
+  private count = 0;
   constructor(maxHistory = DEFAULT_HISTORY_SIZE) {
     this.maxHistory = maxHistory;
+    this.ring = new Array<FrameMetrics>(maxHistory);
   }
   addFrame(metrics: FrameMetrics): void {
-    this.history.push(metrics);
-    if (this.history.length > this.maxHistory) {
-      this.history.shift();
+    this.ring[this.head] = metrics;
+    this.head = (this.head + 1) % this.maxHistory;
+    if (this.count < this.maxHistory) {
+      this.count += 1;
     }
   }
   latest(): FrameMetrics | null {
-    if (this.history.length === 0) {
+    if (this.count === 0) {
       return null;
     }
-    return this.history[this.history.length - 1];
+    const index = (this.head - 1 + this.maxHistory) % this.maxHistory;
+    return this.ring[index];
   }
   averageFrameTime(lastN = 60): number {
-    if (this.history.length === 0) {
+    if (this.count === 0) {
       return 0;
     }
-    const sampleSize = Math.min(lastN, this.history.length);
-    const start = this.history.length - sampleSize;
+    const sampleSize = Math.min(lastN, this.count);
     let sum = 0;
-    for (let index = start; index < this.history.length; index += 1) {
-      sum += this.history[index].frameTimeMs;
+    for (let i = 0; i < sampleSize; i += 1) {
+      const index = (this.head - 1 - i + this.maxHistory * 2) % this.maxHistory;
+      sum += this.ring[index].frameTimeMs;
     }
     return sum / sampleSize;
   }
   snapshot(): FrameMetrics[] {
-    return [...this.history];
+    const result: FrameMetrics[] = [];
+    const start = this.count < this.maxHistory ? 0 : this.head;
+    for (let i = 0; i < this.count; i += 1) {
+      result.push(this.ring[(start + i) % this.maxHistory]);
+    }
+    return result;
   }
 }

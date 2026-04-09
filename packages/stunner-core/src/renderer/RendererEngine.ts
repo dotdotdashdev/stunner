@@ -28,7 +28,9 @@ export type RendererAfterFrameHookContext = RendererFrameHookContext & {
 export type RendererInvalidationReason =
   | 'backend-changed'
   | 'pipeline-layout-changed'
-  | 'render-targets-recreated';
+  | 'render-targets-recreated'
+  | 'device-lost'
+  | 'context-lost';
 
 export type RendererInvalidationEvent = {
   reason: RendererInvalidationReason;
@@ -89,6 +91,16 @@ export class RendererEngine {
   private lastWebGl2InitFailureReason: string | null = null;
   private invalidationGeneration = 0;
   private lastRenderTargetInvalidationTimeMs = -Infinity;
+  private readonly handleContextLost = (event: Event): void => {
+    event.preventDefault();
+    console.warn('[RendererEngine] WebGL2 context lost.');
+    if (this.backend === 'webgl2') {
+      this.emitRendererInvalidation('context-lost', 'webgl2', true);
+    }
+  };
+  private readonly handleContextRestored = (): void => {
+    console.info('[RendererEngine] WebGL2 context restored.');
+  };
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -204,8 +216,11 @@ export class RendererEngine {
       this.resizeObserver = null;
     }
     window.removeEventListener('resize', this.handleWindowResize);
+    this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.gpu = null;
     this.gl = null;
+    this.webGpuPostGraph?.dispose();
     this.webGpuPostGraph = null;
     this.webGl2DeferredPipeline?.dispose();
     this.webGl2DeferredPipeline = null;
@@ -272,6 +287,12 @@ export class RendererEngine {
       format,
       alphaMode: 'opaque',
     });
+    device.lost.then((info) => {
+      console.warn('[RendererEngine] GPU device lost:', info.message);
+      if (this.backend === 'webgpu') {
+        this.emitRendererInvalidation('device-lost', 'webgpu', true, info.message);
+      }
+    });
     this.gpu = { device, context, format };
     this.backend = 'webgpu';
     return true;
@@ -290,6 +311,8 @@ export class RendererEngine {
     gl.disable(gl.DEPTH_TEST);
     this.gl = gl;
     this.backend = 'webgl2';
+    this.canvas.addEventListener('webglcontextlost', this.handleContextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
     return true;
   }
   private observeResize(): void {

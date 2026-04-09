@@ -89,6 +89,7 @@ export class GBufferPass {
   private depthTexture: WebGLTexture | null = null;
   private width = 1;
   private height = 1;
+  private disposed = false;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -302,6 +303,8 @@ export class GBufferPass {
       gl.deleteTexture(cached.texture);
     }
     this.textureCache.clear();
+
+    this.disposed = true;
 
     for (const texture of this.colorTextures) {
       gl.deleteTexture(texture);
@@ -723,6 +726,7 @@ export class GBufferPass {
     this.textureCache.set(url, { texture });
     const image = new Image();
     image.onload = () => {
+      if (this.disposed) { return; }
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
