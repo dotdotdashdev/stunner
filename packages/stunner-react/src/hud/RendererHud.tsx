@@ -36,6 +36,10 @@ export type PerformanceTelemetry = {
   fps: number;
   frameIntervalMs: number;
   frameTimeMs: number;
+  cpuUsagePercent: number | null;
+  cpuMemoryMb: number | null;
+  gpuUsagePercent: number | null;
+  gpuMemoryMb: number | null;
 };
 
 const SHADOW_FILTERS: ShadowFilter[] = ['hard', 'pcf-3x3', 'pcf-5x5'];
@@ -359,6 +363,20 @@ const ExportableSelectControl = ({ onExportSelect, ...props }: ExportableSelectC
 
 const formatVec3 = (value: [number, number, number]): string => {
   return `${value[0].toFixed(2)}, ${value[1].toFixed(2)}, ${value[2].toFixed(2)}`;
+};
+
+const formatPercent = (value: number | null): string => {
+  if (!Number.isFinite(value)) {
+    return 'n/a';
+  }
+  return `${(value ?? 0).toFixed(1)}%`;
+};
+
+const formatMegabytes = (value: number | null): string => {
+  if (!Number.isFinite(value)) {
+    return 'n/a';
+  }
+  return `${(value ?? 0).toFixed(1)} MB`;
 };
 
 export const RendererHud = ({
@@ -1121,6 +1139,14 @@ export const RendererHud = ({
         <div>
           <dt>FPS</dt>
           <dd>{perfTelemetry.fps.toFixed(1)}</dd>
+        </div>
+        <div>
+          <dt>CPU Usage / Memory</dt>
+          <dd>{`${formatPercent(perfTelemetry.cpuUsagePercent)} / ${formatMegabytes(perfTelemetry.cpuMemoryMb)}`}</dd>
+        </div>
+        <div>
+          <dt>GPU Usage / Memory</dt>
+          <dd>{`${formatPercent(perfTelemetry.gpuUsagePercent)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
         </div>
         <div>
           <dt>Camera Pos</dt>
