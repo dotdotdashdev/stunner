@@ -100,8 +100,9 @@ void main() {
 
     // Trace from the shaded surface along the reflected ray to the probe boundary.
     // Sampling from probe-center direction biases heavily toward sky-only results.
+    vec3 probeDirection = normalize(vec3(reflectionDirection.x, -reflectionDirection.y, reflectionDirection.z));
     vec3 toProbeCenter = worldPosition - probePositionRadius.xyz;
-    float sphereB = dot(toProbeCenter, reflectionDirection);
+    float sphereB = dot(toProbeCenter, probeDirection);
     float sphereC = dot(toProbeCenter, toProbeCenter) - probeRadius * probeRadius;
     float sphereH = sphereB * sphereB - sphereC;
     if (sphereH <= 0.0) {
@@ -109,7 +110,7 @@ void main() {
     }
 
     float probeHitDistance = max(0.0, -sphereB + sqrt(sphereH));
-    vec3 probeSamplePosition = worldPosition + reflectionDirection * probeHitDistance;
+    vec3 probeSamplePosition = worldPosition + probeDirection * probeHitDistance;
     vec2 probeUv = projectWorldToUv(probeSamplePosition);
     if (!isUvInBounds(probeUv)) {
       continue;
