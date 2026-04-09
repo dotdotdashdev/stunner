@@ -42,10 +42,16 @@ Behavior:
 - Fired when runtime state invalidates previously created renderer bindings/pipelines.
 - Current reasons:
 	- `backend-changed` (`requiresSceneReinit: true`)
-	- `pipeline-layout-changed` (`requiresSceneReinit: false`)
+	- `pipeline-layout-changed` (`requiresSceneReinit` depends on trigger — see below)
 	- `render-targets-recreated` (`requiresSceneReinit: false`)
-- Current WebGPU trigger:
-	- Changing `antiAliasing.webgpuMsaaSamples` recreates scene pipelines and emits `pipeline-layout-changed`.
+	- `device-lost` (`requiresSceneReinit: true`) — WebGPU device was lost; all GPU objects are invalid.
+	- `context-lost` (`requiresSceneReinit: true`) — WebGL2 context was lost; all GL state is invalid.
+- Current WebGPU triggers:
+	- Changing `antiAliasing.webgpuMsaaSamples` recreates scene pipelines and emits `pipeline-layout-changed` with `requiresSceneReinit: true` because existing bind groups and pipeline layouts are invalidated.
+	- GPU device loss emits `device-lost` with `requiresSceneReinit: true`.
+- Current WebGL2 triggers:
+	- Canvas `webglcontextlost` emits `context-lost` with `requiresSceneReinit: true`.
+	- Canvas `webglcontextrestored` logs recovery.
 - Current resize trigger:
 	- Canvas resize recreates renderer targets and emits `render-targets-recreated` (throttled to avoid high-frequency spam during continuous resizing).
 - Event payload includes:
@@ -58,6 +64,10 @@ Recommended pattern in host app code:
 - Track active backend from `onBackendChanged`.
 - If backend changes after initial boot, remount renderer host state and re-apply per-example settings.
 - Keep UI/backend selectors synchronized by treating active backend as runtime truth.
+- Handle `onRendererInvalidated` events:
+	- When `requiresSceneReinit` is `true`, any example-owned GPU state (buffers, pipelines, bind groups, textures) is invalid and must be destroyed and recreated. CPU-side scene data (meshes, materials, animations) survives and does not need reloading.
+	- Examples that hold GPU state should null their state references on critical invalidation and rely on lazy initialization (e.g., in `beforeFrame`) to rebuild with the new device.
+	- Examples that delegate all GPU allocation to the renderer engine (e.g., `pointLights`, `sponza`, `draco`, `modelsAndMaterials`) do not need explicit reinit handling.
 
 ## Notes
 

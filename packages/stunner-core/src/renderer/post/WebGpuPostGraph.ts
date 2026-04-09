@@ -175,7 +175,7 @@ type WebGpuPostGraphOptions = {
   stageFailurePolicy?: WebGpuStageFailurePolicy;
   stageCpuBudgetMs?: number;
   warnOnExternalLayoutMismatch?: boolean;
-  onInvalidation?: (event: { reason: 'pipeline-layout-changed'; detail?: string }) => void;
+  onInvalidation?: (event: { reason: 'pipeline-layout-changed'; requiresSceneReinit: boolean; detail?: string }) => void;
 };
 
 const MAX_REFLECTION_PROBES = 4;
@@ -2763,7 +2763,7 @@ export class WebGpuPostGraph {
   private readonly stageFailurePolicy: WebGpuStageFailurePolicy;
   private readonly stageCpuBudgetMs: number;
   private readonly warnOnExternalLayoutMismatch: boolean;
-  private readonly onInvalidation?: (event: { reason: 'pipeline-layout-changed'; detail?: string }) => void;
+  private readonly onInvalidation?: (event: { reason: 'pipeline-layout-changed'; requiresSceneReinit: boolean; detail?: string }) => void;
   private readonly stageMap = new Map<WebGpuStageInjectionPoint, RegisteredWebGpuStage[]>();
   private stageRegistrationCounter = 0;
   private disposed = false;
@@ -3319,6 +3319,7 @@ export class WebGpuPostGraph {
     this.rebuildBindGroups();
     this.onInvalidation?.({
       reason: 'pipeline-layout-changed',
+      requiresSceneReinit: true,
       detail: `WebGPU MSAA sample count changed from ${previousSamples}x to ${samples}x.`,
     });
   }

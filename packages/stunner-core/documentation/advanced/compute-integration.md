@@ -36,3 +36,16 @@ The stylization stage also updates resource aliases (`dof`, `motion-blur`) after
 - Keep compute ownership external; renderer should consume, not own, simulation semantics.
 - `gpuExternal` integration is WebGPU-only. WebGL2 fallback does not support compute stages or external GPU-driven draw sources.
 - When a feature request depends on compute, implement a WebGPU-first path and a separate CPU-backed fallback for WebGL2, and document expected visual/performance degradation.
+
+## GPU state reinit on invalidation
+
+Examples that hold GPU state (`GPUBuffer`, `GPUComputePipeline`, `GPUBindGroup`, `GPUTexture`) must handle `onRendererInvalidated` events. When `requiresSceneReinit` is `true` (device loss, context loss, MSAA sample count change), all GPU objects are invalid.
+
+Recommended pattern:
+
+- Register `onRendererInvalidated` in `engineOptions`.
+- When `event.requiresSceneReinit` is true, destroy existing GPU state and set the state reference to `null`.
+- Rely on lazy initialization in `beforeFrame` to rebuild state with the new device on the next frame.
+- CPU-side data (loaded assets, simulation state arrays) survives and does not need reloading.
+
+Both `flocking.ts` and `crowdCompute.ts` demonstrate this pattern.

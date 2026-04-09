@@ -185,8 +185,8 @@ export class RendererEngine {
           stageFailurePolicy: this.options.webGpuStageFailurePolicy,
           stageCpuBudgetMs: this.options.webGpuStageCpuBudgetMs,
           warnOnExternalLayoutMismatch: this.options.webGpuWarnOnExternalLayoutMismatch,
-          onInvalidation: ({ reason, detail }) => {
-            this.emitRendererInvalidation(reason, 'webgpu', false, detail);
+          onInvalidation: ({ reason, requiresSceneReinit, detail }) => {
+            this.emitRendererInvalidation(reason, 'webgpu', requiresSceneReinit, detail);
           },
         },
       );
