@@ -4,6 +4,35 @@ import type { RenderLight } from '../lights/LightTypes';
 
 export type Mat4 = Float32Array;
 
+/**
+ * Optional hierarchical scene-graph node. Renderers that consume `RenderScene`
+ * via the legacy flat `meshes`/`lights` arrays can ignore the `nodes` field
+ * entirely; loaders that emit hierarchical structure (e.g. USD/glTF) populate
+ * both representations and the renderer flattens `nodes` at submit time.
+ */
+export type SceneNode = {
+  name?: string;
+  /**
+   * Local column-major 4x4 transform relative to the parent. Identity when
+   * omitted.
+   */
+  transform?: Mat4;
+  children?: SceneNode[];
+  mesh?: SceneMeshInstance;
+  light?: RenderLight;
+};
+
+/**
+ * Optional environment lighting source attached to a `RenderScene`. Populated
+ * by USD `DomeLight` and similar IBL inputs.
+ */
+export type SceneEnvironment = {
+  textureId?: string;
+  intensity?: number;
+  rotationY?: number;
+  tint?: [number, number, number];
+};
+
 export type SceneMeshInstance = {
   geometry: MeshGeometry;
   material: PbrMaterial;
@@ -165,6 +194,16 @@ export type RenderScene = {
    */
   shadowMapSoftnessOverride?: number;
   lights: RenderLight[];
+  /**
+   * Optional hierarchical scene-graph representation. Renderers may flatten
+   * this into the legacy `meshes`/`lights` arrays at submit time; loaders
+   * that don't need hierarchy can leave this undefined.
+   */
+  nodes?: SceneNode[];
+  /**
+   * Optional image-based environment lighting source.
+   */
+  environment?: SceneEnvironment;
 };
 
 // ── Matrix helpers ─────────────────────────────────────────────────────────────

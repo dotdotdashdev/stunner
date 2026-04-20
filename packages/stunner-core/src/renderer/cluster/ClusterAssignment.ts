@@ -30,6 +30,9 @@ const toDepthRange = (
   if (light.type === 'directional') {
     return [nearPlane, farPlane];
   }
+  if (light.type === 'dome') {
+    return null;
+  }
   const viewDepth = -light.position[2];
   if (viewDepth <= 0) {
     return null;
@@ -56,6 +59,14 @@ const toTileRange = (
       maxX: grid.clustersX - 1,
       minY: 0,
       maxY: grid.clustersY - 1,
+    };
+  }
+  if (light.type === 'dome') {
+    return {
+      minX: 0,
+      maxX: -1,
+      minY: 0,
+      maxY: -1,
     };
   }
   if (!tanHalfFovX || !tanHalfFovY || tanHalfFovX <= 0 || tanHalfFovY <= 0) {

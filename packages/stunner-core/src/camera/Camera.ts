@@ -1,5 +1,23 @@
 export type Vec3 = [number, number, number];
 
+/**
+ * Optional physical-camera metadata. Stunner's existing image pipeline does
+ * not yet read these fields directly; loaders (e.g. USD `UsdGeomCamera`) and
+ * post-processing stages (DOF, exposure) may consult them when present.
+ */
+export type CameraPhysicalAperture = {
+  focalLengthMm?: number;
+  sensorWidthMm?: number;
+  fStop?: number;
+  focusDistance?: number;
+  /** Shutter angle in degrees (informational; e.g. 180 = 1/(2*fps)). */
+  shutterAngle?: number;
+  /** Exposure compensation in stops. */
+  exposure?: number;
+};
+
+export type CameraProjection = 'perspective' | 'orthographic';
+
 export type CameraOptions = {
   location?: Vec3;
   rotationEuler?: Vec3;
@@ -7,6 +25,11 @@ export type CameraOptions = {
   aspectRatio?: number;
   near?: number;
   far?: number;
+  /** Default `'perspective'`. */
+  projection?: CameraProjection;
+  /** Vertical world-space height covered by the orthographic frustum. */
+  orthoHeight?: number;
+  physicalAperture?: CameraPhysicalAperture;
 };
 
 const EPSILON = 1e-6;
@@ -84,6 +107,25 @@ const setPerspectiveWebGpu = (
   out[15] = 0;
 };
 
+/**
+ * Build a column-major orthographic projection matching WebGPU's NDC depth
+ * convention (z in [0, 1]).
+ */
+const setOrthographicWebGpu = (
+  out: Float32Array,
+  width: number,
+  height: number,
+  near: number,
+  far: number,
+): void => {
+  for (let i = 0; i < 16; i += 1) out[i] = 0;
+  out[0] = 2 / width;
+  out[5] = 2 / height;
+  out[10] = 1 / (near - far);
+  out[14] = near / (near - far);
+  out[15] = 1;
+};
+
 export class Camera {
   private location: Vec3;
   private rotationEuler: Vec3;
@@ -91,6 +133,9 @@ export class Camera {
   private aspectRatio: number;
   private near: number;
   private far: number;
+  private projection: CameraProjection;
+  private orthoHeight: number;
+  private physicalAperture: CameraPhysicalAperture | undefined;
 
   private readonly viewMatrix = new Float32Array(16);
   private readonly projectionMatrix = new Float32Array(16);
@@ -107,6 +152,9 @@ export class Camera {
     this.aspectRatio = options.aspectRatio ?? 1;
     this.near = options.near ?? 0.1;
     this.far = options.far ?? 1000;
+    this.projection = options.projection ?? 'perspective';
+    this.orthoHeight = options.orthoHeight ?? 2;
+    this.physicalAperture = options.physicalAperture;
 
     this.validateProjection();
   }
@@ -196,6 +244,38 @@ export class Camera {
     return this.far;
   }
 
+  getProjection(): CameraProjection {
+    return this.projection;
+  }
+
+  setProjection(projection: CameraProjection): void {
+    if (this.projection === projection) return;
+    this.projection = projection;
+    this.markProjectionDirty();
+  }
+
+  getOrthoHeight(): number {
+    return this.orthoHeight;
+  }
+
+  setOrthoHeight(orthoHeight: number): void {
+    if (!Number.isFinite(orthoHeight) || orthoHeight <= 0) {
+      throw new Error('Camera orthoHeight must be a finite positive number.');
+    }
+    this.orthoHeight = orthoHeight;
+    if (this.projection === 'orthographic') {
+      this.markProjectionDirty();
+    }
+  }
+
+  getPhysicalAperture(): CameraPhysicalAperture | undefined {
+    return this.physicalAperture;
+  }
+
+  setPhysicalAperture(aperture: CameraPhysicalAperture | undefined): void {
+    this.physicalAperture = aperture;
+  }
+
   forwardDir(): Vec3 {
     const basis = this.computeBasis();
     return [basis.forward[0], basis.forward[1], basis.forward[2]];
@@ -260,13 +340,23 @@ export class Camera {
     if (!this.projectionDirty) {
       return;
     }
-    setPerspectiveWebGpu(
-      this.projectionMatrix,
-      this.fovYRadians,
-      this.aspectRatio,
-      this.near,
-      this.far,
-    );
+    if (this.projection === 'orthographic') {
+      setOrthographicWebGpu(
+        this.projectionMatrix,
+        this.orthoHeight * this.aspectRatio,
+        this.orthoHeight,
+        this.near,
+        this.far,
+      );
+    } else {
+      setPerspectiveWebGpu(
+        this.projectionMatrix,
+        this.fovYRadians,
+        this.aspectRatio,
+        this.near,
+        this.far,
+      );
+    }
     this.projectionDirty = false;
   }
 
