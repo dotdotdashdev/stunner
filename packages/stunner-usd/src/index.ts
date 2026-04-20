@@ -15,4 +15,11 @@ export * from './resolver';
 export * from './loadLayer';
 export * from './compose';
 export * from './resolve';
+export * from './schema';
 export { Stage, openStage, type StageOpenOptions } from './Stage';
+export {
+  loadUsdSceneFromUrl,
+  loadUsdSceneFromArrayBuffer,
+  type LoadUsdSceneOptions,
+  type UsdLoadResult,
+} from './loadUsdScene';

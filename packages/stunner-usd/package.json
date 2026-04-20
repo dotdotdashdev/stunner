@@ -19,6 +19,7 @@
     "fflate": "^0.8.2"
   },
   "devDependencies": {
+    "@webgpu/types": "^0.1.69",
     "fflate": "^0.8.2"
   }
 }
