@@ -56,6 +56,12 @@ Use this routing table before editing code:
 - glTF assets, animation, and rigging:
 	- `packages/stunner-core/documentation/gltf-animation-and-rigging.md`
 	- `packages/stunner-core/documentation/draco-addon.md`
+- USD assets (`@stunner/usd` addon):
+	- `packages/stunner-core/documentation/usd-package.md`
+	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
+	- `packages/stunner-core/documentation/light-buffers.md`
+	- `packages/stunner-core/documentation/camera-and-controllers.md`
+	- `packages/stunner-core/documentation/quality-matrix.md`
 - Camera/input:
 	- `packages/stunner-core/documentation/camera-and-controllers.md`
 - React integration:

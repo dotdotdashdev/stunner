@@ -19,13 +19,19 @@ export type StageOpenOptions = ComposeOptions & ValueResolverOptions;
 export class Stage {
   private readonly resolver: ValueResolver;
   private readonly byPath: Map<string, ComposedPrim>;
+  public readonly root: ComposedPrim;
+  public readonly defaultPrimName: string | undefined;
+  public readonly layerStack: LayerStack;
 
   constructor(
-    public readonly root: ComposedPrim,
-    public readonly defaultPrimName: string | undefined,
-    public readonly layerStack: LayerStack,
+    root: ComposedPrim,
+    defaultPrimName: string | undefined,
+    layerStack: LayerStack,
     options: ValueResolverOptions = {},
   ) {
+    this.root = root;
+    this.defaultPrimName = defaultPrimName;
+    this.layerStack = layerStack;
     this.resolver = new ValueResolver(options);
     this.byPath = new Map();
     this.indexPrim(root);

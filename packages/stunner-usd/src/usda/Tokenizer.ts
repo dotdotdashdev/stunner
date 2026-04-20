@@ -26,8 +26,12 @@ export type Token = {
 };
 
 export class UsdaTokenizerError extends Error {
-  constructor(message: string, readonly line: number, readonly col: number) {
+  readonly line: number;
+  readonly col: number;
+  constructor(message: string, line: number, col: number) {
     super(`USDA tokenizer error at line ${line}:${col}: ${message}`);
+    this.line = line;
+    this.col = col;
   }
 }
 

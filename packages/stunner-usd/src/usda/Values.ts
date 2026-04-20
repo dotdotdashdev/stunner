@@ -30,7 +30,10 @@ export class UsdaValueError extends Error {
 /** Convenience wrapper holding a tokenizer + 1-token lookahead. */
 export class TokenStream {
   private buffered: Token | null = null;
-  constructor(private readonly tok: UsdaTokenizer) {}
+  private readonly tok: UsdaTokenizer;
+  constructor(tok: UsdaTokenizer) {
+    this.tok = tok;
+  }
 
   next(): Token {
     if (this.buffered) {
