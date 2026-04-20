@@ -13,3 +13,6 @@ export * from './usdc';
 export * from './usdz';
 export * from './resolver';
 export * from './loadLayer';
+export * from './compose';
+export * from './resolve';
+export { Stage, openStage, type StageOpenOptions } from './Stage';
