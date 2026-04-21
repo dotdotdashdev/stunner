@@ -452,8 +452,8 @@ fn computeNormalMatrix(model: mat4x4f) -> mat3x3f {
     return linear;
   }
   let invDet = 1.0 / det;
-  let inv = mat3x3f(r0 * invDet, r1 * invDet, r2 * invDet);
-  return transpose(inv);
+  // (r0, r1, r2) are the rows of inverse(M); building them as columns yields inverse-transpose(M).
+  return mat3x3f(r0 * invDet, r1 * invDet, r2 * invDet);
 }
 @vertex fn vsMain(
   @location(0) pos: vec3f, @location(1) norm: vec3f,
@@ -463,8 +463,12 @@ fn computeNormalMatrix(model: mat4x4f) -> mat3x3f {
   let wp = wp4.xyz;
   let m = transform.model;
   let normalMatrix = computeNormalMatrix(m);
-  let wn = normalize(normalMatrix * norm);
-  let wt = normalize((m * vec4f(tangent.xyz, 0.0)).xyz);
+  let nWorld = normalMatrix * norm;
+  let nLenSq = dot(nWorld, nWorld);
+  let wn = select(vec3f(0.0, 1.0, 0.0), nWorld * inverseSqrt(max(nLenSq, 1e-12)), nLenSq > 1e-8);
+  let tWorld = (m * vec4f(tangent.xyz, 0.0)).xyz;
+  let tLenSq = dot(tWorld, tWorld);
+  let wt = select(vec3f(1.0, 0.0, 0.0), tWorld * inverseSqrt(max(tLenSq, 1e-12)), tLenSq > 1e-8);
 
   let r = frame.cameraRight;
   let u = frame.cameraUp;
@@ -511,14 +515,14 @@ fn fSchlick(cos: f32, f0: vec3f) -> vec3f {
 }
 fn safeNormalize2(v: vec2f, fallback: vec2f) -> vec2f {
   let lenSq = dot(v, v);
-  if (lenSq < 1e-8) {
+  if (!(lenSq > 1e-8)) {
     return fallback;
   }
   return v * inverseSqrt(lenSq);
 }
 fn safeNormalize3(v: vec3f, fallback: vec3f) -> vec3f {
   let lenSq = dot(v, v);
-  if (lenSq < 1e-8) {
+  if (!(lenSq > 1e-8)) {
     return fallback;
   }
   return v * inverseSqrt(lenSq);
@@ -915,10 +919,13 @@ struct SceneOut {
   let packedRefraction = f32(iorQ + (stepsQ << 7u) + (biasQ << 12u)) / 1048575.0;
 
   var o: SceneOut;
-  o.hdr = vec4f(rad, alpha);
+  // Replace NaN/Inf with 0 so bloom can't smear garbage into wide black blocks.
+  let safeRad = select(vec3f(0.0), rad, all(rad < vec3f(1e10)) & all(rad > vec3f(-1e10)));
+  let safeEmissive = select(vec3f(0.0), emissiveContribution, all(emissiveContribution < vec3f(1e10)) & all(emissiveContribution > vec3f(-1e10)));
+  o.hdr = vec4f(safeRad, alpha);
   o.normal = vec4f(N * 0.5 + vec3f(0.5), transmission);
   o.matBuf = vec4f(packedRefraction, ld, rou, met);
-  o.emissiveBuf = vec4f(emissiveContribution, 1.0);
+  o.emissiveBuf = vec4f(safeEmissive, 1.0);
   return o;
 }
 `;
@@ -1024,8 +1031,8 @@ fn computeNormalMatrix(model: mat4x4f) -> mat3x3f {
     return linear;
   }
   let invDet = 1.0 / det;
-  let inv = mat3x3f(r0 * invDet, r1 * invDet, r2 * invDet);
-  return transpose(inv);
+  // (r0, r1, r2) are the rows of inverse(M); building them as columns yields inverse-transpose(M).
+  return mat3x3f(r0 * invDet, r1 * invDet, r2 * invDet);
 }
 
 fn loadRigPaletteMatrix(matrixIndex: u32) -> mat4x4f {
@@ -1051,8 +1058,12 @@ fn loadRigPaletteMatrix(matrixIndex: u32) -> mat4x4f {
   let wp4 = model * vec4f(pos, 1.0);
   let wp = wp4.xyz;
   let normalMatrix = computeNormalMatrix(model);
-  let wn = normalize(normalMatrix * norm);
-  let wt = normalize((model * vec4f(tangent.xyz, 0.0)).xyz);
+  let nWorld = normalMatrix * norm;
+  let nLenSq = dot(nWorld, nWorld);
+  let wn = select(vec3f(0.0, 1.0, 0.0), nWorld * inverseSqrt(max(nLenSq, 1e-12)), nLenSq > 1e-8);
+  let tWorld = (model * vec4f(tangent.xyz, 0.0)).xyz;
+  let tLenSq = dot(tWorld, tWorld);
+  let wt = select(vec3f(1.0, 0.0, 0.0), tWorld * inverseSqrt(max(tLenSq, 1e-12)), tLenSq > 1e-8);
 
   let r = frame.cameraRight;
   let u = frame.cameraUp;
@@ -1161,8 +1172,12 @@ fn loadRigPaletteMatrix(matrixIndex: u32) -> mat4x4f {
   let wp4 = model * vec4f(localPosition, 1.0);
   let wp = wp4.xyz;
   let normalMatrix = computeNormalMatrix(model);
-  let wn = normalize(normalMatrix * localNormal);
-  let wt = normalize((model * vec4f(localTangent, 0.0)).xyz);
+  let nWorld = normalMatrix * localNormal;
+  let nLenSq = dot(nWorld, nWorld);
+  let wn = select(vec3f(0.0, 1.0, 0.0), nWorld * inverseSqrt(max(nLenSq, 1e-12)), nLenSq > 1e-8);
+  let tWorld = (model * vec4f(localTangent, 0.0)).xyz;
+  let tLenSq = dot(tWorld, tWorld);
+  let wt = select(vec3f(1.0, 0.0, 0.0), tWorld * inverseSqrt(max(tLenSq, 1e-12)), tLenSq > 1e-8);
 
   let r = frame.cameraRight;
   let u = frame.cameraUp;
@@ -1213,14 +1228,14 @@ fn fSchlick(cos: f32, f0: vec3f) -> vec3f {
 }
 fn safeNormalize2(v: vec2f, fallback: vec2f) -> vec2f {
   let lenSq = dot(v, v);
-  if (lenSq < 1e-8) {
+  if (!(lenSq > 1e-8)) {
     return fallback;
   }
   return v * inverseSqrt(lenSq);
 }
 fn safeNormalize3(v: vec3f, fallback: vec3f) -> vec3f {
   let lenSq = dot(v, v);
-  if (lenSq < 1e-8) {
+  if (!(lenSq > 1e-8)) {
     return fallback;
   }
   return v * inverseSqrt(lenSq);
@@ -1648,10 +1663,13 @@ struct SceneOut {
   let packedRefraction = f32(iorQ + (stepsQ << 7u) + (biasQ << 12u)) / 1048575.0;
 
   var o: SceneOut;
-  o.hdr = vec4f(rad, alpha);
+  // Replace NaN/Inf with 0 so bloom can't smear garbage into wide black blocks.
+  let safeRad = select(vec3f(0.0), rad, all(rad < vec3f(1e10)) & all(rad > vec3f(-1e10)));
+  let safeEmissive = select(vec3f(0.0), emissiveContribution, all(emissiveContribution < vec3f(1e10)) & all(emissiveContribution > vec3f(-1e10)));
+  o.hdr = vec4f(safeRad, alpha);
   o.normal = vec4f(N * 0.5 + vec3f(0.5), transmission);
   o.matBuf = vec4f(packedRefraction, ld, rou, met);
-  o.emissiveBuf = vec4f(emissiveContribution, 1.0);
+  o.emissiveBuf = vec4f(safeEmissive, 1.0);
   return o;
 }
 `;
