@@ -29,6 +29,14 @@ export type BuildSceneOptions = {
   cameraAspectRatio?: number;
   /** When true (default), prims with `purpose=guide|proxy` are skipped. */
   renderPurposesOnly?: boolean;
+  /**
+   * When true, the stage's `metersPerUnit` and `upAxis` metadata are baked
+   * into a synthetic root transform so the resulting scene sits in metres,
+   * Y-up — matching the engine's convention. Default is `false`: many real-
+   * world USDZ assets (Sketchfab, Reality Composer, etc.) author one of
+   * these fields incorrectly, so apply it deliberately per asset.
+   */
+  applyStageMetadata?: boolean;
 };
 
 export type BuildSceneResult = {
@@ -56,6 +64,46 @@ const multiply = (a: Mat4, b: Mat4): Mat4 => {
     }
   }
   return out;
+};
+
+/**
+ * Build a synthetic root transform from the stage's `metersPerUnit` and
+ * `upAxis` metadata. Returns `undefined` when both default to identity (Y-up,
+ * 1 unit-per-metre) so we can avoid an unnecessary matmul on every prim.
+ *
+ * USD spec: `metersPerUnit` is a uniform world-space scale and `upAxis` is
+ * either `'Y'` (default) or `'Z'`. The engine works in metres and Y-up; for
+ * Z-up assets we rotate -90° around the X axis so the asset's +Z becomes the
+ * engine's +Y.
+ */
+const buildStageMetadataRoot = (stage: Stage): Mat4 | undefined => {
+  const layer = stage.layerStack.layers[0]?.layer;
+  if (!layer) return undefined;
+  const metersPerUnit = typeof layer.metersPerUnit === 'number' && layer.metersPerUnit > 0
+    ? layer.metersPerUnit
+    : 1;
+  const upAxis: 'Y' | 'Z' = layer.upAxis === 'Z' ? 'Z' : 'Y';
+  if (metersPerUnit === 1 && upAxis === 'Y') return undefined;
+
+  const m = new Float32Array(16);
+  if (upAxis === 'Z') {
+    // Column-major rotate(-90°, X) * scale(metersPerUnit):
+    //   X' = X
+    //   Y' = Z
+    //   Z' = -Y
+    m[0] = metersPerUnit;
+    m[5] = 0;
+    m[6] = -metersPerUnit;
+    m[9] = metersPerUnit;
+    m[10] = 0;
+    m[15] = 1;
+  } else {
+    m[0] = metersPerUnit;
+    m[5] = metersPerUnit;
+    m[10] = metersPerUnit;
+    m[15] = 1;
+  }
+  return m;
 };
 
 export const buildRenderScene = (
@@ -102,7 +150,7 @@ export const buildRenderScene = (
 
     const local = evaluateXformable(stage, prim, time);
     const worldTransform = xformResetsStack(stage, prim, time)
-      ? local
+      ? (stageRoot ? multiply(stageRoot, local) : local)
       : multiply(parentTransform, local);
 
     switch (prim.typeName) {
@@ -179,7 +227,11 @@ export const buildRenderScene = (
     for (const child of prim.children) visit(child, worldTransform, nextAncestors);
   };
 
-  for (const child of stage.root.children) visit(child, identity(), []);
+  const stageRoot = options.applyStageMetadata === true
+    ? buildStageMetadataRoot(stage)
+    : undefined;
+  const startTransform = stageRoot ?? identity();
+  for (const child of stage.root.children) visit(child, startTransform, []);
 
   const scene: RenderScene = {
     meshes,
