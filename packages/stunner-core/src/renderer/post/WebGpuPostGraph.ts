@@ -612,30 +612,28 @@ fn computeShadowMapVisibility(worldPos: vec3f) -> f32 {
   let depth = clamp((lz - nearZ) / extentZ, 0.0, 1.0);
   let bias = max(0.0, shadowMap.params.x);
   let softness = max(0.0, shadowMap.params.y);
+  // Kernel radius sourced from config.shadows.filter: 0 = hard (1 tap),
+  // 1 = pcf-3x3 (9 taps), 2 = pcf-5x5 (25 taps). Softness scales the
+  // per-tap spacing in texels to widen or tighten the filter kernel.
+  let kernelRadius = i32(round(clamp(shadowMap.params.w, 0.0, 3.0)));
   let dims = textureDimensions(shadowMapTexture);
   let dimX = max(1, i32(dims.x));
   let dimY = max(1, i32(dims.y));
   let baseX = clamp(i32(floor(u * f32(dimX))), 0, dimX - 1);
   let baseY = clamp(i32(floor(v * f32(dimY))), 0, dimY - 1);
-  let offsetRadius = i32(round(clamp(softness, 0.0, 4.0)));
-  let sx0 = clamp(baseX - offsetRadius, 0, dimX - 1);
-  let sx1 = baseX;
-  let sx2 = clamp(baseX + offsetRadius, 0, dimX - 1);
-  let sy0 = clamp(baseY - offsetRadius, 0, dimY - 1);
-  let sy1 = baseY;
-  let sy2 = clamp(baseY + offsetRadius, 0, dimY - 1);
+  let stepTexels = max(1.0, softness);
   let threshold = depth - bias;
   var visibility = 0.0;
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy2), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy2), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy2), 0) >= threshold);
-  return visibility / 9.0;
+  var count = 0.0;
+  for (var yy = -kernelRadius; yy <= kernelRadius; yy = yy + 1) {
+    for (var xx = -kernelRadius; xx <= kernelRadius; xx = xx + 1) {
+      let ox = clamp(baseX + i32(round(f32(xx) * stepTexels)), 0, dimX - 1);
+      let oy = clamp(baseY + i32(round(f32(yy) * stepTexels)), 0, dimY - 1);
+      visibility = visibility + select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(ox, oy), 0) >= threshold);
+      count = count + 1.0;
+    }
+  }
+  return visibility / max(1.0, count);
 }
 
 struct SceneOut {
@@ -1316,30 +1314,28 @@ fn computeShadowMapVisibility(worldPos: vec3f) -> f32 {
   let depth = clamp((lz - nearZ) / extentZ, 0.0, 1.0);
   let bias = max(0.0, shadowMap.params.x);
   let softness = max(0.0, shadowMap.params.y);
+  // Kernel radius sourced from config.shadows.filter: 0 = hard (1 tap),
+  // 1 = pcf-3x3 (9 taps), 2 = pcf-5x5 (25 taps). Softness scales the
+  // per-tap spacing in texels to widen or tighten the filter kernel.
+  let kernelRadius = i32(round(clamp(shadowMap.params.w, 0.0, 3.0)));
   let dims = textureDimensions(shadowMapTexture);
   let dimX = max(1, i32(dims.x));
   let dimY = max(1, i32(dims.y));
   let baseX = clamp(i32(floor(u * f32(dimX))), 0, dimX - 1);
   let baseY = clamp(i32(floor(v * f32(dimY))), 0, dimY - 1);
-  let offsetRadius = i32(round(clamp(softness, 0.0, 4.0)));
-  let sx0 = clamp(baseX - offsetRadius, 0, dimX - 1);
-  let sx1 = baseX;
-  let sx2 = clamp(baseX + offsetRadius, 0, dimX - 1);
-  let sy0 = clamp(baseY - offsetRadius, 0, dimY - 1);
-  let sy1 = baseY;
-  let sy2 = clamp(baseY + offsetRadius, 0, dimY - 1);
+  let stepTexels = max(1.0, softness);
   let threshold = depth - bias;
   var visibility = 0.0;
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy2), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy2), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy2), 0) >= threshold);
-  return visibility / 9.0;
+  var count = 0.0;
+  for (var yy = -kernelRadius; yy <= kernelRadius; yy = yy + 1) {
+    for (var xx = -kernelRadius; xx <= kernelRadius; xx = xx + 1) {
+      let ox = clamp(baseX + i32(round(f32(xx) * stepTexels)), 0, dimX - 1);
+      let oy = clamp(baseY + i32(round(f32(yy) * stepTexels)), 0, dimY - 1);
+      visibility = visibility + select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(ox, oy), 0) >= threshold);
+      count = count + 1.0;
+    }
+  }
+  return visibility / max(1.0, count);
 }
 
 struct SceneOut {
@@ -4462,6 +4458,12 @@ export class WebGpuPostGraph {
 
     const shadowMapBias = this.sceneShadowMapBiasOverride ?? config.shadows.shadowMapBias;
     const shadowMapSoftness = this.sceneShadowMapSoftnessOverride ?? config.shadows.shadowMapSoftness;
+    // Map the ShadowFilter token to a kernel radius consumed by the WGSL
+    // PCF loop: 'hard' -> 0 (1x1 single tap), 'pcf-3x3' -> 1 (3x3), 'pcf-5x5' -> 2 (5x5).
+    const shadowFilterKernelRadius =
+      config.shadows.filter === 'pcf-5x5' ? 2
+      : config.shadows.filter === 'pcf-3x3' ? 1
+      : 0;
 
     const uniform = new Float32Array([
       lightRight[0], lightRight[1], lightRight[2], minX,
@@ -4469,7 +4471,7 @@ export class WebGpuPostGraph {
       lightForward[0], lightForward[1], lightForward[2], minZ,
       lightOrigin[0], lightOrigin[1], lightOrigin[2], maxX,
       maxY, maxZ, shadowMapTechniqueEnabled ? 1 : 0, config.shadows.shadowMapStrength,
-      shadowMapBias, shadowMapSoftness, this.shadowMapResolution, 0,
+      shadowMapBias, shadowMapSoftness, this.shadowMapResolution, shadowFilterKernelRadius,
     ]);
     this.device.queue.writeBuffer(this.shadowMapUniformBuffer, 0, uniform);
   }
