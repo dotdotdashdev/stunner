@@ -194,9 +194,17 @@ const evalOp = (
       if (op === 'transform') {
         const t = asTuple(v);
         if (t && t.length === 16) {
-          // USD matrix4d is row-major; convert to column-major.
+          // USD `matrix4d` stores its 16 doubles row-major using the
+          // row-vector convention (v' = v * M). The bit-identical array
+          // interpreted as column-major already represents the equivalent
+          // column-vector matrix (M_cv * v_cv) for the same geometric
+          // transformation, because (v * M)^T = M^T * v^T and the
+          // row-major→column-major reinterpretation IS the transpose.
+          // So we copy verbatim — no swap. (Earlier code transposed here,
+          // which contaminated the W-row with translation and exploded
+          // every nested xform chain.)
           const cm = new Float32Array(16);
-          for (let r = 0; r < 4; r += 1) for (let c = 0; c < 4; c += 1) cm[c * 4 + r] = t[r * 4 + c]!;
+          for (let i = 0; i < 16; i += 1) cm[i] = t[i]!;
           m = cm;
         }
         break;
@@ -226,8 +234,11 @@ export const evaluateXformable = (
     if (t) {
       const arr = asTuple(t);
       if (arr && arr.length === 16) {
+        // See the matching note in `evalOp`: USD's row-major + row-vector
+        // layout is bit-identical to the column-major + column-vector
+        // representation of the same transform. No swap.
         const cm = new Float32Array(16);
-        for (let r = 0; r < 4; r += 1) for (let c = 0; c < 4; c += 1) cm[c * 4 + r] = arr[r * 4 + c]!;
+        for (let i = 0; i < 16; i += 1) cm[i] = arr[i]!;
         return cm;
       }
     }
