@@ -10,7 +10,7 @@ import { openStage } from '../src/Stage';
 
 const file = resolve(
   process.cwd(),
-  '../../../stunner-demo/public/models/world-of-metal/world_of_metal.usdz',
+  '../../../stunner-demo/public/models/usd/world_of_metal.usdz',
 );
 const fileUri = pathToFileURL(file).href;
 

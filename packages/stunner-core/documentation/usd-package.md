@@ -7,7 +7,7 @@ and free of three.js or any other 3D dependency.
 
 - Source: `stunner/packages/stunner-usd/src/`
 - Public entry: `src/index.ts`
-- Demo example: `stunner-demo/src/examples/worldOfMetal.ts`
+- Demo example: `stunner-demo/src/examples/usd.ts`
 - Demo asset: `stunner-demo/public/models/world-of-metal/world_of_metal.usdz`
 
 ## Package Boundaries
@@ -68,7 +68,7 @@ URL/ArrayBuffer
 Internal-texture references inside a `.usdz` archive show up in
 `scene.textureLibrary` with the prefix `usd:` (e.g. `usd:0/Textures/foo.png`).
 The demo example resolves these to blob URLs before applying the scene; see
-`stunner-demo/src/examples/worldOfMetal.ts:materialiseUsdTextures`.
+`stunner-demo/src/examples/usd.ts:materialiseUsdTextures`.
 
 ## Supported Subset
 
@@ -117,14 +117,16 @@ delegates, USD physics schemas, MaterialX nodes outside the
 
 ## Demo Pointer
 
-The demo loads `world_of_metal.usdz` via the `worldOfMetal` example. Switch to
-it from the example dropdown HUD; settings auto-load from
-`stunner-demo/public/settings/worldOfMetal.{webgpu,webgl2}.json`.
+The demo's `usd` example loads any of several USDZ assets (Porsche, Train,
+three Procedural City variants, World of Metal) from `public/models/usd/`.
+Switch to it from the example dropdown HUD, then pick a model from the
+parameters HUD. Settings auto-load from
+`stunner-demo/public/settings/usd.{webgpu,webgl2}.json`.
 
-The asset has no authored `UsdLux` lights — the example enables the
-renderer's default directional key so the model is visible. Production
-consumers should author lights in their USD source or inject them on the
-returned `RenderScene` before calling `engine.setScene(...)`.
+Assets without authored `UsdLux` lights fall back to the renderer's default
+directional key so they remain visible. Production consumers should author
+lights in their USD source or inject them on the returned `RenderScene`
+before calling `engine.setScene(...)`.
 
 ## See Also
 

@@ -10,7 +10,7 @@ import type { PrimSpec } from '../src/model';
 
 const file = resolve(
   process.cwd(),
-  '../../../stunner-demo/public/models/world-of-metal/world_of_metal.usdz',
+  '../../../stunner-demo/public/models/usd/world_of_metal.usdz',
 );
 
 const bytes = new Uint8Array(readFileSync(file));

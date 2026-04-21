@@ -71,7 +71,7 @@ type UsdLoadResult = {
 USDZ-internal texture references appear in `scene.textureLibrary` with the
 `usd:` prefix and the authored asset path. Resolve them to blob URLs (or your
 own URLs) before handing the scene to the renderer — see
-`stunner-demo/src/examples/worldOfMetal.ts` for a concrete pattern.
+`stunner-demo/src/examples/usd.ts` for a concrete pattern.
 
 ## Supported Subset
 

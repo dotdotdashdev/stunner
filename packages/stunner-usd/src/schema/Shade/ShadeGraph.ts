@@ -255,6 +255,20 @@ const translateUsdPreviewSurface = (
     mat.baseColor = [mat.baseColor[0], mat.baseColor[1], mat.baseColor[2], opLit];
     if (opLit < 1) mat.transparent = true;
   }
+  // Texture-driven opacity: in UsdPreviewSurface this is almost always the
+  // alpha channel of the diffuseColor texture (used to punch out cutouts on
+  // chassis/badges/etc.). The Stunner gbuffer reads `effectiveBaseColor.a`
+  // when `transparent` is true, so flagging the material is sufficient — the
+  // baseColor texture (RGBA) supplies the alpha we need.
+  const opacityTex = traceTexture(stage, opacity, warnings);
+  if (opacityTex) {
+    mat.transparent = true;
+    if (diffuseTex && opacityTex.uri !== diffuseTex.uri) {
+      warnings.push(
+        `${shader.path}: inputs:opacity texture (${opacityTex.uri}) differs from diffuse (${diffuseTex.uri}); opacity ignored (only baseColor.a is read)`,
+      );
+    }
+  }
 
   const opacityThreshold = literalNumber(readInput(stage, shader, 'inputs:opacityThreshold'));
   if (opacityThreshold !== undefined && opacityThreshold > 0) {
@@ -300,6 +314,22 @@ const translateUsdPreviewSurface = (
 
   const ior = literalNumber(readInput(stage, shader, 'inputs:ior'));
   if (ior !== undefined) mat.ior = ior;
+
+  // Glass heuristic: UsdPreviewSurface has no transmission lobe in its v1
+  // spec, so authors universally fake glass with `opacity < 1` on a
+  // non-metallic surface. Treat that as physical dielectric glass: enable
+  // two-sided rendering, drop shadow casting, and add a small clearcoat so
+  // the Fresnel rim renders correctly. This matches how QuickLook /
+  // RealityKit interpret the same authored data.
+  const isGlassLike =
+    mat.transparent === true && mat.metallic < 0.05 && mat.baseColor[3] < 0.95;
+  if (isGlassLike) {
+    mat.twoSided = true;
+    mat.castsShadows = false;
+    if (mat.clearCoatFactor === 0) mat.clearCoatFactor = 1.0;
+    if (mat.clearCoatRoughness === 0) mat.clearCoatRoughness = 0.03;
+    if (ior === undefined) mat.ior = 1.5;
+  }
 
   return { material: mat, textures, warnings };
 };

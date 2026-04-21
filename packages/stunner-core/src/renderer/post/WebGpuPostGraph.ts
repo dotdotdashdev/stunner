@@ -183,6 +183,14 @@ type WebGpuPostGraphOptions = {
 
 const MAX_REFLECTION_PROBES = 4;
 const MAX_PLANAR_REFLECTIONS = 2;
+/**
+ * Compile-time upper bound on the screen-space refraction march loop. The
+ * per-material `refractionSteps` value gates which iterations are active
+ * via a step mask, so increasing this only costs additional texture taps
+ * for materials that opt in (typical default is 12).
+ */
+const REFRACTION_MARCH_STEPS_MAX = 32;
+const REFRACTION_MARCH_STEPS_MAX_F = `${REFRACTION_MARCH_STEPS_MAX}.0`;
 const POST_UNIFORM_FLOAT_COUNT = 152;
 const SCENE_UNIFORM_FLOAT_COUNT = 68;
 const MAX_SHADOW_CASTERS = 256;
@@ -889,11 +897,11 @@ struct SceneOut {
   let ld = clamp(dist / frame.cameraFar, 0, 1);
   let refractionStrength = clamp(material.refractionParams.x, 0.0, 2.0);
   let refractionIor = clamp(material.refractionParams.y, 1.0, 2.5);
-  let refractionSteps = clamp(material.refractionParams.z, 1.0, 16.0);
+  let refractionSteps = clamp(material.refractionParams.z, 1.0, ${REFRACTION_MARCH_STEPS_MAX_F});
   let refractionDepthBias = clamp(material.refractionParams.w, 0.0005, 0.04);
   let transmission = select(0.0, clamp(1.0 - alpha, 0.0, 1.0), material.transparent > 0.5) * refractionStrength;
   let iorQ = u32(round(clamp((refractionIor - 1.0) / 1.5, 0.0, 1.0) * 127.0));
-  let stepsQ = u32(round(clamp((refractionSteps - 1.0) / 15.0, 0.0, 1.0) * 31.0));
+  let stepsQ = u32(round(clamp((refractionSteps - 1.0) / (${REFRACTION_MARCH_STEPS_MAX_F} - 1.0), 0.0, 1.0) * 31.0));
   let biasQ = u32(round(clamp((refractionDepthBias - 0.0005) / 0.0395, 0.0, 1.0) * 255.0));
   let packedRefraction = f32(iorQ + (stepsQ << 7u) + (biasQ << 12u)) / 1048575.0;
 
@@ -1363,7 +1371,7 @@ struct SceneOut {
   let effectiveAnisotropyRotation = material.extensionParams.w + instanceMaterial.extensionParams.w;
   let effectiveRefractionStrength = clamp(material.refractionParams.x * instanceMaterial.refractionParams.x, 0.0, 2.0);
   let effectiveIor = clamp(max(material.refractionParams.y, instanceMaterial.refractionParams.y), 1.0, 2.5);
-  let effectiveRefractionSteps = clamp(max(material.refractionParams.z, instanceMaterial.refractionParams.z), 1.0, 16.0);
+  let effectiveRefractionSteps = clamp(max(material.refractionParams.z, instanceMaterial.refractionParams.z), 1.0, ${REFRACTION_MARCH_STEPS_MAX_F});
   let effectiveRefractionDepthBias = clamp(max(material.refractionParams.w, instanceMaterial.refractionParams.w), 0.0005, 0.04);
 
   let textureUv = in.uv * effectiveUvScale + effectiveUvOffset;
@@ -1628,7 +1636,7 @@ struct SceneOut {
   let ld = clamp(dist / frame.cameraFar, 0, 1);
   let transmission = select(0.0, clamp(1.0 - alpha, 0.0, 1.0), effectiveTransparent > 0.5) * effectiveRefractionStrength;
   let iorQ = u32(round(clamp((effectiveIor - 1.0) / 1.5, 0.0, 1.0) * 127.0));
-  let stepsQ = u32(round(clamp((effectiveRefractionSteps - 1.0) / 15.0, 0.0, 1.0) * 31.0));
+  let stepsQ = u32(round(clamp((effectiveRefractionSteps - 1.0) / (${REFRACTION_MARCH_STEPS_MAX_F} - 1.0), 0.0, 1.0) * 31.0));
   let biasQ = u32(round(clamp((effectiveRefractionDepthBias - 0.0005) / 0.0395, 0.0, 1.0) * 255.0));
   let packedRefraction = f32(iorQ + (stepsQ << 7u) + (biasQ << 12u)) / 1048575.0;
 
@@ -2291,7 +2299,7 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   let normal = normalize(normalInfo.xyz * 2.0 - vec3f(1.0));
   let packedRefraction = u32(round(clamp(matInfo.x, 0.0, 1.0) * 1048575.0));
   let ior = 1.0 + (f32(packedRefraction & 127u) / 127.0) * 1.5;
-  let refractionSteps = 1.0 + (f32((packedRefraction >> 7u) & 31u) / 31.0) * 15.0;
+  let refractionSteps = 1.0 + (f32((packedRefraction >> 7u) & 31u) / 31.0) * (${REFRACTION_MARCH_STEPS_MAX_F} - 1.0);
   let refractionDepthBias = 0.0005 + (f32((packedRefraction >> 12u) & 255u) / 255.0) * 0.0395;
   let depthProxy = clamp(matInfo.y, 0.0, 1.0);
   let ao = select(1.0, textureSample(aoTex, samp, sampleUv).x, frame.aoEnabled > 0.5);
@@ -2477,9 +2485,9 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   let refractEdgeFadeEnd = clamp(max(refractEdgeFadeStart + 0.001, frame.reflectionEdgeFadeEnd), 0.001, 1.0);
   let refractEdgeFade = smoothstep(refractEdgeFadeStart, refractEdgeFadeEnd, refractEdgeDistance01);
   hitWeight *= refractEdgeFade;
-  for (var step = 1; step <= 12; step = step + 1) {
+  for (var step = 1; step <= ${REFRACTION_MARCH_STEPS_MAX}; step = step + 1) {
     let stepF = f32(step);
-    let t = stepF / 12.0;
+    let t = stepF / ${REFRACTION_MARCH_STEPS_MAX_F};
     let stepMask = select(0.0, 1.0, stepF <= refractionSteps);
     let marchUv = vec2f(
       clamp(sampleUv.x + refractDir.x * distortion * (1.05 + t * 3.8), 0.0, 1.0),

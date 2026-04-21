@@ -251,6 +251,10 @@ export const convertMesh = (
       for (let i = 0; i < n; i += 1) normalsOut[i] = normalsRaw[i]!;
     }
 
+    // UVs are copied verbatim from USD (origin = bottom-left). The texture
+    // sampler convention mismatch (WebGPU/WebGL sample from top-left) is
+    // resolved at texture-load time by flipping image bytes vertically; this
+    // keeps V tangents in USD-native space so normal maps remain consistent.
     uvOut = new Float32Array(vertexCount * 2);
     if (uvSets[0]) {
       const set = uvSets[0]!;
@@ -346,7 +350,7 @@ export const convertMesh = (
           normalsOut[i * 3] = samp[0]!; normalsOut[i * 3 + 1] = samp[1]!; normalsOut[i * 3 + 2] = samp[2]!;
         }
       }
-      // UVs.
+      // UVs (USD-native; image flip happens at texture-load time).
       if (uvSets[0]) {
         const u = sampleVec(uvSets[0].values, uvSets[0].indices, uvSets[0].interp, 2, ref, fvFlat);
         if (u) { uvOut[i * 2] = u[0]!; uvOut[i * 2 + 1] = u[1]!; }
