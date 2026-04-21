@@ -66,6 +66,12 @@ export {
 } from './renderer/webgl2/WebGl2DeferredPipeline';
 
 export {
+  createSkySphere,
+  type SkySphereOptions,
+  type SkyTint,
+} from './sky';
+
+export {
   createRendererConfig,
   type RendererConfig,
   type QualityPreset,

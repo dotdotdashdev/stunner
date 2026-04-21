@@ -21,4 +21,5 @@ export type {
   PanelSettings,
   SettingsPayload,
   SliderBounds,
+  CameraSettings,
 } from './hud/SettingsIO';

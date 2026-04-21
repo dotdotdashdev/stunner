@@ -81,6 +81,15 @@ export type PbrMaterial = {
    */
   transparent: boolean;
   /**
+   * How the fragment is blended into the framebuffer when `transparent` is true.
+   * Ignored when `transparent` is false.
+   *
+   * - `'alpha'`     (default) premultiplied-alpha over: src*1 + dst*(1-srcAlpha)
+   * - `'additive'`  src*1 + dst*1 — brightens the background, good for emissive sky/glows
+   * - `'multiply'`  src*dst + dst*0 — darkens/tints the background
+   */
+  blendMode?: 'alpha' | 'additive' | 'multiply';
+  /**
    * Strength of screen-space refraction applied to transparent surfaces.
    * 0 disables refraction, 1 is full effect.
    */

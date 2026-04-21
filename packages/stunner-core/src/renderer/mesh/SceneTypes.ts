@@ -146,6 +146,20 @@ export type RenderScene = {
   textureLibrary?: Record<string, string>;
   textureArrayLibrary?: Record<string, string[]>;
   /**
+   * Optional equirectangular environment map used by reflection lookups when
+   * a reflected ray escapes the on-screen reflection probe / SSR coverage.
+   * The texture is resolved through `textureLibrary`.
+   *
+   * Only the WebGPU pipeline currently consumes this; WebGL2 falls back to
+   * its existing procedural sky.
+   */
+  environmentMap?: {
+    /** Texture id registered in `textureLibrary`. Must be an equirectangular panorama. */
+    textureId: string;
+    /** Multiplier applied to sampled environment color. Defaults to 1. */
+    intensity?: number;
+  };
+  /**
    * Optional local reflection probes used by the WebGL2 deferred fallback reflection pass.
    */
   reflectionProbes?: {

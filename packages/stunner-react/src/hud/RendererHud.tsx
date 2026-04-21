@@ -22,6 +22,7 @@ import {
   createDefaultPanelSettings,
   exportPanelSettingsPathObject,
   parseSettingsPayloadJson,
+  type CameraSettings,
   type PanelSettings,
   type SettingsPayload,
   type SliderBounds,
@@ -69,6 +70,13 @@ type RendererHudProps = {
   onRendererConfigChange: (config: RendererConfig) => void;
   onRenderBackendChange?: (backend: RenderBackend) => void;
   autoImportSettingsUrl?: string | null;
+  /**
+   * Optional accessor returning the current camera pose. When provided, the
+   * camera is included in the saved settings JSON and applied on import.
+   */
+  getCurrentCamera?: () => CameraSettings | null;
+  /** Optional callback invoked when imported settings include a camera pose. */
+  onCameraChange?: (camera: CameraSettings) => void;
 };
 
 const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
@@ -392,6 +400,8 @@ export const RendererHud = ({
   onRendererConfigChange,
   onRenderBackendChange,
   autoImportSettingsUrl,
+  getCurrentCamera,
+  onCameraChange,
 }: RendererHudProps) => {
   const [debugView, setDebugView] = useState<DebugView>('off');
   const [displayedActiveBackend, setDisplayedActiveBackend] = useState<RenderBackend>(
@@ -493,8 +503,12 @@ export const RendererHud = ({
       panelSettings,
       sliderBounds,
     };
+    const currentCamera = getCurrentCamera?.() ?? null;
+    if (currentCamera) {
+      payload.camera = currentCamera;
+    }
     await saveJsonPayload(payload, 'stunner-settings.json');
-  }, [debugView, panelSettings, saveJsonPayload, sliderBounds]);
+  }, [debugView, getCurrentCamera, panelSettings, saveJsonPayload, sliderBounds]);
 
   const exportPanelSettingsPath = useCallback(async (path: string[], value: unknown, nameHint: string) => {
     const payload = exportPanelSettingsPathObject(path, value);
@@ -786,7 +800,10 @@ export const RendererHud = ({
         return next;
       });
     }
-  }, [availableDebugViews, updatePanelSettings]);
+    if (parsed.camera) {
+      onCameraChange?.(parsed.camera);
+    }
+  }, [availableDebugViews, onCameraChange, updatePanelSettings]);
 
   const importSettings = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];

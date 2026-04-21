@@ -237,7 +237,27 @@ export class GBufferPass {
     const drawBuffersIndexed = gl.getExtension('OES_draw_buffers_indexed');
     drawBuffersIndexed?.colorMaskiOES(2, false, false, false, false);
 
+    let currentBlendMode: 'alpha' | 'additive' | 'multiply' = 'alpha';
+    const applyBlendMode = (mode: 'alpha' | 'additive' | 'multiply' | undefined): void => {
+      const next = mode ?? 'alpha';
+      if (next === currentBlendMode) return;
+      currentBlendMode = next;
+      switch (next) {
+        case 'additive':
+          gl.blendFunc(gl.ONE, gl.ONE);
+          break;
+        case 'multiply':
+          gl.blendFunc(gl.DST_COLOR, gl.ZERO);
+          break;
+        case 'alpha':
+        default:
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          break;
+      }
+    };
+
     for (const mesh of transparentMeshes) {
+      applyBlendMode(mesh.material.blendMode);
       this.drawMeshInstance(scene, mesh.geometry, mesh.material, mesh.transform ?? IDENTITY_MAT4, true);
     }
 
@@ -247,6 +267,7 @@ export class GBufferPass {
           continue;
         }
         if (this.canBatchInstancedMesh(instancedMesh, true)) {
+          applyBlendMode(instancedMesh.material.blendMode);
           this.drawInstancedMesh(scene, instancedMesh, true, camera);
           continue;
         }
@@ -256,6 +277,7 @@ export class GBufferPass {
           if (!material.transparent) {
             continue;
           }
+          applyBlendMode(material.blendMode);
           this.drawMeshInstance(
             scene,
             instancedMesh.geometry,
