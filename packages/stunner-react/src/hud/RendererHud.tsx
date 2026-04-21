@@ -137,7 +137,7 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   motionBlurSampleCount: { min: 1, max: 64, step: 1 },
   lightShaftsIntensity: { min: 0, max: 4, step: 0.01 },
   lightShaftsDecay: { min: 0, max: 1, step: 0.01 },
-  lightShaftsSampleCount: { min: 4, max: 96, step: 1 },
+  lightShaftsSampleCount: { min: 4, max: 512, step: 1 },
   lightShaftsThreshold: { min: 0, max: 4, step: 0.01 },
   keyLightSourceRadius: { min: 0.01, max: 1, step: 0.01 },
   keyLightSourceEdgeSoftness: { min: 0, max: 1, step: 0.01 },

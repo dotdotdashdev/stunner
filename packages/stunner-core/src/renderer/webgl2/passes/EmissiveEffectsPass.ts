@@ -69,6 +69,8 @@ export class EmissiveEffectsPass {
   private tempTexture: WebGLTexture | null = null;
   private shaftsFramebuffer: WebGLFramebuffer | null = null;
   private shaftsTexture: WebGLTexture | null = null;
+  private shaftsBlurFramebuffer: WebGLFramebuffer | null = null;
+  private shaftsBlurTexture: WebGLTexture | null = null;
   private historyReadFramebuffer: WebGLFramebuffer | null = null;
   private historyReadTexture: WebGLTexture | null = null;
   private historyWriteFramebuffer: WebGLFramebuffer | null = null;
@@ -155,7 +157,7 @@ export class EmissiveEffectsPass {
     depthTexture: WebGLTexture,
     lightUv: [number, number],
   ): void {
-    if (!this.trailFramebuffer || !this.trailTexture || !this.tempFramebuffer || !this.tempTexture || !this.shaftsFramebuffer || !this.shaftsTexture || !this.composeFramebuffer || !this.composeTexture || !this.historyReadTexture || !this.historyWriteFramebuffer || !this.historyWriteTexture) {
+    if (!this.trailFramebuffer || !this.trailTexture || !this.tempFramebuffer || !this.tempTexture || !this.shaftsFramebuffer || !this.shaftsTexture || !this.shaftsBlurFramebuffer || !this.shaftsBlurTexture || !this.composeFramebuffer || !this.composeTexture || !this.historyReadTexture || !this.historyWriteFramebuffer || !this.historyWriteTexture) {
       return;
     }
 
@@ -246,7 +248,34 @@ export class EmissiveEffectsPass {
       gl.uniform1f(this.shaftsUniforms.intensity, Math.max(0, config.emissiveEffects.lightShafts.intensity));
       gl.uniform1f(this.shaftsUniforms.decay, Math.max(0, Math.min(1, config.emissiveEffects.lightShafts.decay)));
       gl.uniform1f(this.shaftsUniforms.threshold, Math.max(0, config.emissiveEffects.lightShafts.threshold));
-      gl.uniform1f(this.shaftsUniforms.sampleCount, Math.max(1, Math.min(128, config.emissiveEffects.lightShafts.sampleCount)));
+      gl.uniform1f(this.shaftsUniforms.sampleCount, Math.max(1, Math.min(512, config.emissiveEffects.lightShafts.sampleCount)));
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      // Separable Gaussian over the shafts buffer to smooth out the discrete
+      // radial-march steps.
+      const shaftInvX = 1 / this.width;
+      const shaftInvY = 1 / this.height;
+      const shaftBlurRadius = 2;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shaftsBlurFramebuffer);
+      gl.viewport(0, 0, this.width, this.height);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(this.blurProgram);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.shaftsTexture);
+      gl.uniform1i(this.blurUniforms.source, 0);
+      gl.uniform2f(this.blurUniforms.direction, shaftInvX * shaftBlurRadius, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shaftsFramebuffer);
+      gl.viewport(0, 0, this.width, this.height);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(this.blurProgram);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.shaftsBlurTexture);
+      gl.uniform1i(this.blurUniforms.source, 0);
+      gl.uniform2f(this.blurUniforms.direction, 0, shaftInvY * shaftBlurRadius);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
@@ -304,6 +333,14 @@ export class EmissiveEffectsPass {
     if (this.shaftsTexture) {
       this.gl.deleteTexture(this.shaftsTexture);
       this.shaftsTexture = null;
+    }
+    if (this.shaftsBlurFramebuffer) {
+      this.gl.deleteFramebuffer(this.shaftsBlurFramebuffer);
+      this.shaftsBlurFramebuffer = null;
+    }
+    if (this.shaftsBlurTexture) {
+      this.gl.deleteTexture(this.shaftsBlurTexture);
+      this.shaftsBlurTexture = null;
     }
     if (this.historyReadFramebuffer) {
       this.gl.deleteFramebuffer(this.historyReadFramebuffer);
@@ -364,6 +401,14 @@ export class EmissiveEffectsPass {
       gl.deleteTexture(this.shaftsTexture);
       this.shaftsTexture = null;
     }
+    if (this.shaftsBlurFramebuffer) {
+      gl.deleteFramebuffer(this.shaftsBlurFramebuffer);
+      this.shaftsBlurFramebuffer = null;
+    }
+    if (this.shaftsBlurTexture) {
+      gl.deleteTexture(this.shaftsBlurTexture);
+      this.shaftsBlurTexture = null;
+    }
     if (this.historyReadFramebuffer) {
       gl.deleteFramebuffer(this.historyReadFramebuffer);
       this.historyReadFramebuffer = null;
@@ -395,13 +440,15 @@ export class EmissiveEffectsPass {
     const tempTexture = gl.createTexture();
     const shaftsFramebuffer = gl.createFramebuffer();
     const shaftsTexture = gl.createTexture();
+    const shaftsBlurFramebuffer = gl.createFramebuffer();
+    const shaftsBlurTexture = gl.createTexture();
     const historyReadFramebuffer = gl.createFramebuffer();
     const historyReadTexture = gl.createTexture();
     const historyWriteFramebuffer = gl.createFramebuffer();
     const historyWriteTexture = gl.createTexture();
     const composeFramebuffer = gl.createFramebuffer();
     const composeTexture = gl.createTexture();
-    if (!trailFramebuffer || !trailTexture || !tempFramebuffer || !tempTexture || !shaftsFramebuffer || !shaftsTexture || !historyReadFramebuffer || !historyReadTexture || !historyWriteFramebuffer || !historyWriteTexture || !composeFramebuffer || !composeTexture) {
+    if (!trailFramebuffer || !trailTexture || !tempFramebuffer || !tempTexture || !shaftsFramebuffer || !shaftsTexture || !shaftsBlurFramebuffer || !shaftsBlurTexture || !historyReadFramebuffer || !historyReadTexture || !historyWriteFramebuffer || !historyWriteTexture || !composeFramebuffer || !composeTexture) {
       throw new Error('Failed to allocate WebGL2 emissive effects resources.');
     }
 
@@ -411,6 +458,8 @@ export class EmissiveEffectsPass {
     this.tempTexture = tempTexture;
     this.shaftsFramebuffer = shaftsFramebuffer;
     this.shaftsTexture = shaftsTexture;
+    this.shaftsBlurFramebuffer = shaftsBlurFramebuffer;
+    this.shaftsBlurTexture = shaftsBlurTexture;
     this.historyReadFramebuffer = historyReadFramebuffer;
     this.historyReadTexture = historyReadTexture;
     this.historyWriteFramebuffer = historyWriteFramebuffer;
@@ -422,6 +471,7 @@ export class EmissiveEffectsPass {
     this.configureFramebuffer(trailFramebuffer, trailTexture, this.effectWidth, this.effectHeight);
     this.configureFramebuffer(tempFramebuffer, tempTexture, this.effectWidth, this.effectHeight);
     this.configureFramebuffer(shaftsFramebuffer, shaftsTexture, this.width, this.height);
+    this.configureFramebuffer(shaftsBlurFramebuffer, shaftsBlurTexture, this.width, this.height);
     this.configureFramebuffer(historyReadFramebuffer, historyReadTexture, this.effectWidth, this.effectHeight);
     this.configureFramebuffer(historyWriteFramebuffer, historyWriteTexture, this.effectWidth, this.effectHeight);
     this.configureFramebuffer(composeFramebuffer, composeTexture, this.width, this.height);
