@@ -264,7 +264,7 @@ struct FrameUniforms {
   bloomThreshold: f32, bloomKnee: f32, dofFocusDistance: f32, dofFocusRange: f32,
   dofAperture: f32, dofMaxCoc: f32, tonemapper: f32, exposure: f32,
   contrast: f32, saturation: f32, temperature: f32, tint: f32,
-  aoEnabled: f32, _padA: f32, _padB: f32, _padC: f32,
+  aoEnabled: f32, aoIntensity: f32, aoRadius: f32, _padC: f32,
   bloomEnabled: f32, dofEnabled: f32, _padDof1: f32, debugView: f32,
   motionBlurEnabled: f32, motionBlurStrength: f32, motionBlurShutterScale: f32, motionBlurSamples: f32,
   motionDeltaRight: f32, motionDeltaUp: f32, motionDeltaForward: f32, _pad7: f32,
@@ -1815,24 +1815,68 @@ ${POST_UNIFORMS_WGSL}
 @group(0) @binding(2) var matTex: texture_2d<f32>;
 @group(0) @binding(3) var normTex: texture_2d<f32>;
 ${FULLSCREEN_VS_WGSL}
+
+fn hash12(p: vec2f) -> f32 {
+  var p3 = fract(vec3f(p.x, p.y, p.x) * 0.1031);
+  p3 = p3 + dot(p3, p3.yzx + vec3f(33.33));
+  return fract((p3.x + p3.y) * p3.z);
+}
+
 @fragment fn fsMain(in: VsOut) -> @location(0) vec4f {
   if (frame.aoEnabled < 0.5) {
     return vec4f(1, 1, 1, 1);
   }
   let sampleUv = vec2f(in.uv.x, 1.0 - in.uv.y);
-  let tx = vec2f(1/frame.width, 1/frame.height);
-  let mc = textureSample(matTex, samp, sampleUv);
-  let dc = mc.y;
-  let nc = textureSample(normTex, samp, sampleUv).xyz * 2 - vec3f(1);
-  let offs = array<vec2f, 4>(vec2f(tx.x, 0), vec2f(-tx.x, 0), vec2f(0, tx.y), vec2f(0, -tx.y));
-  var occ = 0.0;
-  for (var i = 0; i < 4; i = i + 1) {
-    let ms = textureSample(matTex, samp, sampleUv+offs[i]);
-    let dd = max(0.0, ms.y-dc);
-    let ns = textureSample(normTex, samp, sampleUv + offs[i]).xyz * 2 - vec3f(1);
-    occ += dd * (1 - max(0.0, dot(nc, ns)) * 0.75);
+  let invRes = vec2f(1.0 / max(1.0, frame.width), 1.0 / max(1.0, frame.height));
+  // Material G channel stores linearDepth / 60. Recover meters.
+  let centerMat = textureSampleLevel(matTex, samp, sampleUv, 0.0);
+  let centerDepth = centerMat.y * 60.0;
+  // Skip the sky (mat.y == 1.0 -> 60m) entirely so we don't author occlusion
+  // for the background. This also avoids producing dark silhouettes at the
+  // edge of geometry against the sky.
+  if (centerMat.y >= 0.999) {
+    return vec4f(1, 1, 1, 1);
   }
-  return vec4f(vec3f(clamp(1 - occ * 6, 0, 1)), 1);
+  let normal = normalize(textureSampleLevel(normTex, samp, sampleUv, 0.0).xyz * 2.0 - vec3f(1.0));
+
+  let radius = max(0.001, frame.aoRadius);
+  let intensity = max(0.0, frame.aoIntensity);
+  // Project the world-space radius into screen space using a perspective
+  // approximation so the kernel scales with distance.
+  let projScale = max(1.0, frame.height) / (2.0 * tan(frame.cameraFovY * 0.5));
+  let screenRadius = clamp(radius * projScale / max(0.1, centerDepth), 1.0, 96.0);
+
+  var occlusion = 0.0;
+  var weight = 0.0;
+  let taps: i32 = 8;
+  let jitter = hash12(in.position.xy);
+  for (var i: i32 = 0; i < taps; i = i + 1) {
+    let fi = f32(i);
+    let angle = fi * 2.39996323 + jitter * 6.2831853;
+    let ring = sqrt((fi + 0.5) / f32(taps));
+    let dir = vec2f(cos(angle), sin(angle));
+    let offset = dir * ring * screenRadius * invRes;
+    let uv = clamp(sampleUv + offset, vec2f(0.0), vec2f(1.0));
+    let sampleMat = textureSampleLevel(matTex, samp, uv, 0.0);
+    if (sampleMat.y >= 0.999) {
+      continue;
+    }
+    let sampleDepth = sampleMat.y * 60.0;
+    let delta = centerDepth - sampleDepth;
+    // Range falloff: ignore samples that are much closer or further than the
+    // search radius. This is the silhouette/edge rejection that prevents the
+    // dark outline.
+    let rangeWeight = smoothstep(0.0, 1.0, radius / max(0.0001, abs(delta)));
+    let horizon = max(0.0, delta - 0.001);
+    let sampleNormal = normalize(textureSampleLevel(normTex, samp, uv, 0.0).xyz * 2.0 - vec3f(1.0));
+    let normalWeight = clamp(1.0 - dot(normal, sampleNormal), 0.0, 1.0);
+    occlusion = occlusion + horizon * rangeWeight * normalWeight;
+    weight = weight + rangeWeight;
+  }
+
+  let occlusionFactor = clamp((occlusion / max(0.0001, weight)) * intensity * 0.75, 0.0, 0.85);
+  let ao = 1.0 - occlusionFactor;
+  return vec4f(vec3f(ao), 1.0);
 }
 `;
 
@@ -3664,7 +3708,10 @@ export class WebGpuPostGraph {
     pd[4] = config.bloom.threshold; pd[5] = config.bloom.knee; pd[6] = config.depthOfField.focusDistance; pd[7] = config.depthOfField.focusRange;
     pd[8] = config.depthOfField.aperture; pd[9] = config.depthOfField.maxCoC; pd[10] = tonemapperToIndex(config.colorGrading.tonemapper); pd[11] = config.colorGrading.exposure;
     pd[12] = config.colorGrading.contrast; pd[13] = config.colorGrading.saturation; pd[14] = config.colorGrading.temperature; pd[15] = config.colorGrading.tint;
-    pd[16] = config.ambientOcclusion.enabled ? 1 : 0; pd[17] = 0; pd[18] = 0; pd[19] = 0;
+    pd[16] = config.ambientOcclusion.enabled ? 1 : 0;
+    pd[17] = Math.max(0, config.ambientOcclusion.intensity);
+    pd[18] = Math.max(0.01, config.ambientOcclusion.radius);
+    pd[19] = 0;
     pd[20] = config.bloom.enabled ? 1 : 0; pd[21] = config.depthOfField.enabled ? 1 : 0; pd[22] = 0; pd[23] = debugViewIndex;
     pd[24] = config.motionBlur.enabled ? 1 : 0; pd[25] = config.motionBlur.intensity; pd[26] = motionShutterScale; pd[27] = config.motionBlur.sampleCount;
     pd[28] = motionDeltaRight; pd[29] = motionDeltaUp; pd[30] = motionDeltaForward; pd[31] = 0;
