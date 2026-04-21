@@ -1855,7 +1855,9 @@ fn bloomMask(luma: f32, threshold: f32, knee: f32) -> f32 {
   let strength = max(0.0, frame.bloomIntensity);
   let sampleUv = vec2f(in.uv.x, 1.0 - in.uv.y);
   let tx = vec2f(1/frame.width, 1/frame.height);
-  let radiusScale = 1.2 + strength * 3.4;
+  // Also reduce the prefilter radius — heavy widening is now done by the
+  // iterated separable Gaussian, not the prefilter footprint.
+  let radiusScale = 2.0 + strength * 1.5;
   let threshold = frame.bloomThreshold;
   let knee = max(0.0001, frame.bloomKnee);
 
@@ -1904,22 +1906,27 @@ ${FULLSCREEN_VS_WGSL}
     return vec4f(0, 0, 0, 1);
   }
   let strength = max(0.0, frame.bloomIntensity);
-  let texel = vec2f(1.0 / max(1.0, frame.width), 0.0);
-  let radius = 0.9 + strength * 2.0;
-  let w0 = 0.227027;
-  let w1 = 0.1945946;
-  let w2 = 0.1216216;
-  let w3 = 0.054054;
-  let w4 = 0.016216;
+  // Texel size derived from the actual source texture (quarter-res bloom
+  // chain), not the viewport; this keeps the kernel covering the same
+  // fraction of screen regardless of resolution.
+  let dims = vec2f(textureDimensions(srcTex));
+  let texel = vec2f(1.0 / max(1.0, dims.x), 0.0);
+  // Small per-pass radius. Width is built up by iterating the H/V pair
+  // multiple times; large per-tap offsets here would produce visible
+  // discrete sample positions / bokeh-like ghosts.
+  let radius = 1.0;
+  // 7-tap linear-sample Gaussian (sigma ~= 2.0).
+  let w0 = 0.1964825;
+  let w1 = 0.2969069;
+  let w2 = 0.0944703;
+  let w3 = 0.0103813;
   var col = textureSample(srcTex, samp, sampleUv).xyz * w0;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 1.0).xyz * w1;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 1.0).xyz * w1;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 2.0).xyz * w2;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 2.0).xyz * w2;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 3.0).xyz * w3;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 3.0).xyz * w3;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 4.0).xyz * w4;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 4.0).xyz * w4;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 1.411765).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 1.411765).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 3.294118).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 3.294118).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 5.176471).xyz * w3;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 5.176471).xyz * w3;
   return vec4f(col, 1);
 }
 `;
@@ -1935,22 +1942,20 @@ ${FULLSCREEN_VS_WGSL}
     return vec4f(0, 0, 0, 1);
   }
   let strength = max(0.0, frame.bloomIntensity);
-  let texel = vec2f(0.0, 1.0 / max(1.0, frame.height));
-  let radius = 0.9 + strength * 2.0;
-  let w0 = 0.227027;
-  let w1 = 0.1945946;
-  let w2 = 0.1216216;
-  let w3 = 0.054054;
-  let w4 = 0.016216;
+  let dims = vec2f(textureDimensions(srcTex));
+  let texel = vec2f(0.0, 1.0 / max(1.0, dims.y));
+  let radius = 1.0;
+  let w0 = 0.1964825;
+  let w1 = 0.2969069;
+  let w2 = 0.0944703;
+  let w3 = 0.0103813;
   var col = textureSample(srcTex, samp, sampleUv).xyz * w0;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 1.0).xyz * w1;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 1.0).xyz * w1;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 2.0).xyz * w2;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 2.0).xyz * w2;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 3.0).xyz * w3;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 3.0).xyz * w3;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 4.0).xyz * w4;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 4.0).xyz * w4;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 1.411765).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 1.411765).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 3.294118).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 3.294118).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 5.176471).xyz * w3;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 5.176471).xyz * w3;
   return vec4f(col, 1);
 }
 `;
@@ -2745,6 +2750,7 @@ export class WebGpuPostGraph {
   private aoBindGroup: GPUBindGroup | null = null;
   private bloomPrefilterBindGroup: GPUBindGroup | null = null;
   private bloomBlurHorizontalBindGroup: GPUBindGroup | null = null;
+  private bloomBlurHorizontalIterBindGroup: GPUBindGroup | null = null;
   private bloomBlurVerticalBindGroup: GPUBindGroup | null = null;
   private dofPrefilterBindGroup: GPUBindGroup | null = null;
   private dofBlurHorizontalBindGroup: GPUBindGroup | null = null;
@@ -3125,9 +3131,18 @@ export class WebGpuPostGraph {
     const w = Math.max(1, width); const h = Math.max(1, height);
     if (this.width === w && this.height === h) { return; }
     this.width = w; this.height = h;
+    const bloomW = Math.max(1, Math.floor(w / 4));
+    const bloomH = Math.max(1, Math.floor(h / 4));
     for (const name of ['scene-hdr', 'scene-normal', 'scene-material', 'scene-emissive', 'ao', 'bloom-prefilter', 'bloom-temp', 'bloom', 'dof-prefilter', 'dof-temp', 'dof', 'motion-blur', 'light-shafts', 'emissive-accum-a', 'emissive-accum-b', 'composite-color'] as const) {
       const fmt = name === 'ao' ? 'r8unorm' : 'rgba16float';
-      this.allocTexture(name, fmt);
+      // Bloom buffers run at quarter resolution to give the separable Gaussian
+      // a much wider effective kernel without paying for huge per-tap radii.
+      const isBloom = name === 'bloom-prefilter' || name === 'bloom-temp' || name === 'bloom';
+      if (isBloom) {
+        this.allocTexture(name, fmt, bloomW, bloomH);
+      } else {
+        this.allocTexture(name, fmt);
+      }
     }
     this.allocTexture('scene-depth', 'depth24plus');
     this.recreateSceneMsaaTargets();
@@ -3208,6 +3223,7 @@ export class WebGpuPostGraph {
     this.aoBindGroup = null;
     this.bloomPrefilterBindGroup = null;
     this.bloomBlurHorizontalBindGroup = null;
+    this.bloomBlurHorizontalIterBindGroup = null;
     this.bloomBlurVerticalBindGroup = null;
     this.dofPrefilterBindGroup = null;
     this.dofBlurHorizontalBindGroup = null;
@@ -4224,6 +4240,30 @@ export class WebGpuPostGraph {
       }
       pass.end();
     });
+    // Iterate the H/V Gaussian several more times. Each pass uses a small
+    // radius (so no discrete-tap "bokeh" ghosting), but applying it many
+    // times widens the effective kernel into a smooth, painterly bloom.
+    const BLOOM_EXTRA_ITERATIONS = 5;
+    for (let i = 0; i < BLOOM_EXTRA_ITERATIONS; i = i + 1) {
+      this.tp(timings, 'bloom-blur-horizontal-iter', () => {
+        const pass = enc.beginRenderPass({ colorAttachments: [{view:bloomTemp.view, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
+        if (this.bloomBlurHorizontalIterBindGroup) {
+          pass.setPipeline(this.bloomBlurHorizontalPipeline);
+          pass.setBindGroup(0, this.bloomBlurHorizontalIterBindGroup);
+          pass.draw(3);
+        }
+        pass.end();
+      });
+      this.tp(timings, 'bloom-blur-vertical-iter', () => {
+        const pass = enc.beginRenderPass({ colorAttachments: [{view:bloom.view, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
+        if (this.bloomBlurVerticalBindGroup) {
+          pass.setPipeline(this.bloomBlurVerticalPipeline);
+          pass.setBindGroup(0, this.bloomBlurVerticalBindGroup);
+          pass.draw(3);
+        }
+        pass.end();
+      });
+    }
     this.tp(timings, 'depth-of-field-prefilter', () => {
       const pass = enc.beginRenderPass({ colorAttachments: [{view:dofPrefilter.view, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0}}] });
       if (this.dofPrefilterBindGroup) {
@@ -6738,7 +6778,7 @@ export class WebGpuPostGraph {
     };
   }
 
-  private allocTexture(name: string, format: GPUTextureFormat): void {
+  private allocTexture(name: string, format: GPUTextureFormat, width?: number, height?: number): void {
     const old = this.resources.get<TextureHandle>(name);
     if (old) { old.texture.destroy(); }
     const usageBase = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
@@ -6747,7 +6787,12 @@ export class WebGpuPostGraph {
         ? usageBase
         : usageBase | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST;
     const texture = this.device.createTexture({
-      size: { width: this.width, height: this.height, depthOrArrayLayers: 1 }, format,
+      size: {
+        width: Math.max(1, width ?? this.width),
+        height: Math.max(1, height ?? this.height),
+        depthOrArrayLayers: 1,
+      },
+      format,
       usage,
     });
     this.resources.set(name, { texture, view: texture.createView(), format } satisfies TextureHandle);
@@ -6769,6 +6814,10 @@ export class WebGpuPostGraph {
     const dofTemp = this.req('dof-temp');
     this.bloomPrefilterBindGroup = this.device.createBindGroup({ layout: this.bloomPrefilterPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:hdr.view}] });
     this.bloomBlurHorizontalBindGroup = this.device.createBindGroup({ layout: this.bloomBlurHorizontalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:bloomPrefilter.view}] });
+    // Iteration variant: H pass reads from the previous V output (bloom) so we
+    // can ping-pong bloom <-> bloom-temp for a wide, smooth Gaussian without
+    // huge per-tap radii.
+    this.bloomBlurHorizontalIterBindGroup = this.device.createBindGroup({ layout: this.bloomBlurHorizontalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:bloom.view}] });
     this.bloomBlurVerticalBindGroup = this.device.createBindGroup({ layout: this.bloomBlurVerticalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:bloomTemp.view}] });
     this.dofPrefilterBindGroup = this.device.createBindGroup({ layout: this.dofPrefilterPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:hdr.view},{binding:3,resource:mat.view}] });
     this.dofBlurHorizontalBindGroup = this.device.createBindGroup({ layout: this.dofBlurHorizontalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:dofPrefilter.view}] });
