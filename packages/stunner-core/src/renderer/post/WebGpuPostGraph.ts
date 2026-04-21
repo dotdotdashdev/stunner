@@ -4243,8 +4243,11 @@ export class WebGpuPostGraph {
     // Iterate the H/V Gaussian several more times. Each pass uses a small
     // radius (so no discrete-tap "bokeh" ghosting), but applying it many
     // times widens the effective kernel into a smooth, painterly bloom.
-    const BLOOM_EXTRA_ITERATIONS = 5;
-    for (let i = 0; i < BLOOM_EXTRA_ITERATIONS; i = i + 1) {
+    // Total H/V passes = `config.bloom.mipCount` (the initial pair already
+    // ran above, so we run `mipCount - 1` additional iterations).
+    const totalBloomIterations = Math.max(1, Math.min(10, Math.floor(config.bloom.mipCount)));
+    const extraBloomIterations = Math.max(0, totalBloomIterations - 1);
+    for (let i = 0; i < extraBloomIterations; i = i + 1) {
       this.tp(timings, 'bloom-blur-horizontal-iter', () => {
         const pass = enc.beginRenderPass({ colorAttachments: [{view:bloomTemp.view, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
         if (this.bloomBlurHorizontalIterBindGroup) {
