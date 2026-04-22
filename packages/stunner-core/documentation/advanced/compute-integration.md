@@ -14,7 +14,7 @@ Agent target: integrate bespoke compute simulation with renderer-owned presentat
 - `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts`
 - `packages/stunner-core/src/renderer/mesh/SceneTypes.ts`
 - Example implementation: `stunner-demo/src/examples/flocking.ts`
-- Example implementation: `stunner-demo/src/examples/crowdCompute.ts`
+- Example implementation: `stunner-demo/src/examples/hills/index.ts`
 
 ## Required checks
 
@@ -22,14 +22,14 @@ Agent target: integrate bespoke compute simulation with renderer-owned presentat
 - `instanceCount` reflects produced compute output size.
 - `worldBounds` is provided for stable culling behavior.
 
-## Multi-stage pattern (crowdCompute)
+## Multi-stage pattern
 
-`stunner-demo/src/examples/crowdCompute.ts` demonstrates a two-stage pattern:
+The `flocking` and `hills` examples each demonstrate the multi-stage pattern:
 
 1. `pre-scene` simulation stage updates external instance data each frame.
-2. `pre-composite` stylization stage (cel shading) reads scene/post resources and writes updated texture handles for downstream consumption.
+2. Optional secondary stages (e.g. stylization at `pre-composite`) read scene/post resources and write updated texture handles for downstream consumption.
 
-The stylization stage also updates resource aliases (`dof`, `motion-blur`) after custom writes so later stages and custom tooling resolve the newest handles.
+When a stage rewrites a post-process resource it should also update the resource aliases (`dof`, `motion-blur`) after custom writes so later stages and custom tooling resolve the newest handles.
 
 ## Agent guidance
 
@@ -39,7 +39,7 @@ The stylization stage also updates resource aliases (`dof`, `motion-blur`) after
 
 ## GPU state reinit on invalidation
 
-Examples that hold GPU state (`GPUBuffer`, `GPUComputePipeline`, `GPUBindGroup`, `GPUTexture`) must handle `onRendererInvalidated` events. When `requiresSceneReinit` is `true` (device loss, context loss, MSAA sample count change), all GPU objects are invalid.
+Examples that hold GPU state (`GPUBuffer`, `GPUComputePipeline`, `GPUBindGroup`, `GPUTexture`) must handle `onRendererInvalidated` events. When `requiresSceneReinit` is `true` (device loss, context loss), all GPU objects are invalid.
 
 Recommended pattern:
 
@@ -48,4 +48,4 @@ Recommended pattern:
 - Rely on lazy initialization in `beforeFrame` to rebuild state with the new device on the next frame.
 - CPU-side data (loaded assets, simulation state arrays) survives and does not need reloading.
 
-Both `flocking.ts` and `crowdCompute.ts` demonstrate this pattern.
+Both `flocking.ts` and `hills/index.ts` demonstrate this pattern.

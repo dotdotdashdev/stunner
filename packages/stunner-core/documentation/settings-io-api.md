@@ -22,6 +22,22 @@ type SettingsPayload = {
   debugView?: DebugView;
   panelSettings?: Partial<PanelSettings>;
   sliderBounds?: Record<string, SliderBounds>;
+  /**
+   * Optional camera pose + projection. Hosts opt-in by passing
+   * `getCurrentCamera`/`onCameraChange` to `RendererHud`. The renderer
+   * applies whichever fields are present \u2014 `position`/`forward` snap or
+   * interpolate the pose, `fovDegrees` updates vertical FOV, and
+   * `interpolationSpeed` configures the per-frame easing factor used by
+   * the camera while chasing future targets.
+   */
+  camera?: CameraSettings;
+};
+
+type CameraSettings = {
+  position: [number, number, number];
+  forward: [number, number, number];
+  fovDegrees?: number;          // default 60
+  interpolationSpeed?: number;  // default 0.333; 1 = snap
 };
 ```
 

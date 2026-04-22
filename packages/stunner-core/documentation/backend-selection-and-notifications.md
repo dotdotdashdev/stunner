@@ -47,7 +47,7 @@ Behavior:
 	- `device-lost` (`requiresSceneReinit: true`) — WebGPU device was lost; all GPU objects are invalid.
 	- `context-lost` (`requiresSceneReinit: true`) — WebGL2 context was lost; all GL state is invalid.
 - Current WebGPU triggers:
-	- Changing `antiAliasing.webgpuMsaaSamples` recreates scene pipelines and emits `pipeline-layout-changed` with `requiresSceneReinit: true` because existing bind groups and pipeline layouts are invalidated.
+	- (Reserved.) `antiAliasing.webgpuMsaaSamples` is now fixed at `1` and no longer triggers a pipeline-layout invalidation.
 	- GPU device loss emits `device-lost` with `requiresSceneReinit: true`.
 - Current WebGL2 triggers:
 	- Canvas `webglcontextlost` emits `context-lost` with `requiresSceneReinit: true`.

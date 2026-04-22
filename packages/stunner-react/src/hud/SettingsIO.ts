@@ -26,8 +26,26 @@ export type SliderBounds = {
 };
 
 export type CameraSettings = {
-  position: [number, number, number];
-  forward: [number, number, number];
+  position?: [number, number, number];
+  forward?: [number, number, number];
+  /**
+   * Vertical field-of-view in degrees. Optional for back-compat with
+   * older payloads; missing means "keep whatever the camera already has".
+   */
+  fovDegrees?: number;
+  /**
+   * Per-frame easing factor used by the camera when chasing the target
+   * pose. `1` = snap; `0.333` (default) reaches a third of the gap each
+   * 1/60 s. Optional for back-compat.
+   */
+  interpolationSpeed?: number;
+  /**
+   * When `true`, the host should bypass camera interpolation and snap the
+   * displayed pose to the target after applying these values. Used by the
+   * HUD's settings-import path so loading an example does not animate the
+   * camera in from the previous example's pose.
+   */
+  snap?: boolean;
 };
 
 export type PanelSettings = {
@@ -164,6 +182,8 @@ export const createDefaultSettingsPayload = (): Required<SettingsPayload> => {
     camera: {
       position: [0, 0, 0],
       forward: [0, 0, -1],
+      fovDegrees: 60,
+      interpolationSpeed: 0.333,
     },
   };
 };

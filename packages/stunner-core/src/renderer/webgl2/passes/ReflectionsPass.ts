@@ -176,7 +176,7 @@ export class ReflectionsPass {
     gl.bindTexture(gl.TEXTURE_2D, emissiveAoTexture);
     gl.uniform1i(this.uniforms.emissiveAo, 5);
 
-    const cameraPosition = camera.getLocation();
+    const cameraPosition = camera.getDisplayLocation();
     const viewProjection = camera.getViewProjectionMatrix();
 
     gl.uniform3f(this.uniforms.cameraPosition, cameraPosition[0], cameraPosition[1], cameraPosition[2]);

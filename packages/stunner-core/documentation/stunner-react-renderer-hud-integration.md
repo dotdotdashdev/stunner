@@ -128,6 +128,28 @@ This allows a mixed setup where only selected examples define backend-specific v
 - `Lights` is a standalone disclosure section (separate from `Clustering`).
 - `Anti-Aliasing` is a standalone top-level disclosure (separate from `WebGL2`).
   - `Mode` controls global AA (`none`, `fxaa`, `smaa`) for both backends.
-  - `WebGPU MSAA Samples` controls scene MSAA (`1x`, `4x`) when active backend is WebGPU.
+  - The `WebGPU MSAA Samples` selector was removed when scene MSAA was fixed
+    at `1x` (see `anti-aliasing.md`).
 - The HUD exposes a unified `Reflections` section with an `Enabled` checkbox that toggles between `none` and `probe` reflection paths, plus nested probe/planar controls.
 - In WebGL2 mode, emitted config is backend-clamped for light budgets (`maxPointLights`, `maxSpotLights`, `maxAreaLights`).
+- The top-level metric block shows backend, FPS, and CPU/GPU usage. Camera
+  position and forward are not shown there \u2014 they live inside the
+  `Camera` disclosure as editable triplet inputs (three unlabeled
+  number fields per row, one row each for `Position` and `Forward`).
+  External camera updates flow into the fields via `cameraTelemetry`,
+  while user edits commit to the camera on blur or `Enter` (Escape
+  reverts) by emitting `onCameraChange({ position })` or
+  `onCameraChange({ forward })`. Hosts must wire `onCameraChange` to a
+  setter that calls `Camera.setLocation` / `Camera.lookAt` (see the
+  `setCamera` block in `stunner-demo/src/components/CanvasStage.tsx`)
+  for the fields to be writable; without it the inputs render but
+  edits are no-ops.
+- Settings imported through `autoImportSettingsUrl` (or the file
+  picker) that include a `camera` payload emit `onCameraChange` with
+  `snap: true`. Hosts should bypass interpolation and apply the new
+  pose immediately when the flag is present \u2014 the demo's
+  `CanvasStage.setCamera` calls `Camera.snapToTarget()` after
+  applying. This prevents loading an example from animating the camera
+  in from the previous example's pose. Manual edits from the
+  `Position` / `Forward` triplet inputs do not set `snap`, so live
+  pose tweaks continue to interpolate at the configured speed.

@@ -81,6 +81,13 @@ export {
 } from './terrain';
 
 export {
+  Ocean,
+  type OceanOptions,
+  createDefaultWaterMaterial,
+  type WaterMaterial,
+} from './water';
+
+export {
   createRendererConfig,
   type RendererConfig,
   type QualityPreset,

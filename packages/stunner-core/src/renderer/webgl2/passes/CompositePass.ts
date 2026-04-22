@@ -153,13 +153,13 @@ export class CompositePass {
     gl.uniform1i(this.uniforms.depth, 2);
 
     gl.uniform2f(this.uniforms.nearFar, camera.getNear(), camera.getFar());
-  const right = camera.rightDir();
-  const up = camera.upDir();
-  const forward = camera.forwardDir();
+  const right = camera.displayRightDir();
+  const up = camera.displayUpDir();
+  const forward = camera.displayForwardDir();
   gl.uniform3f(this.uniforms.cameraRight, right[0], right[1], right[2]);
   gl.uniform3f(this.uniforms.cameraUp, up[0], up[1], up[2]);
   gl.uniform3f(this.uniforms.cameraForward, forward[0], forward[1], forward[2]);
-  gl.uniform1f(this.uniforms.cameraTanHalfFov, Math.tan(camera.getFovYRadians() * 0.5));
+  gl.uniform1f(this.uniforms.cameraTanHalfFov, Math.tan(camera.getDisplayFovYRadians() * 0.5));
   gl.uniform1f(this.uniforms.cameraAspect, camera.getAspectRatio());
     gl.uniform1f(this.uniforms.fogEnabled, config.fog.enabled ? 1 : 0);
     gl.uniform3f(this.uniforms.fogColor, config.fog.color[0], config.fog.color[1], config.fog.color[2]);

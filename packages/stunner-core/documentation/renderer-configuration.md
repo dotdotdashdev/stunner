@@ -71,7 +71,10 @@ Schema notes:
 `RendererConfig.antiAliasing` defines backend-agnostic AA mode and WebGPU MSAA behavior:
 
 - `mode` (`'none' | 'fxaa' | 'smaa'`)
-- `webgpuMsaaSamples` (`1 | 4`)
+- `webgpuMsaaSamples` (`1`) — legacy field. WebGPU scene-pass MSAA is fixed at
+  `1x`; non-`1` values are clamped at runtime. The `4x` option was removed
+  because the multisampled depth target it required prevented later passes
+  (notably the water render pass) from sampling `scene-depth`.
 
 Runtime behavior notes:
 
@@ -79,7 +82,7 @@ Runtime behavior notes:
 - For glass/transmission fallback on WebGL2, use transparent materials with alpha + Fresnel refraction tuning.
 - In WebGL2 mode, deferred and post passes run at `webgl2.renderScale` internal resolution and present to full canvas.
 - In WebGL2 mode, `antiAliasing.mode` controls final post AA (`none`, `fxaa`, or `smaa`).
-- In WebGPU mode, `antiAliasing.mode` controls final post AA and `antiAliasing.webgpuMsaaSamples` controls scene MSAA sample count.
+- In WebGPU mode, `antiAliasing.mode` controls final post AA. Scene MSAA is fixed at `1x` (`antiAliasing.webgpuMsaaSamples` is preserved for back-compat only).
 
 ## Shadow config notes
 

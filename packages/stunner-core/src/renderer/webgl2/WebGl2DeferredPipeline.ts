@@ -162,7 +162,7 @@ export class WebGl2DeferredPipeline {
     });
 
     if (scene) {
-      const cameraLocation = this.camera.getLocation();
+      const cameraLocation = this.camera.getDisplayLocation();
       const cameraDelta: [number, number, number] = this.previousCameraLocation
         ? [
           cameraLocation[0] - this.previousCameraLocation[0],
@@ -183,11 +183,11 @@ export class WebGl2DeferredPipeline {
       const directionalShadowMapSize = this.shadowAtlasPass.getDirectionalMapSize();
       const pointSpotShadowTexture = this.shadowAtlasPass.getPointSpotAtlasDepthTexture();
       const pointSpotEntries = this.shadowAtlasPass.getPointSpotEntries();
-      const cameraPosition = this.camera.getLocation();
+      const cameraPosition = this.camera.getDisplayLocation();
       const cameraViewMatrix = this.camera.getViewMatrix();
       const cameraNear = this.camera.getNear();
       const cameraFar = this.camera.getFar();
-      const cameraFovYRadians = this.camera.getFovYRadians();
+      const cameraFovYRadians = this.camera.getDisplayFovYRadians();
       const cameraAspectRatio = this.camera.getAspectRatio();
       if (albedoMetallicTexture && normalRoughnessTexture && emissiveAoTexture && worldPositionTexture) {
         this.lightingPass.render(
@@ -522,7 +522,7 @@ export class WebGl2DeferredPipeline {
       ? normalize(scene.keyLightDirection)
       : directionFromAngles(config.globalIllumination.keyLightAzimuthDeg, config.globalIllumination.keyLightElevationDeg);
 
-    const cameraLocation = this.camera.getLocation();
+    const cameraLocation = this.camera.getDisplayLocation();
     const sunDistance = Math.max(10, this.camera.getFar() * 0.75);
     const sunPosition: [number, number, number] = [
       cameraLocation[0] + direction[0] * sunDistance,

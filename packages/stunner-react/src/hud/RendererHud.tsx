@@ -16,7 +16,6 @@ import {
   type ShadowFilter,
   type ShadowTechnique,
   type Tonemapper,
-  type WebGpuMsaaSampleCount,
 } from '@stunner/core/renderer/config/RendererConfig';
 import {
   createDefaultPanelSettings,
@@ -31,6 +30,10 @@ import {
 export type CameraTelemetry = {
   location: [number, number, number];
   forward: [number, number, number];
+  /** Vertical field-of-view in degrees. */
+  fovDegrees: number;
+  /** Per-frame interpolation factor (`1` = snap, `0.333` = default ease). */
+  interpolationSpeed: number;
 };
 
 export type PerformanceTelemetry = {
@@ -52,7 +55,6 @@ const SHADOW_POINT_RESOLUTIONS: Array<ShadowConfig['pointResolution']> = [256, 5
 const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
 const ANTI_ALIASING_MODES: AntiAliasingConfig['mode'][] = ['none', 'fxaa', 'smaa'];
-const WEBGPU_MSAA_SAMPLES: WebGpuMsaaSampleCount[] = [1, 4];
 const BACKEND_OPTIONS: RenderBackend[] = ['webgpu', 'webgl2'];
 const WEBGL2_LIGHT_LIMITS = {
   maxPointLights: 256,
@@ -80,6 +82,8 @@ type RendererHudProps = {
 };
 
 const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
+  cameraFovDegrees: { min: 30, max: 120, step: 0.25 },
+  cameraInterpolationSpeed: { min: 0.001, max: 1, step: 0.001 },
   clusteredTileSizeX: { min: 8, max: 64, step: 1 },
   clusteredTileSizeY: { min: 8, max: 64, step: 1 },
   clusteredZSlices: { min: 4, max: 64, step: 1 },
@@ -172,7 +176,6 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   frustumPadding: { min: 1, max: 3, step: 0.01 },
   webgl2RenderScale: { min: 0.25, max: 1, step: 0.05 },
   antiAliasingModeIndex: { min: 0, max: ANTI_ALIASING_MODES.length - 1, step: 1 },
-  antiAliasingWebGpuMsaaSamplesIndex: { min: 0, max: WEBGPU_MSAA_SAMPLES.length - 1, step: 1 },
 };
 
 const clamp = (value: number, min: number, max: number): number => {
@@ -372,8 +375,115 @@ const ExportableSelectControl = ({ onExportSelect, ...props }: ExportableSelectC
   return <SelectControl {...props} onExport={() => { void onExportSelect(props.id); }} />;
 };
 
-const formatVec3 = (value: [number, number, number]): string => {
-  return `${value[0].toFixed(2)}, ${value[1].toFixed(2)}, ${value[2].toFixed(2)}`;
+const formatVec3Component = (value: number): string => value.toFixed(3);
+
+type Vec3FieldControlProps = {
+  id: string;
+  label: string;
+  value: [number, number, number];
+  onCommit: (next: [number, number, number]) => void;
+};
+
+const Vec3FieldControl = ({ id, label, value, onCommit }: Vec3FieldControlProps) => {
+  const [drafts, setDrafts] = useState<[string, string, string]>(() => [
+    formatVec3Component(value[0]),
+    formatVec3Component(value[1]),
+    formatVec3Component(value[2]),
+  ]);
+  const focusedIndexRef = useRef<number | null>(null);
+  const inputRefs = [
+    useRef<HTMLInputElement | null>(null),
+    useRef<HTMLInputElement | null>(null),
+    useRef<HTMLInputElement | null>(null),
+  ] as const;
+
+  useEffect(() => {
+    setDrafts((current) => {
+      const next: [string, string, string] = [current[0], current[1], current[2]];
+      let changed = false;
+      for (let i = 0; i < 3; i += 1) {
+        if (focusedIndexRef.current === i) {
+          continue;
+        }
+        const formatted = formatVec3Component(value[i]);
+        if (formatted !== next[i]) {
+          next[i] = formatted;
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [value]);
+
+  const commitDrafts = useCallback((draftValues: [string, string, string]) => {
+    const parsed: [number, number, number] = [value[0], value[1], value[2]];
+    let anyValid = false;
+    for (let i = 0; i < 3; i += 1) {
+      const candidate = Number(draftValues[i]);
+      if (Number.isFinite(candidate)) {
+        parsed[i] = candidate;
+        anyValid = true;
+      }
+    }
+    if (!anyValid) {
+      return;
+    }
+    onCommit(parsed);
+  }, [onCommit, value]);
+
+  return (
+    <div className="slider-control vec3-field-control">
+      <label htmlFor={`${id}-x`} className="slider-label-row">
+        <span>{label}</span>
+      </label>
+      <div className="vec3-field-row">
+        {[0, 1, 2].map((index) => {
+          const axisLabel = index === 0 ? 'X' : index === 1 ? 'Y' : 'Z';
+          const inputId = `${id}-${axisLabel.toLowerCase()}`;
+          return (
+            <input
+              key={inputId}
+              id={inputId}
+              name={inputId}
+              ref={inputRefs[index]}
+              type="number"
+              step="any"
+              aria-label={`${label} ${axisLabel}`}
+              value={drafts[index]}
+              onFocus={() => {
+                focusedIndexRef.current = index;
+              }}
+              onChange={(event) => {
+                const nextValue = event.target.value;
+                setDrafts((current) => {
+                  const next: [string, string, string] = [current[0], current[1], current[2]];
+                  next[index] = nextValue;
+                  return next;
+                });
+              }}
+              onBlur={() => {
+                focusedIndexRef.current = null;
+                commitDrafts(drafts);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.currentTarget.blur();
+                }
+                if (event.key === 'Escape') {
+                  setDrafts((current) => {
+                    const next: [string, string, string] = [current[0], current[1], current[2]];
+                    next[index] = formatVec3Component(value[index]);
+                    return next;
+                  });
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
 };
 
 const formatPercent = (value: number | null): string => {
@@ -610,18 +720,27 @@ export const RendererHud = ({
       'frustum-padding': { path: ['visibility', 'frustumCullingPadding'], value: panelSettings.visibility.frustumCullingPadding },
       'webgl2-render-scale': { path: ['webgl2', 'renderScale'], value: panelSettings.webgl2.renderScale },
       'anti-aliasing-mode': { path: ['antiAliasing', 'mode'], value: panelSettings.antiAliasing.mode },
-      'anti-aliasing-webgpu-msaa-samples': {
-        path: ['antiAliasing', 'webgpuMsaaSamples'],
-        value: panelSettings.antiAliasing.webgpuMsaaSamples,
-      },
     };
     const mapped = pathById[id];
     if (mapped) {
       await exportPanelSettingsPath(mapped.path, mapped.value, id);
       return;
     }
+    // Camera sliders write a top-level `camera` payload rather than a
+    // panelSettings patch \u2014 the camera lives outside the renderer config.
+    if (id === 'camera-fov') {
+      await saveJsonPayload({ camera: { fovDegrees: cameraTelemetry.fovDegrees } }, 'stunner-camera-fov.json');
+      return;
+    }
+    if (id === 'camera-interpolation') {
+      await saveJsonPayload(
+        { camera: { interpolationSpeed: cameraTelemetry.interpolationSpeed } },
+        'stunner-camera-interpolation.json',
+      );
+      return;
+    }
     return;
-  }, [exportPanelSettingsPath, panelSettings]);
+  }, [cameraTelemetry, exportPanelSettingsPath, panelSettings, saveJsonPayload]);
 
   const applyImportedSettings = useCallback((
     parsed: Partial<SettingsPayload>,
@@ -801,7 +920,10 @@ export const RendererHud = ({
       });
     }
     if (parsed.camera) {
-      onCameraChange?.(parsed.camera);
+      // Imported settings should not animate the camera in from the
+      // previous pose — surface a `snap: true` flag so the host applies
+      // the new pose immediately.
+      onCameraChange?.({ ...parsed.camera, snap: true });
     }
   }, [availableDebugViews, onCameraChange, updatePanelSettings]);
 
@@ -1068,6 +1190,19 @@ export const RendererHud = ({
       case 'Bloom':
         await exportPanelSettingsPath(['bloom'], panelSettings.bloom, 'bloom');
         return;
+      case 'Camera':
+        await saveJsonPayload(
+          {
+            camera: {
+              position: cameraTelemetry.location,
+              forward: cameraTelemetry.forward,
+              fovDegrees: cameraTelemetry.fovDegrees,
+              interpolationSpeed: cameraTelemetry.interpolationSpeed,
+            },
+          },
+          'stunner-camera.json',
+        );
+        return;
       case 'Clustering':
         await exportPanelSettingsPath(['clustered'], panelSettings.clustered, 'clustering');
         return;
@@ -1142,7 +1277,7 @@ export const RendererHud = ({
       default:
         return;
     }
-  }, [exportPanelSettingsPath, panelSettings, saveJsonPayload]);
+  }, [cameraTelemetry, exportPanelSettingsPath, panelSettings, saveJsonPayload]);
 
   return (
     <aside className="settings-hud" aria-label="Renderer settings controls">
@@ -1167,14 +1302,6 @@ export const RendererHud = ({
         <div>
           <dt>GPU Usage / Memory</dt>
           <dd>{`${formatPercent(perfTelemetry.gpuUsagePercent)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
-        </div>
-        <div>
-          <dt>Camera Pos</dt>
-          <dd>{formatVec3(cameraTelemetry.location)}</dd>
-        </div>
-        <div>
-          <dt>Camera Fwd</dt>
-          <dd>{formatVec3(cameraTelemetry.forward)}</dd>
         </div>
       </dl>
 
@@ -1318,34 +1445,6 @@ export const RendererHud = ({
               }));
             }}
           />
-          <fieldset className="capability-fieldset" disabled={isWebGl2Backend}>
-            {isWebGl2Backend ? (
-              <small className="capability-note">Set backend to WebGPU to configure MSAA sample count.</small>
-            ) : null}
-            <ExportableSelectControl
-              onExportSelect={exportSliderById}
-              id="anti-aliasing-webgpu-msaa-samples"
-              label="WebGPU MSAA Samples"
-              value={String(panelSettings.antiAliasing.webgpuMsaaSamples)}
-              options={WEBGPU_MSAA_SAMPLES.map((samples) => ({
-                value: String(samples),
-                label: `${samples}x`,
-              }))}
-              onValueChange={(value) => {
-                const nextSamples = Number(value);
-                if (!WEBGPU_MSAA_SAMPLES.includes(nextSamples as WebGpuMsaaSampleCount)) {
-                  return;
-                }
-                updatePanelSettings((current) => ({
-                  ...current,
-                  antiAliasing: {
-                    ...current.antiAliasing,
-                    webgpuMsaaSamples: nextSamples as WebGpuMsaaSampleCount,
-                  },
-                }));
-              }}
-            />
-          </fieldset>
         </div>
       </details>
 
@@ -1362,6 +1461,56 @@ export const RendererHud = ({
             <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-intensity" label="Intensity" value={panelSettings.bloom.intensity} bounds={sliderBounds.bloomIntensity} onBoundsChange={(side, value) => setBoundsValue('bloomIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, intensity: Math.max(0, value) } }))} />
             <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-mips" label="Iterations" value={panelSettings.bloom.mipCount} bounds={sliderBounds.bloomMipCount} onBoundsChange={(side, value) => setBoundsValue('bloomMipCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, mipCount: Math.max(1, Math.round(value)) } }))} />
           </fieldset>
+        </div>
+      </details>
+
+      <details className="hud-disclosure">
+        <DisclosureSummary label="Camera" onExport={() => { void exportDisclosure('Camera'); }} />
+        <div className="disclosure-content">
+          <Vec3FieldControl
+            id="camera-position"
+            label="Position"
+            value={cameraTelemetry.location}
+            onCommit={(next) => {
+              onCameraChange?.({ position: next });
+            }}
+          />
+          <Vec3FieldControl
+            id="camera-forward"
+            label="Forward"
+            value={cameraTelemetry.forward}
+            onCommit={(next) => {
+              onCameraChange?.({ forward: next });
+            }}
+          />
+          <ExportableSliderControl
+            onExportSlider={exportSliderById}
+            id="camera-fov"
+            label="Vertical FOV"
+
+            value={cameraTelemetry.fovDegrees}
+            bounds={sliderBounds.cameraFovDegrees}
+            onBoundsChange={(side, value) => setBoundsValue('cameraFovDegrees', side, value)}
+            onValueChange={(value) => {
+              const clamped = Math.max(
+                sliderBounds.cameraFovDegrees.min,
+                Math.min(sliderBounds.cameraFovDegrees.max, value),
+              );
+              onCameraChange?.({ fovDegrees: clamped });
+            }}
+          />
+          <ExportableSliderControl
+            onExportSlider={exportSliderById}
+            id="camera-interpolation"
+            label="Interpolation speed (1 = snap)"
+            value={cameraTelemetry.interpolationSpeed}
+            bounds={sliderBounds.cameraInterpolationSpeed}
+            onBoundsChange={(side, value) => setBoundsValue('cameraInterpolationSpeed', side, value)}
+            onValueChange={(value) => {
+              const clamped = Math.max(0.001, Math.min(1, value));
+              onCameraChange?.({ interpolationSpeed: clamped });
+            }}
+          />
         </div>
       </details>
 
