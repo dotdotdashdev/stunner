@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './RendererHud.css';
 import {
-  getDebugViewsForBackend,
+  DEBUG_VIEWS,
   type DebugView,
-  type RuntimeDebugBackend,
 } from '@stunner/core/renderer/debug/RuntimeControls';
 import {
   createRendererConfig,
@@ -502,10 +501,7 @@ export const RendererHud = ({
   const [sliderBounds, setSliderBounds] = useState<Record<string, SliderBounds>>({
     ...DEFAULT_SLIDER_BOUNDS,
   });
-  const activeDebugBackend: RuntimeDebugBackend = 'webgpu';
-  const availableDebugViews = useMemo(() => {
-    return getDebugViewsForBackend(activeDebugBackend);
-  }, [activeDebugBackend]);
+  const availableDebugViews = DEBUG_VIEWS;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const autoImportRequestIdRef = useRef(0);
 

@@ -50,7 +50,6 @@ export {
 
 export {
   RendererEngine,
-  type RenderBackend,
   type RendererEngineOptions,
   type RendererInvalidationReason,
   type RendererInvalidationEvent,
@@ -89,13 +88,9 @@ export {
 
 export {
   DEBUG_VIEWS,
-  WEBGPU_DEBUG_VIEWS,
-  getDebugViewsForBackend,
   QUALITY_PRESETS,
   createDefaultRuntimeToggles,
   buildRuntimeRendererConfig,
   type DebugView,
-  type RuntimeDebugBackend,
-  type WebGpuDebugView,
   type RuntimeFeatureToggles,
 } from './renderer/debug/RuntimeControls';

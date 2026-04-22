@@ -8,10 +8,8 @@ import {
   type WebGpuStageFailurePolicy,
 } from './post/WebGpuPostGraph';
 import type { RenderScene } from './mesh/SceneTypes';
-export type RenderBackend = 'webgpu';
 
 export type RendererFrameHookContext = {
-  backend: RenderBackend;
   device: GPUDevice | null;
   frameIndex: number;
   timeSeconds: number;
@@ -29,7 +27,7 @@ export type RendererAfterFrameHookContext = RendererFrameHookContext & {
 };
 
 export type RendererInvalidationReason =
-  | 'backend-changed'
+  | 'renderer-ready'
   | 'pipeline-layout-changed'
   | 'render-targets-recreated'
   | 'device-lost'
@@ -37,7 +35,6 @@ export type RendererInvalidationReason =
 
 export type RendererInvalidationEvent = {
   reason: RendererInvalidationReason;
-  backend: RenderBackend;
   generation: number;
   requiresSceneReinit: boolean;
   detail?: string;
@@ -56,8 +53,7 @@ type GpuContext = {
 };
 
 export type RendererEngineOptions = {
-  webGpuOnly?: boolean;
-  onBackendChanged?: (backend: RenderBackend) => void;
+  onRendererReady?: () => void;
   onRendererInvalidated?: (event: RendererInvalidationEvent) => void;
   webGpuShaderOverrides?: WebGpuPostGraphShaderOverrides;
   frameHooks?: RendererFrameHooks;
@@ -72,7 +68,6 @@ export class RendererEngine {
   private readonly canvas: HTMLCanvasElement;
   private readonly camera: Camera;
   private config: RendererConfig;
-  private backend: RenderBackend | null = null;
   private gpu: GpuContext | null = null;
   private running = false;
   private animationFrameId = 0;
@@ -118,30 +113,30 @@ export class RendererEngine {
     return this.metrics.latest();
   }
   getDynamicGpuMemoryUsageBytes(): number | null {
-    if (this.backend === 'webgpu' && this.webGpuPostGraph) {
+    if (this.webGpuPostGraph) {
       return this.webGpuPostGraph.getDynamicGpuMemoryUsageBytes();
     }
     return null;
   }
-  async start(): Promise<RenderBackend> {
-    if (this.running && this.backend) {
-      return this.backend;
+  async start(): Promise<void> {
+    if (this.running && this.gpu) {
+      return;
     }
-    const previousBackend = this.backend;
-    const initialized = await this.initializeBackend();
-    if (!initialized || !this.backend) {
+    const wasReady = this.gpu !== null;
+    const initialized = await this.initializeWebGpu();
+    if (!initialized || !this.gpu) {
       const reason = this.lastWebGpuInitFailureReason ?? 'Unknown WebGPU initialization failure.';
       console.error(`[RendererEngine] WebGPU backend startup failed: ${reason}`);
-      throw new Error(`WebGPU backend is not supported in this environment. ${reason}`);
+      throw new Error(`WebGPU is not supported in this environment. ${reason}`);
     }
 
-    if (previousBackend !== this.backend) {
-      this.options.onBackendChanged?.(this.backend);
-      this.emitRendererInvalidation('backend-changed', this.backend, true, 'Renderer backend changed.');
+    if (!wasReady) {
+      this.options.onRendererReady?.();
+      this.emitRendererInvalidation('renderer-ready', true, 'Renderer initialized.');
     }
 
     console.info(
-      `[RendererEngine] Started with ${this.backend.toUpperCase()} (${this.canvas.width}x${this.canvas.height}).`,
+      `[RendererEngine] Started with WebGPU (${this.canvas.width}x${this.canvas.height}).`,
     );
 
     this.running = true;
@@ -163,7 +158,7 @@ export class RendererEngine {
           stageCpuBudgetMs: this.options.webGpuStageCpuBudgetMs,
           warnOnExternalLayoutMismatch: this.options.webGpuWarnOnExternalLayoutMismatch,
           onInvalidation: ({ reason, requiresSceneReinit, detail }) => {
-            this.emitRendererInvalidation(reason, 'webgpu', requiresSceneReinit, detail);
+            this.emitRendererInvalidation(reason, requiresSceneReinit, detail);
           },
         },
       );
@@ -173,7 +168,6 @@ export class RendererEngine {
       }
     }
     this.animationFrameId = requestAnimationFrame(this.loop);
-    return this.backend;
   }
   dispose(): void {
     this.running = false;
@@ -191,10 +185,6 @@ export class RendererEngine {
     this.gpu = null;
     this.webGpuPostGraph?.dispose();
     this.webGpuPostGraph = null;
-    this.backend = null;
-  }
-  private async initializeBackend(): Promise<boolean> {
-    return this.initializeWebGpu();
   }
   private async initializeWebGpu(): Promise<boolean> {
     this.lastWebGpuInitFailureReason = null;
@@ -264,12 +254,11 @@ export class RendererEngine {
         return;
       }
       console.warn('[RendererEngine] GPU device lost:', info.message);
-      if (this.backend === 'webgpu' && this.gpu?.device === device) {
-        this.emitRendererInvalidation('device-lost', 'webgpu', true, info.message);
+      if (this.gpu?.device === device) {
+        this.emitRendererInvalidation('device-lost', true, info.message);
       }
     });
     this.gpu = { device, context, format };
-    this.backend = 'webgpu';
     return true;
   }
   private observeResize(): void {
@@ -294,8 +283,7 @@ export class RendererEngine {
     if (this.webGpuPostGraph) {
       this.webGpuPostGraph.resize(width, height);
     }
-    const backend = this.backend;
-    if (!backend) {
+    if (!this.gpu) {
       return;
     }
     const nowMs = performance.now();
@@ -306,7 +294,6 @@ export class RendererEngine {
     this.lastRenderTargetInvalidationTimeMs = nowMs;
     this.emitRendererInvalidation(
       'render-targets-recreated',
-      backend,
       false,
       `Renderer targets resized to ${width}x${height}.`,
     );
@@ -321,7 +308,6 @@ export class RendererEngine {
     const elapsedSeconds = (timestamp - this.startTime) / 1000;
     const cameraLoc = this.camera.getDisplayLocation();
     const hookContext: RendererFrameHookContext = {
-      backend: this.backend ?? 'webgpu',
       device: this.gpu?.device ?? null,
       frameIndex: this.frameIndex,
       timeSeconds: elapsedSeconds,
@@ -386,7 +372,7 @@ export class RendererEngine {
     console.warn(`RendererEngine ${phase} hook failed.`, error);
   }
   private drawFrame(timeSeconds: number, deltaTimeMs: number): FrameMetrics['passTimings'] {
-    if (this.backend === 'webgpu' && this.webGpuPostGraph) {
+    if (this.webGpuPostGraph) {
       return this.webGpuPostGraph.render(this.config, timeSeconds, deltaTimeMs, this.frameIndex);
     }
     return [];
@@ -394,14 +380,12 @@ export class RendererEngine {
 
   private emitRendererInvalidation(
     reason: RendererInvalidationReason,
-    backend: RenderBackend,
     requiresSceneReinit: boolean,
     detail?: string,
   ): void {
     this.invalidationGeneration += 1;
     this.options.onRendererInvalidated?.({
       reason,
-      backend,
       generation: this.invalidationGeneration,
       requiresSceneReinit,
       detail,

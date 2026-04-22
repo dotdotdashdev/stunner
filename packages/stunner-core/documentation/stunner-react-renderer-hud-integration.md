@@ -38,18 +38,13 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 
 `RendererHud` requires:
 
-- `renderBackend`: requested backend selection value (`'webgpu'`).
-- `perfTelemetry`: `{ fps, frameIntervalMs, frameTimeMs }`.
+- `perfTelemetry`: `{ fps, frameIntervalMs, frameTimeMs, cpuUsagePercent, cpuMemoryMb, gpuUsagePercent, gpuMemoryMb, canvasWidthPx, canvasHeightPx }`.
 - `cameraTelemetry`: `{ location, forward }`.
 - `onRendererConfigChange(config)`: callback receiving live `RendererConfig` updates.
 
 Optional:
 
 - `autoImportSettingsUrl`: URL to JSON settings payload auto-loaded by the HUD.
-- `activeRenderBackend`: backend currently active at runtime after capability fallback.
-- `availableRenderBackends`: allowed options for backend picker.
-- `backendSelectionHint`: optional UX hint text for backend constraints.
-- `onRenderBackendChange(backend)`: callback when user requests a backend change.
 
 ## Minimal integration pattern
 
@@ -67,8 +62,17 @@ const App = () => {
 
   return (
     <RendererHud
-      renderBackend="webgpu"
-      perfTelemetry={{ fps: 0, frameIntervalMs: 0, frameTimeMs: 0 }}
+      perfTelemetry={{
+        fps: 0,
+        frameIntervalMs: 0,
+        frameTimeMs: 0,
+        cpuUsagePercent: null,
+        cpuMemoryMb: null,
+        gpuUsagePercent: null,
+        gpuMemoryMb: null,
+        canvasWidthPx: null,
+        canvasHeightPx: null,
+      }}
       cameraTelemetry={{ location: [0, 0, 0], forward: [0, 0, -1] }}
       onRendererConfigChange={handleRendererConfigChange}
       autoImportSettingsUrl="/settings/default.json"
@@ -82,14 +86,6 @@ const App = () => {
 - Your app owns canonical `RendererConfig` state.
 - `RendererHud` builds a custom config and emits it via `onRendererConfigChange`.
 - Your renderer host (`CanvasStage`-like component) consumes that config each frame.
-- Backend preference is user intent; active backend is runtime truth after capability fallback.
-
-## Backend notification and reload pattern
-
-- Core backend events come from `RendererEngineOptions.onBackendChanged`.
-- `CanvasStage` forwards backend updates to app state via an `onBackendReady`-style callback.
-- On backend transition after initial boot, the demo remounts stage + HUD and reapplies per-example JSON settings.
-- Reimport is forced by changing `autoImportSettingsUrl` query params when backend changes.
 
 ## Settings JSON behavior
 
