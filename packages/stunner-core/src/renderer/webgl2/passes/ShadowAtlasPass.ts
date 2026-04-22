@@ -33,6 +33,7 @@ type CachedInstanceTransforms = {
   buffer: WebGLBuffer;
   count: number;
   data: Float32Array;
+  lastSeenVersion?: number;
 };
 
 export type DirectionalCascadeRender = {
@@ -218,6 +219,23 @@ export class ShadowAtlasPass {
   private directionalCascades: DirectionalCascadeRender[] = [];
   private pointSpotEntries: SpotPointShadowRenderEntry[] = [];
   private currentLightViewProjection: Float32Array | null = null;
+  // Cached inputs for the directional cascade matrices. When the next frame's
+  // inputs match exactly, reuse the existing `directionalCascades` array
+  // without rebuilding the cascade splits or per-cascade view/projection.
+  private directionalCascadeCacheKey: {
+    cascadeCount: number;
+    near: number;
+    far: number;
+    cameraX: number;
+    cameraY: number;
+    cameraZ: number;
+    forwardX: number;
+    forwardY: number;
+    forwardZ: number;
+    lightDirX: number;
+    lightDirY: number;
+    lightDirZ: number;
+  } | null = null;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -251,6 +269,7 @@ export class ShadowAtlasPass {
   render(scene: RenderScene | null, config: RendererConfig, camera: Camera): void {
     if (!scene || !config.shadows.enabled) {
       this.directionalCascades = [];
+      this.directionalCascadeCacheKey = null;
       return;
     }
     this.resize(config);
@@ -325,17 +344,74 @@ export class ShadowAtlasPass {
     }
     const gl = this.gl;
     const settings = resolveShadowSettings(config.shadows);
-    const cascades = buildDirectionalCascades({
-      cascadeCount: config.shadows.cascadeCount,
-      nearPlane: camera.getNear(),
-      farPlane: camera.getFar(),
-      splitMode: 'practical',
-      practicalLambda: 0.7,
-    });
 
     const lightDirection = scene.keyLightDirection
       ? normalize(scene.keyLightDirection)
       : directionFromAngles(config.globalIllumination.keyLightAzimuthDeg, config.globalIllumination.keyLightElevationDeg);
+
+    const cameraLocation = camera.getDisplayLocation();
+    const cameraForward = camera.displayForwardDir();
+    const cameraNear = camera.getNear();
+    const cameraFar = camera.getFar();
+    const cascadeCount = config.shadows.cascadeCount;
+
+    // Skip the cascade matrix rebuild when none of the inputs have changed.
+    // The downstream draw loop still runs every frame; this only avoids the
+    // split / lookAt / ortho / multiplyMat4 work and the array allocation.
+    const cacheKey = this.directionalCascadeCacheKey;
+    const cacheHit =
+      cacheKey !== null &&
+      cacheKey.cascadeCount === cascadeCount &&
+      cacheKey.near === cameraNear &&
+      cacheKey.far === cameraFar &&
+      cacheKey.cameraX === cameraLocation[0] &&
+      cacheKey.cameraY === cameraLocation[1] &&
+      cacheKey.cameraZ === cameraLocation[2] &&
+      cacheKey.forwardX === cameraForward[0] &&
+      cacheKey.forwardY === cameraForward[1] &&
+      cacheKey.forwardZ === cameraForward[2] &&
+      cacheKey.lightDirX === lightDirection[0] &&
+      cacheKey.lightDirY === lightDirection[1] &&
+      cacheKey.lightDirZ === lightDirection[2] &&
+      this.directionalCascades.length === cascadeCount;
+
+    if (!cacheHit) {
+      const cascades = buildDirectionalCascades({
+        cascadeCount,
+        nearPlane: cameraNear,
+        farPlane: cameraFar,
+        splitMode: 'practical',
+        practicalLambda: 0.7,
+      });
+      this.directionalCascades = cascades.map((cascade) => {
+        const radius = Math.max(3, cascade.radius * 2);
+        const center = add(cameraLocation, scale(cameraForward, cascade.centerDepth));
+        const eye = add(center, scale(lightDirection, -radius * 2));
+        const view = lookAt(eye, center, [0, 1, 0]);
+        const projection = ortho(-radius, radius, -radius, radius, 0.1, radius * 5);
+        const lightViewProjection = multiplyMat4(projection, view);
+        return {
+          index: cascade.index,
+          near: cascade.near,
+          far: cascade.far,
+          lightViewProjection,
+        };
+      });
+      this.directionalCascadeCacheKey = {
+        cascadeCount,
+        near: cameraNear,
+        far: cameraFar,
+        cameraX: cameraLocation[0],
+        cameraY: cameraLocation[1],
+        cameraZ: cameraLocation[2],
+        forwardX: cameraForward[0],
+        forwardY: cameraForward[1],
+        forwardZ: cameraForward[2],
+        lightDirX: lightDirection[0],
+        lightDirY: lightDirection[1],
+        lightDirZ: lightDirection[2],
+      };
+    }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.directionalFramebuffer);
     gl.useProgram(this.program);
@@ -347,25 +423,8 @@ export class ShadowAtlasPass {
     gl.depthMask(true);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    const cameraLocation = camera.getDisplayLocation();
-    const cameraForward = camera.displayForwardDir();
-    this.directionalCascades = cascades.map((cascade) => {
-      const radius = Math.max(3, cascade.radius * 2);
-      const center = add(cameraLocation, scale(cameraForward, cascade.centerDepth));
-      const eye = add(center, scale(lightDirection, -radius * 2));
-      const view = lookAt(eye, center, [0, 1, 0]);
-      const projection = ortho(-radius, radius, -radius, radius, 0.1, radius * 5);
-      const lightViewProjection = multiplyMat4(projection, view);
-      return {
-        index: cascade.index,
-        near: cascade.near,
-        far: cascade.far,
-        lightViewProjection,
-      };
-    });
-
-    const cascadeCount = Math.max(1, settings.directional.cascadeCount);
-    const cascadeHeight = Math.max(1, Math.floor(this.directionalHeight / cascadeCount));
+    const resolvedCascadeCount = Math.max(1, settings.directional.cascadeCount);
+    const cascadeHeight = Math.max(1, Math.floor(this.directionalHeight / resolvedCascadeCount));
     if (this.directionalCascades.length === 0) {
       return;
     }
@@ -565,6 +624,20 @@ export class ShadowAtlasPass {
       this.allocatedInstanceTransforms.add(cached);
     }
 
+    const gl = this.gl;
+    // The buffer must be bound before the caller sets up its instanced vertex
+    // attribute pointers, regardless of whether we re-upload the data.
+    gl.bindBuffer(gl.ARRAY_BUFFER, cached.buffer);
+
+    const version = instancedMesh.version;
+    if (
+      version !== undefined &&
+      cached.lastSeenVersion === version &&
+      cached.count === requiredCount
+    ) {
+      return cached;
+    }
+
     if (cached.data.length < requiredFloats) {
       cached.data = new Float32Array(requiredFloats);
     }
@@ -574,9 +647,8 @@ export class ShadowAtlasPass {
       cached.data.set(transform, index * 16);
     }
     cached.count = requiredCount;
+    cached.lastSeenVersion = version;
 
-    const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, cached.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, cached.data.subarray(0, requiredFloats), gl.DYNAMIC_DRAW);
     return cached;
   }

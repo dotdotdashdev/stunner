@@ -1,7 +1,7 @@
 import type { RendererConfig } from '../../config/RendererConfig';
 import type { RenderLight } from '../../lights/LightTypes';
 import type { RenderScene } from '../../mesh/SceneTypes';
-import { assignLightsToClusters } from '../../cluster/ClusterAssignment';
+import { assignLightsToClusters, createClusterAssignmentScratch } from '../../cluster/ClusterAssignment';
 import { createClusterGridInfo } from '../../cluster/ClusterGrid';
 import type { DirectionalCascadeRender, SpotPointShadowRenderEntry } from './ShadowAtlasPass';
 import { getUniformLocation, linkProgram } from '../WebGl2ShaderLib';
@@ -145,6 +145,7 @@ export class LightingPass {
   private maxTextureSize = 4096;
   private width = 1;
   private height = 1;
+  private readonly clusterAssignmentScratch = createClusterAssignmentScratch();
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -362,7 +363,7 @@ export class LightingPass {
       lights: viewSpaceLights,
       tanHalfFovX,
       tanHalfFovY,
-    });
+    }, this.clusterAssignmentScratch);
     const cappedAssignment = this.capClusterLists(assignment, maxClusterLightsPerPixel);
     this.uploadClusterTextures(cappedAssignment.offsets, cappedAssignment.counts, cappedAssignment.lightIndices);
 

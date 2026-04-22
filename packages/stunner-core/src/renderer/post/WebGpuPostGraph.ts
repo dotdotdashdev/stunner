@@ -4,7 +4,7 @@ import { FrameResourceStore } from '../graph/FrameResourceStore';
 import type { RenderPassTimingResult } from '../graph/RenderGraphTypes';
 import type { PbrMaterial } from '../mesh/MaterialTypes';
 import type { ClusterGridInfo } from '../cluster/ClusterGrid';
-import { assignLightsToClusters } from '../cluster/ClusterAssignment';
+import { assignLightsToClusters, createClusterAssignmentScratch } from '../cluster/ClusterAssignment';
 import type { RenderLight } from '../lights/LightTypes';
 import type {
   RenderScene,
@@ -2957,6 +2957,7 @@ export class WebGpuPostGraph {
   private instancedPackScratch = new Float32Array(INSTANCE_STRIDE_FLOAT_COUNT);
   private readonly materialDataScratch = new Float32Array(MATERIAL_UNIFORM_FLOAT_COUNT);
   private instancedMaterialTableScratch = new Float32Array(INSTANCED_MATERIAL_RECORD_FLOAT_COUNT);
+  private readonly clusterAssignmentScratch = createClusterAssignmentScratch();
   private readonly shadowMapUniformBuffer: GPUBuffer;
   private readonly rigPaletteFallbackBuffer: GPUBuffer;
   private shadowMapTexture: TextureHandle;
@@ -6903,7 +6904,7 @@ export class WebGpuPostGraph {
       lights: viewSpaceLights,
       tanHalfFovX,
       tanHalfFovY,
-    });
+    }, this.clusterAssignmentScratch);
 
     // Cap per-cluster light counts.
     const cappedCounts = new Uint32Array(assignment.counts.length);

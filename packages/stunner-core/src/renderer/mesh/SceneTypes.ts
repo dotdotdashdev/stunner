@@ -82,6 +82,19 @@ export type SceneInstancedMesh = {
    * vertex buffers for per-instance attributes and uses `instanceCount`.
    */
   drawSource?: SceneInstancedDrawSource;
+  /**
+   * Optional monotonically-increasing version stamp.
+   *
+   * When provided, the renderer uses it to skip re-uploading instance
+   * transform / attribute buffers on frames where the value has not changed
+   * since the previous frame for this mesh. Bump it whenever the contents of
+   * `instanceTransforms`, `instanceMaterialIndices`, or `instanceCustomData`
+   * are mutated, or when `instanceTransforms.length` changes.
+   *
+   * Omit it (the default) for the always-upload behavior, which is the safe
+   * fallback for callers that mutate instance data in place every frame.
+   */
+  version?: number;
 };
 
 export type SceneExternalInstanceBufferBinding = {

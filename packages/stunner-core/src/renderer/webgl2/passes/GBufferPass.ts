@@ -50,6 +50,7 @@ type CachedInstanceTransforms = {
   buffer: WebGLBuffer;
   count: number;
   data: Float32Array;
+  lastSeenVersion?: number;
 };
 
 const IDENTITY_MAT4: Mat4 = new Float32Array([
@@ -651,6 +652,20 @@ export class GBufferPass {
       this.allocatedInstanceTransforms.add(cached);
     }
 
+    const gl = this.gl;
+    // The buffer must be bound before the caller sets up its instanced vertex
+    // attribute pointers, regardless of whether we re-upload the data.
+    gl.bindBuffer(gl.ARRAY_BUFFER, cached.buffer);
+
+    const version = instancedMesh.version;
+    if (
+      version !== undefined &&
+      cached.lastSeenVersion === version &&
+      cached.count === requiredCount
+    ) {
+      return cached;
+    }
+
     if (cached.data.length < requiredFloats) {
       cached.data = new Float32Array(requiredFloats);
     }
@@ -660,9 +675,8 @@ export class GBufferPass {
       cached.data.set(transform, index * 16);
     }
     cached.count = requiredCount;
+    cached.lastSeenVersion = version;
 
-    const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, cached.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, cached.data.subarray(0, requiredFloats), gl.DYNAMIC_DRAW);
     return cached;
   }
