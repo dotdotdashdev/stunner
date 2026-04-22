@@ -375,8 +375,115 @@ const ExportableSelectControl = ({ onExportSelect, ...props }: ExportableSelectC
   return <SelectControl {...props} onExport={() => { void onExportSelect(props.id); }} />;
 };
 
-const formatVec3 = (value: [number, number, number]): string => {
-  return `${value[0].toFixed(2)}, ${value[1].toFixed(2)}, ${value[2].toFixed(2)}`;
+const formatVec3Component = (value: number): string => value.toFixed(3);
+
+type Vec3FieldControlProps = {
+  id: string;
+  label: string;
+  value: [number, number, number];
+  onCommit: (next: [number, number, number]) => void;
+};
+
+const Vec3FieldControl = ({ id, label, value, onCommit }: Vec3FieldControlProps) => {
+  const [drafts, setDrafts] = useState<[string, string, string]>(() => [
+    formatVec3Component(value[0]),
+    formatVec3Component(value[1]),
+    formatVec3Component(value[2]),
+  ]);
+  const focusedIndexRef = useRef<number | null>(null);
+  const inputRefs = [
+    useRef<HTMLInputElement | null>(null),
+    useRef<HTMLInputElement | null>(null),
+    useRef<HTMLInputElement | null>(null),
+  ] as const;
+
+  useEffect(() => {
+    setDrafts((current) => {
+      const next: [string, string, string] = [current[0], current[1], current[2]];
+      let changed = false;
+      for (let i = 0; i < 3; i += 1) {
+        if (focusedIndexRef.current === i) {
+          continue;
+        }
+        const formatted = formatVec3Component(value[i]);
+        if (formatted !== next[i]) {
+          next[i] = formatted;
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [value]);
+
+  const commitDrafts = useCallback((draftValues: [string, string, string]) => {
+    const parsed: [number, number, number] = [value[0], value[1], value[2]];
+    let anyValid = false;
+    for (let i = 0; i < 3; i += 1) {
+      const candidate = Number(draftValues[i]);
+      if (Number.isFinite(candidate)) {
+        parsed[i] = candidate;
+        anyValid = true;
+      }
+    }
+    if (!anyValid) {
+      return;
+    }
+    onCommit(parsed);
+  }, [onCommit, value]);
+
+  return (
+    <div className="slider-control vec3-field-control">
+      <label htmlFor={`${id}-x`} className="slider-label-row">
+        <span>{label}</span>
+      </label>
+      <div className="vec3-field-row">
+        {[0, 1, 2].map((index) => {
+          const axisLabel = index === 0 ? 'X' : index === 1 ? 'Y' : 'Z';
+          const inputId = `${id}-${axisLabel.toLowerCase()}`;
+          return (
+            <input
+              key={inputId}
+              id={inputId}
+              name={inputId}
+              ref={inputRefs[index]}
+              type="number"
+              step="any"
+              aria-label={`${label} ${axisLabel}`}
+              value={drafts[index]}
+              onFocus={() => {
+                focusedIndexRef.current = index;
+              }}
+              onChange={(event) => {
+                const nextValue = event.target.value;
+                setDrafts((current) => {
+                  const next: [string, string, string] = [current[0], current[1], current[2]];
+                  next[index] = nextValue;
+                  return next;
+                });
+              }}
+              onBlur={() => {
+                focusedIndexRef.current = null;
+                commitDrafts(drafts);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.currentTarget.blur();
+                }
+                if (event.key === 'Escape') {
+                  setDrafts((current) => {
+                    const next: [string, string, string] = [current[0], current[1], current[2]];
+                    next[index] = formatVec3Component(value[index]);
+                    return next;
+                  });
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
 };
 
 const formatPercent = (value: number | null): string => {
@@ -1193,14 +1300,6 @@ export const RendererHud = ({
           <dt>GPU Usage / Memory</dt>
           <dd>{`${formatPercent(perfTelemetry.gpuUsagePercent)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
         </div>
-        <div>
-          <dt>Camera Pos</dt>
-          <dd>{formatVec3(cameraTelemetry.location)}</dd>
-        </div>
-        <div>
-          <dt>Camera Fwd</dt>
-          <dd>{formatVec3(cameraTelemetry.forward)}</dd>
-        </div>
       </dl>
 
       <div className="control-group">
@@ -1365,10 +1464,27 @@ export const RendererHud = ({
       <details className="hud-disclosure">
         <DisclosureSummary label="Camera" onExport={() => { void exportDisclosure('Camera'); }} />
         <div className="disclosure-content">
+          <Vec3FieldControl
+            id="camera-position"
+            label="Position"
+            value={cameraTelemetry.location}
+            onCommit={(next) => {
+              onCameraChange?.({ position: next });
+            }}
+          />
+          <Vec3FieldControl
+            id="camera-forward"
+            label="Forward"
+            value={cameraTelemetry.forward}
+            onCommit={(next) => {
+              onCameraChange?.({ forward: next });
+            }}
+          />
           <ExportableSliderControl
             onExportSlider={exportSliderById}
             id="camera-fov"
             label="Vertical FOV"
+
             value={cameraTelemetry.fovDegrees}
             bounds={sliderBounds.cameraFovDegrees}
             onBoundsChange={(side, value) => setBoundsValue('cameraFovDegrees', side, value)}

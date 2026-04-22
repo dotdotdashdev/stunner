@@ -294,6 +294,30 @@
   margin: 0;
 }
 
+.settings-hud .vec3-field-control .vec3-field-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+
+.settings-hud .vec3-field-control .vec3-field-row input[type='number'] {
+  width: 100%;
+  border-radius: 0.34rem;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(5, 8, 14, 0.55);
+  color: #f2f4fb;
+  padding: 0.32rem 0.4rem;
+  appearance: textfield;
+  -moz-appearance: textfield;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-hud .vec3-field-control .vec3-field-row input[type='number']::-webkit-outer-spin-button,
+.settings-hud .vec3-field-control .vec3-field-row input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 .settings-hud .slider-range-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
