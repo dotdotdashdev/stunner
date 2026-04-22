@@ -13,17 +13,10 @@ Agent target: understand global anti-aliasing controls and where each AA stage e
 Anti-aliasing now lives at the top level:
 
 - `RendererConfig.antiAliasing.mode`: `'none' | 'fxaa' | 'smaa'`
-- `RendererConfig.antiAliasing.webgpuMsaaSamples`: `1` (legacy field; WebGPU
-  scene-pass MSAA is permanently `1x`. The 4x option was removed because the
-  multisampled depth target it requires prevents later passes — notably the
-  water render pass — from sampling `scene-depth`. The field is preserved so
-  existing settings JSON keeps loading; non-`1` values are clamped at
-  runtime.)
 
 Default preset behavior:
 
 - `mode: 'fxaa'`
-- `webgpuMsaaSamples: 1`
 
 ## Supported modes
 
@@ -33,8 +26,7 @@ Default preset behavior:
 
 ## Where anti-aliasing runs
 
-- Scene pass runs at sample count 1 (single-sample). The MSAA scene targets
-  used by the historical `4x` path have been removed.
+- Scene pass runs at sample count 1 (single-sample).
 - Composite/color grading now writes to an intermediate texture.
 - Final present step applies one of:
 	- passthrough present (`mode: 'none'`)
@@ -81,9 +73,8 @@ Important scope note:
 
 - `Anti-Aliasing > Mode` controls global mode (`none` / `fxaa` / `smaa`).
 
-The `WebGPU MSAA Samples` selector was removed when the scene MSAA path was
-fixed at `1x`; post-AA mode (FXAA / SMAA) is the only AA control surfaced in
-the HUD now.
+Post-AA mode (FXAA / SMAA) is the only AA control surfaced in the HUD; the
+scene pass always runs single-sample.
 
 ## Render target and precision behavior
 
@@ -98,8 +89,8 @@ The AA output texture is recreated on resize and tracks the internal render reso
 - Use `'none'` for max throughput or if post filtering is undesirable.
 - Use `'fxaa'` for the lowest-cost smoothing.
 - Use `'smaa'` for stronger edge cleanup at higher shader cost than FXAA.
-- Scene MSAA is fixed at `1x`; rely on post-AA (FXAA/SMAA) for edge
-  smoothing.
+- The scene pass is always single-sample; rely on post-AA (FXAA/SMAA) for
+  edge smoothing.
 
 ## Agent guidance
 

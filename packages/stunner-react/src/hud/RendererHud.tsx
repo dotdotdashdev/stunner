@@ -1025,7 +1025,6 @@ export const RendererHud = ({
       },
       antiAliasing: {
         mode: panelSettings.antiAliasing.mode,
-        webgpuMsaaSamples: panelSettings.antiAliasing.webgpuMsaaSamples,
       },
       depthOfField: panelSettings.depthOfField,
       colorGrading: panelSettings.colorGrading,

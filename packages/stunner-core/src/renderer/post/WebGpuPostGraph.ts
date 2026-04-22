@@ -189,7 +189,6 @@ type WebGpuPostGraphOptions = {
   stageFailurePolicy?: WebGpuStageFailurePolicy;
   stageCpuBudgetMs?: number;
   warnOnExternalLayoutMismatch?: boolean;
-  onInvalidation?: (event: { reason: 'pipeline-layout-changed'; requiresSceneReinit: boolean; detail?: string }) => void;
 };
 
 const MAX_REFLECTION_PROBES = 4;
@@ -2944,7 +2943,6 @@ export class WebGpuPostGraph {
   private readonly stageFailurePolicy: WebGpuStageFailurePolicy;
   private readonly stageCpuBudgetMs: number;
   private readonly warnOnExternalLayoutMismatch: boolean;
-  private readonly onInvalidation?: (event: { reason: 'pipeline-layout-changed'; requiresSceneReinit: boolean; detail?: string }) => void;
   private readonly stageMap = new Map<WebGpuStageInjectionPoint, RegisteredWebGpuStage[]>();
   private stageRegistrationCounter = 0;
   private disposed = false;
@@ -2963,12 +2961,6 @@ export class WebGpuPostGraph {
   private shadowMapTexture: TextureHandle;
   private readonly shadowMapFallbackTexture: TextureHandle;
   private shadowMapResolution = 1024;
-  private sceneMsaaSamples: 1 = 1;
-  private sceneMsaaHdr: TextureHandle | null = null;
-  private sceneMsaaNormal: TextureHandle | null = null;
-  private sceneMsaaMaterial: TextureHandle | null = null;
-  private sceneMsaaEmissive: TextureHandle | null = null;
-  private sceneMsaaDepth: TextureHandle | null = null;
 
   constructor(
     device: GPUDevice,
@@ -2985,7 +2977,6 @@ export class WebGpuPostGraph {
     this.stageFailurePolicy = options?.stageFailurePolicy ?? 'skip-stage';
     this.stageCpuBudgetMs = Math.max(0, options?.stageCpuBudgetMs ?? 0);
     this.warnOnExternalLayoutMismatch = options?.warnOnExternalLayoutMismatch ?? true;
-    this.onInvalidation = options?.onInvalidation;
     this.postUniformBuffer = device.createBuffer({ size: POST_UNIFORM_FLOAT_COUNT * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sceneUniformBuffer = device.createBuffer({ size: SCENE_UNIFORM_FLOAT_COUNT * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.shadowCasterBuffer = device.createBuffer({ size: SHADOW_CASTER_FLOAT_COUNT * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -3280,7 +3271,6 @@ export class WebGpuPostGraph {
       }
     }
     this.allocTexture('scene-depth', 'depth24plus');
-    this.recreateSceneMsaaTargets();
     this.emissiveAccumReadIsA = true;
     this.emissiveAccumInitialized = false;
     this.rebuildBindGroups();
@@ -3316,9 +3306,6 @@ export class WebGpuPostGraph {
     }
     this.resources.clear();
     this.stageResources.clear();
-
-    // Destroy MSAA targets.
-    this.destroySceneMsaaTargets();
 
     // Destroy shadow map textures.
     if (this.shadowMapTexture !== this.shadowMapFallbackTexture) {
@@ -3374,161 +3361,6 @@ export class WebGpuPostGraph {
     this.disposed = true;
   }
 
-  private sanitizeMsaaSamples(_samples: number): 1 {
-    // Scene MSAA was historically `1 | 4`. The 4x path was removed because
-    // it forces a separate multisampled depth target which then prevents
-    // later passes (e.g. the water pass) from sampling `scene-depth`. The
-    // sanitizer now always clamps to 1; the legacy field is kept so existing
-    // settings JSON keeps loading without renaming.
-    return 1;
-  }
-
-  private destroySceneMsaaTargets(): void {
-    const targets = [
-      this.sceneMsaaHdr,
-      this.sceneMsaaNormal,
-      this.sceneMsaaMaterial,
-      this.sceneMsaaEmissive,
-      this.sceneMsaaDepth,
-    ];
-    for (const target of targets) {
-      target?.texture.destroy();
-    }
-    this.sceneMsaaHdr = null;
-    this.sceneMsaaNormal = null;
-    this.sceneMsaaMaterial = null;
-    this.sceneMsaaEmissive = null;
-    this.sceneMsaaDepth = null;
-  }
-
-  private createMsaaTexture(format: GPUTextureFormat): TextureHandle {
-    const texture = this.device.createTexture({
-      size: { width: this.width, height: this.height, depthOrArrayLayers: 1 },
-      format,
-      sampleCount: this.sceneMsaaSamples,
-      usage: GPUTextureUsage.RENDER_ATTACHMENT,
-    });
-    return {
-      texture,
-      view: texture.createView(),
-      format,
-    };
-  }
-
-  private recreateSceneMsaaTargets(): void {
-    this.destroySceneMsaaTargets();
-    if (this.sceneMsaaSamples <= 1) {
-      return;
-    }
-    this.sceneMsaaHdr = this.createMsaaTexture('rgba16float');
-    this.sceneMsaaNormal = this.createMsaaTexture('rgba16float');
-    this.sceneMsaaMaterial = this.createMsaaTexture('rgba16float');
-    this.sceneMsaaEmissive = this.createMsaaTexture('rgba16float');
-    this.sceneMsaaDepth = this.createMsaaTexture('depth24plus');
-  }
-
-  private recreateScenePipelines(): void {
-    this.skyPipeline = this.createSkyPipeline(this.sceneMsaaSamples);
-    this.scenePipeline = this.createScenePipeline(false, this.sceneMsaaSamples);
-    this.sceneTransparentPipeline = this.createScenePipeline(true, this.sceneMsaaSamples);
-    this.sceneInstancedPipeline = this.createSceneInstancedPipeline(false, this.sceneMsaaSamples);
-    this.sceneInstancedTransparentPipeline = this.createSceneInstancedPipeline(true, this.sceneMsaaSamples);
-    this.sceneInstancedRiggedPipeline = this.createSceneInstancedRiggedPipeline(false, this.sceneMsaaSamples);
-    this.sceneInstancedRiggedTransparentPipeline = this.createSceneInstancedRiggedPipeline(true, this.sceneMsaaSamples);
-    this.sceneTransparentPipelineExtras.clear();
-    this.sceneInstancedTransparentPipelineExtras.clear();
-    this.sceneInstancedRiggedTransparentPipelineExtras.clear();
-    this.sceneFrameGroupTransparentExtras.clear();
-    this.externalInstancedPipelineCache.clear();
-    this.externalRiggedInstancedPipelineCache.clear();
-    this.rebuildSceneMeshBindGroups();
-  }
-
-  private rebuildSceneMeshBindGroups(): void {
-    for (const mesh of this.gpuMeshes) {
-      mesh.meshBindGroup = this.createMeshBindGroup(
-        this.scenePipeline,
-        mesh.materialBuffer,
-        mesh.transformBuffer,
-        mesh.baseColorView,
-        mesh.normalView,
-        mesh.ormView,
-        mesh.aoView,
-        mesh.rmView,
-        mesh.roughnessView,
-        mesh.metallicView,
-        mesh.anisotropyView,
-        mesh.emissiveView,
-      );
-      mesh.transparentMeshBindGroup = this.createMeshBindGroup(
-        this.sceneTransparentPipeline,
-        mesh.materialBuffer,
-        mesh.transformBuffer,
-        mesh.baseColorView,
-        mesh.normalView,
-        mesh.ormView,
-        mesh.aoView,
-        mesh.rmView,
-        mesh.roughnessView,
-        mesh.metallicView,
-        mesh.anisotropyView,
-        mesh.emissiveView,
-      );
-      mesh.transparentExtraMeshBindGroups.clear();
-    }
-
-    for (const mesh of this.gpuInstancedMeshes) {
-      mesh.meshBindGroup = this.createInstancedMeshBindGroup(
-        this.sceneInstancedPipeline,
-        mesh.materialBuffer,
-        mesh.instancedMaterialTableBuffer,
-        mesh.baseColorView,
-        mesh.normalView,
-        mesh.ormView,
-        mesh.aoView,
-        mesh.rmView,
-        mesh.roughnessView,
-        mesh.metallicView,
-        mesh.anisotropyView,
-        mesh.emissiveView,
-      );
-      mesh.riggedMeshBindGroup = mesh.rigEnabled
-        ? this.createInstancedMeshBindGroup(
-            this.sceneInstancedRiggedPipeline,
-            mesh.materialBuffer,
-            mesh.instancedMaterialTableBuffer,
-            mesh.baseColorView,
-            mesh.normalView,
-            mesh.ormView,
-            mesh.aoView,
-            mesh.rmView,
-            mesh.roughnessView,
-            mesh.metallicView,
-            mesh.anisotropyView,
-            mesh.emissiveView,
-            mesh.rigPaletteBuffer ?? this.rigPaletteFallbackBuffer,
-          )
-        : null;
-    }
-  }
-
-  private ensureSceneMsaaState(requestedSamples: number): void {
-    const samples = this.sanitizeMsaaSamples(requestedSamples);
-    if (samples === this.sceneMsaaSamples) {
-      return;
-    }
-    const previousSamples = this.sceneMsaaSamples;
-    this.sceneMsaaSamples = samples;
-    this.recreateScenePipelines();
-    this.recreateSceneMsaaTargets();
-    this.rebuildBindGroups();
-    this.onInvalidation?.({
-      reason: 'pipeline-layout-changed',
-      requiresSceneReinit: true,
-      detail: `WebGPU MSAA sample count changed from ${previousSamples}x to ${samples}x.`,
-    });
-  }
-
   render(
     config: RendererConfig,
     timeSeconds: number,
@@ -3536,7 +3368,6 @@ export class WebGpuPostGraph {
     frameIndex: number,
   ): RenderPassTimingResult[] {
     const timings: RenderPassTimingResult[] = [];
-    this.ensureSceneMsaaState(config.antiAliasing.webgpuMsaaSamples);
     this.syncGpuSceneState();
     const cp = this.camera.getDisplayLocation(); const cf = this.camera.displayForwardDir();
     const cr = this.camera.displayRightDir(); const cu = this.camera.displayUpDir();
@@ -4049,50 +3880,35 @@ export class WebGpuPostGraph {
     });
 
     this.tp(timings, 'scene-prepass', () => {
-      const useMsaa = this.sceneMsaaSamples > 1
-        && this.sceneMsaaHdr
-        && this.sceneMsaaNormal
-        && this.sceneMsaaMaterial
-        && this.sceneMsaaEmissive
-        && this.sceneMsaaDepth;
-      const msaaHdrView = this.sceneMsaaHdr?.view;
-      const msaaNormalView = this.sceneMsaaNormal?.view;
-      const msaaMaterialView = this.sceneMsaaMaterial?.view;
-      const msaaEmissiveView = this.sceneMsaaEmissive?.view;
-      const msaaDepthView = this.sceneMsaaDepth?.view;
       const pass = enc.beginRenderPass({
         colorAttachments: [
           {
-            view: useMsaa && msaaHdrView ? msaaHdrView : hdr.view,
-            resolveTarget: useMsaa ? hdr.view : undefined,
+            view: hdr.view,
             loadOp: 'clear',
             storeOp: 'store',
             clearValue: {r:0,g:0,b:0,a:1},
           },
           {
-            view: useMsaa && msaaNormalView ? msaaNormalView : norm.view,
-            resolveTarget: useMsaa ? norm.view : undefined,
+            view: norm.view,
             loadOp: 'clear',
             storeOp: 'store',
             clearValue: {r:.5,g:.5,b:1,a:1},
           },
           {
-            view: useMsaa && msaaMaterialView ? msaaMaterialView : mat.view,
-            resolveTarget: useMsaa ? mat.view : undefined,
+            view: mat.view,
             loadOp: 'clear',
             storeOp: 'store',
             clearValue: {r:0,g:1,b:0,a:1},
           },
           {
-            view: useMsaa && msaaEmissiveView ? msaaEmissiveView : emissive.view,
-            resolveTarget: useMsaa ? emissive.view : undefined,
+            view: emissive.view,
             loadOp: 'clear',
             storeOp: 'store',
             clearValue: {r:0,g:0,b:0,a:1},
           },
         ],
         depthStencilAttachment: {
-          view: useMsaa && msaaDepthView ? msaaDepthView : depth.view,
+          view: depth.view,
           depthClearValue:1,
           depthLoadOp:'clear',
           depthStoreOp:'store',
@@ -5411,7 +5227,7 @@ export class WebGpuPostGraph {
         targets: [{ format: 'rgba16float' }, { format: 'rgba16float' }, { format: 'rgba16float' }, { format: 'rgba16float' }],
       },
       depthStencil: { format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less' },
-      multisample: { count: this.sceneMsaaSamples },
+      multisample: { count: 1 },
       primitive: { topology: 'triangle-list', cullMode: 'none' },
     });
 
@@ -7003,14 +6819,14 @@ export class WebGpuPostGraph {
     this.compositeBindGroup = this.device.createBindGroup({ layout: this.compositePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:mat.view},{binding:3,resource:ao.view},{binding:4,resource:bloom.view},{binding:5,resource:dof.view},{binding:6,resource:motionBlur.view},{binding:7,resource:hdr.view},{binding:8,resource:norm.view},{binding:9,resource:shafts.view},{binding:10,resource:emissive.view},{binding:11,resource:emissiveAccumA.view},{binding:12,resource:hdr.view},{binding:13,resource:this.environmentMapView ?? this.whiteTexture.view},{binding:14,resource:this.environmentSampler!}] });
   }
 
-  private createSkyPipeline(sampleCount = 1): GPURenderPipeline {
+  private createSkyPipeline(): GPURenderPipeline {
     const mod = this.device.createShaderModule({ code: this.resolveShaderCode('sky', SKY_SHADER) });
     return this.device.createRenderPipeline({
       layout: 'auto',
       vertex: { module: mod, entryPoint: 'vsMain' },
       fragment: { module: mod, entryPoint: 'fsMain', targets: [{format:'rgba16float'},{format:'rgba16float'},{format:'rgba16float'},{format:'rgba16float'}] },
       depthStencil: { format: 'depth24plus', depthWriteEnabled: false, depthCompare: 'less-equal' },
-      multisample: { count: sampleCount },
+      multisample: { count: 1 },
       primitive: { topology: 'triangle-list' },
     });
   }
@@ -7032,7 +6848,7 @@ export class WebGpuPostGraph {
     if (blendMode === 'alpha') return this.sceneTransparentPipeline;
     let pipeline = this.sceneTransparentPipelineExtras.get(blendMode);
     if (!pipeline) {
-      pipeline = this.createScenePipeline(true, this.sceneMsaaSamples, blendMode);
+      pipeline = this.createScenePipeline(true, blendMode);
       this.sceneTransparentPipelineExtras.set(blendMode, pipeline);
     }
     return pipeline;
@@ -7042,7 +6858,7 @@ export class WebGpuPostGraph {
     if (blendMode === 'alpha') return this.sceneInstancedTransparentPipeline;
     let pipeline = this.sceneInstancedTransparentPipelineExtras.get(blendMode);
     if (!pipeline) {
-      pipeline = this.createSceneInstancedPipeline(true, this.sceneMsaaSamples, blendMode);
+      pipeline = this.createSceneInstancedPipeline(true, blendMode);
       this.sceneInstancedTransparentPipelineExtras.set(blendMode, pipeline);
     }
     return pipeline;
@@ -7052,7 +6868,7 @@ export class WebGpuPostGraph {
     if (blendMode === 'alpha') return this.sceneInstancedRiggedTransparentPipeline;
     let pipeline = this.sceneInstancedRiggedTransparentPipelineExtras.get(blendMode);
     if (!pipeline) {
-      pipeline = this.createSceneInstancedRiggedPipeline(true, this.sceneMsaaSamples, blendMode);
+      pipeline = this.createSceneInstancedRiggedPipeline(true, blendMode);
       this.sceneInstancedRiggedTransparentPipelineExtras.set(blendMode, pipeline);
     }
     return pipeline;
@@ -7102,7 +6918,7 @@ export class WebGpuPostGraph {
     }
   }
 
-  private createScenePipeline(transparent: boolean, sampleCount = 1, blendMode: SceneBlendMode = 'alpha'): GPURenderPipeline {
+  private createScenePipeline(transparent: boolean, blendMode: SceneBlendMode = 'alpha'): GPURenderPipeline {
     const mod = this.device.createShaderModule({ code: this.resolveShaderCode('scene', SCENE_SHADER) });
     return this.device.createRenderPipeline({
       layout: 'auto',
@@ -7173,13 +6989,13 @@ export class WebGpuPostGraph {
         depthWriteEnabled: !transparent,
         depthCompare: 'less',
       },
-      multisample: { count: sampleCount },
+      multisample: { count: 1 },
       // Keep meshes visible across mixed winding conventions while scene data stabilizes.
       primitive: { topology: 'triangle-list', cullMode: transparent ? 'back' : 'none' },
     });
   }
 
-  private createSceneInstancedPipeline(transparent: boolean, sampleCount = 1, blendMode: SceneBlendMode = 'alpha'): GPURenderPipeline {
+  private createSceneInstancedPipeline(transparent: boolean, blendMode: SceneBlendMode = 'alpha'): GPURenderPipeline {
     const mod = this.device.createShaderModule({ code: this.resolveShaderCode('sceneInstanced', SCENE_INSTANCED_SHADER) });
     return this.device.createRenderPipeline({
       layout: 'auto',
@@ -7255,12 +7071,12 @@ export class WebGpuPostGraph {
         depthWriteEnabled: !transparent,
         depthCompare: 'less',
       },
-      multisample: { count: sampleCount },
+      multisample: { count: 1 },
       primitive: { topology: 'triangle-list', cullMode: transparent ? 'back' : 'none' },
     });
   }
 
-  private createSceneInstancedRiggedPipeline(transparent: boolean, sampleCount = 1, blendMode: SceneBlendMode = 'alpha'): GPURenderPipeline {
+  private createSceneInstancedRiggedPipeline(transparent: boolean, blendMode: SceneBlendMode = 'alpha'): GPURenderPipeline {
     const mod = this.device.createShaderModule({ code: this.resolveShaderCode('sceneInstanced', SCENE_INSTANCED_SHADER) });
     return this.device.createRenderPipeline({
       layout: 'auto',
@@ -7332,7 +7148,7 @@ export class WebGpuPostGraph {
         depthWriteEnabled: !transparent,
         depthCompare: 'less',
       },
-      multisample: { count: sampleCount },
+      multisample: { count: 1 },
       primitive: { topology: 'triangle-list', cullMode: transparent ? 'back' : 'none' },
     });
   }

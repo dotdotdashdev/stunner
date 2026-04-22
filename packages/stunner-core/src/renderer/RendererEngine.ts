@@ -157,9 +157,6 @@ export class RendererEngine {
           stageFailurePolicy: this.options.webGpuStageFailurePolicy,
           stageCpuBudgetMs: this.options.webGpuStageCpuBudgetMs,
           warnOnExternalLayoutMismatch: this.options.webGpuWarnOnExternalLayoutMismatch,
-          onInvalidation: ({ reason, requiresSceneReinit, detail }) => {
-            this.emitRendererInvalidation(reason, requiresSceneReinit, detail);
-          },
         },
       );
       this.webGpuPostGraph.resize(this.canvas.width, this.canvas.height);

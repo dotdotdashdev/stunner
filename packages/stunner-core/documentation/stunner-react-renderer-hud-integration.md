@@ -115,8 +115,6 @@ If the file is missing, the HUD keeps default settings.
 - `Lights` is a standalone disclosure section (separate from `Clustering`).
 - `Anti-Aliasing` is a standalone top-level disclosure.
   - `Mode` controls global AA (`none`, `fxaa`, `smaa`).
-  - The `WebGPU MSAA Samples` selector was removed when scene MSAA was fixed
-    at `1x` (see `anti-aliasing.md`).
 - The HUD exposes a unified `Reflections` section with an `Enabled` checkbox that toggles between `none` and `probe` reflection paths, plus nested probe/planar controls.
 - The top-level metric block shows FPS, resolution, and CPU/GPU usage and memory. Camera
   position and forward are not shown there \u2014 they live inside the

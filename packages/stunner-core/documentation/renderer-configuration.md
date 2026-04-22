@@ -56,17 +56,13 @@ Schema notes:
 
 ## Anti-aliasing config
 
-`RendererConfig.antiAliasing` defines AA mode and (legacy) MSAA behavior:
+`RendererConfig.antiAliasing` defines AA mode:
 
 - `mode` (`'none' | 'fxaa' | 'smaa'`)
-- `webgpuMsaaSamples` (`1`) — legacy field. WebGPU scene-pass MSAA is fixed at
-  `1x`; non-`1` values are clamped at runtime. The `4x` option was removed
-  because the multisampled depth target it required prevented later passes
-  (notably the water render pass) from sampling `scene-depth`.
 
 Runtime behavior notes:
 
-- In WebGPU mode, `antiAliasing.mode` controls final post AA. Scene MSAA is fixed at `1x` (`antiAliasing.webgpuMsaaSamples` is preserved for back-compat only).
+- `antiAliasing.mode` controls final post AA. The scene pass always runs single-sample.
 
 ## Shadow config notes
 

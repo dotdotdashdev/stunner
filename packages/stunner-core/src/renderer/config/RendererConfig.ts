@@ -116,17 +116,8 @@ export type ScreenSpaceReflectionsConfig = {
 };
 export type ReflectionMode = 'none' | 'probe' | 'screenSpace';
 export type AntiAliasingMode = 'none' | 'fxaa' | 'smaa';
-/**
- * WebGPU scene-pass MSAA sample count. Historically supported `1 | 4`; the 4x
- * path was removed because all current examples look great at 1x and the MSAA
- * scene targets prevent later passes (notably the water render pass) from
- * sampling the single-sample `scene-depth`. The field is preserved so existing
- * settings JSON keeps loading; values other than `1` are clamped at runtime.
- */
-export type WebGpuMsaaSampleCount = 1;
 export type AntiAliasingConfig = {
   mode: AntiAliasingMode;
-  webgpuMsaaSamples: WebGpuMsaaSampleCount;
 };
 export type ProbeReflectionsConfig = {
   enabled: boolean;
@@ -312,7 +303,6 @@ const ARTISTIC_BASE_CONFIG: Pick<
   },
   antiAliasing: {
     mode: 'fxaa',
-    webgpuMsaaSamples: 1,
   },
   fog: {
     enabled: true,
