@@ -101,6 +101,9 @@ export class RendererEngine {
   private lastWebGl2InitFailureReason: string | null = null;
   private invalidationGeneration = 0;
   private lastRenderTargetInvalidationTimeMs = -Infinity;
+  private deviceGeneration = 0;
+  private cachedBackendAdjustedConfig: RendererConfig | null = null;
+  private cachedBackendAdjustedConfigSource: RendererConfig | null = null;
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
     console.warn('[RendererEngine] WebGL2 context lost.');
@@ -126,6 +129,8 @@ export class RendererEngine {
   }
   updateConfig(config: RendererConfig): void {
     this.config = config;
+    this.cachedBackendAdjustedConfig = null;
+    this.cachedBackendAdjustedConfigSource = null;
   }
   setScene(scene: RenderScene): void {
     this.scene = scene;
@@ -234,7 +239,11 @@ export class RendererEngine {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
     }
-    window.removeEventListener('resize', this.handleWindowResize);
+    // Bump the device generation so any in-flight device.lost promise
+    // captured against the previous device is ignored when it resolves.
+    this.deviceGeneration += 1;
+    this.cachedBackendAdjustedConfig = null;
+    this.cachedBackendAdjustedConfigSource = null;
     this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.gpu = null;
@@ -336,9 +345,17 @@ export class RendererEngine {
       format,
       alphaMode: 'opaque',
     });
+    this.deviceGeneration += 1;
+    const deviceGenerationAtCreate = this.deviceGeneration;
     device.lost.then((info) => {
+      // Ignore stale device-lost callbacks from devices that have since been
+      // replaced (backend switch, reinit). Without this guard the closure
+      // pins `this` and emits invalidations against a stale device.
+      if (this.deviceGeneration !== deviceGenerationAtCreate) {
+        return;
+      }
       console.warn('[RendererEngine] GPU device lost:', info.message);
-      if (this.backend === 'webgpu') {
+      if (this.backend === 'webgpu' && this.gpu?.device === device) {
         this.emitRendererInvalidation('device-lost', 'webgpu', true, info.message);
       }
     });
@@ -365,15 +382,14 @@ export class RendererEngine {
     return true;
   }
   private observeResize(): void {
+    // ResizeObserver covers all canvas sizing changes (including those caused
+    // by window resizes via CSS layout). A separate window 'resize' listener
+    // would only duplicate the work and double-trip the invalidation throttle.
     this.resizeObserver = new ResizeObserver(() => {
       this.resize();
     });
     this.resizeObserver.observe(this.canvas);
-    window.addEventListener('resize', this.handleWindowResize);
   }
-  private readonly handleWindowResize = (): void => {
-    this.resize();
-  };
   private resize(): void {
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     const width = Math.max(1, Math.floor(this.canvas.clientWidth * pixelRatio));
@@ -526,11 +542,22 @@ export class RendererEngine {
       return config;
     }
 
+    // Cache the adjusted config: the WebGL2 light caps are static after init
+    // and the only path that mutates `this.config` (`updateConfig`) clears
+    // the cache. Avoiding the per-frame spread saves one full config-tree
+    // allocation in the hot loop.
+    if (
+      this.cachedBackendAdjustedConfig !== null &&
+      this.cachedBackendAdjustedConfigSource === config
+    ) {
+      return this.cachedBackendAdjustedConfig;
+    }
+
     const maxPointLights = Math.max(1, Math.round(config.webgl2.maxPointLights));
     const maxSpotLights = Math.max(0, Math.round(config.webgl2.maxSpotLights));
     const maxAreaLights = Math.max(0, Math.round(config.webgl2.maxAreaLights));
 
-    return {
+    const adjusted: RendererConfig = {
       ...config,
       lights: {
         ...config.lights,
@@ -539,6 +566,9 @@ export class RendererEngine {
         maxAreaLights: Math.min(config.lights.maxAreaLights, maxAreaLights),
       },
     };
+    this.cachedBackendAdjustedConfigSource = config;
+    this.cachedBackendAdjustedConfig = adjusted;
+    return adjusted;
   }
 
   private emitRendererInvalidation(
