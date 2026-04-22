@@ -11,12 +11,14 @@
 //      visible repeat period of the sum is much longer than any single
 //      cascade.
 //
-//   2. **Choppy displacement** is derived from the height-field gradient
-//      in the pack pass: D_x = -choppyScale · ∂h/∂x, D_z = -choppyScale ·
-//      ∂h/∂z. This sharpens crests / flattens troughs without requiring a
-//      second IFFT per cascade. Tessendorf's exact formulation uses two
-//      additional IFFTs per cascade; the gradient approximation gives
-//      visually equivalent chop at zero extra dispatch cost.
+//   2. **Choppy displacement** uses Tessendorf's exact horizontal
+//      displacement spectrum D(k) = -i·(k/|k|)·h(k), evaluated by two
+//      additional IFFTs per cascade (Dx, Dz). This produces sharper
+//      crests and wider, flatter troughs than a gradient approximation,
+//      because the spectrum-domain |k|^-1 weighting emphasises long
+//      wavelengths and the per-vertex displacement squeezes mesh
+//      vertices toward crest peaks rather than just sliding them along
+//      the local slope.
 //
 //   3. **Render stage** binds K cascade fields, plus `scene-hdr` (for
 //      refraction sampling), `scene-depth` (for depth-edge foam), and
@@ -29,9 +31,11 @@
 //        - Depth-edge foam: thin-water mask from sceneDepth comparison
 //        - Engine fog blend
 //
-// Each cascade runs the same Stockham radix-2 IFFT (16 dispatches at
-// N=256) — totalling ~50 IFFT dispatches per frame for 3 cascades plus
-// time-step + pack passes. Spectrum bake only re-runs on wind change.
+// Each cascade runs the same Stockham radix-2 IFFT three times — once
+// for height, once for Dx, once for Dz — sharing one butterfly pipeline.
+// At N=256 that's 3×16 = 48 IFFT dispatches per cascade, ~150 per frame
+// for 3 cascades plus time-step + pack passes. Spectrum bake only
+// re-runs on wind change.
 //
 // `gridResolution` (N) must be a power of two and is shared across
 // cascades. The mesh has `(N + 1)²` vertices.
@@ -87,12 +91,20 @@ export type OceanCascade = {
    * field. Typical: 1.0 for swell, 0.5 for chop, 0.25 for ripples.
    */
   weight: number;
+  /**
+   * Per-cascade wind direction offset in degrees, added to the global
+   * `windDirectionDegrees`. Splaying cascades by ±20–60° decorrelates
+   * the swell, chop, and ripple bands so wave crests cross instead of
+   * marching in lock-step — the visual difference between a single
+   * directional spectrum and a true ocean. Defaults to 0.
+   */
+  windDirectionOffsetDegrees?: number;
 };
 
 const DEFAULT_CASCADES: readonly OceanCascade[] = [
-  { tileRepeats: 4,  weight: 1.0  },
-  { tileRepeats: 20, weight: 0.5  },
-  { tileRepeats: 80, weight: 0.25 },
+  { tileRepeats: 4,  weight: 1.0,  windDirectionOffsetDegrees: 0  },
+  { tileRepeats: 20, weight: 0.5,  windDirectionOffsetDegrees: 30 },
+  { tileRepeats: 80, weight: 0.25, windDirectionOffsetDegrees: -45 },
 ];
 
 export type OceanOptions = {
@@ -240,7 +252,9 @@ struct TimeParams {
 @group(0) @binding(0) var<storage, read> h0: array<vec2f>;
 @group(0) @binding(1) var<storage, read> h0Neg: array<vec2f>;
 @group(0) @binding(2) var<storage, read_write> ht: array<vec2f>;
-@group(0) @binding(3) var<uniform> params: TimeParams;
+@group(0) @binding(3) var<storage, read_write> dxSpec: array<vec2f>;
+@group(0) @binding(4) var<storage, read_write> dzSpec: array<vec2f>;
+@group(0) @binding(5) var<uniform> params: TimeParams;
 
 @compute @workgroup_size(${WORKGROUP_SIZE}, ${WORKGROUP_SIZE})
 fn csMain(@builtin(global_invocation_id) gid: vec3u) {
@@ -258,7 +272,17 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
 
   let h0_k = h0[idx];
   let h0_nk = h0Neg[idx];
-  ht[idx] = complex_mul(h0_k, expPos) + complex_mul(h0_nk, expNeg);
+  let h = complex_mul(h0_k, expPos) + complex_mul(h0_nk, expNeg);
+  ht[idx] = h;
+
+  // Tessendorf horizontal displacement spectrum: D(k) = -i*(k/|k|)*h(k).
+  // For complex h = (re, im), -i*h = (im, -re). Multiplied by the real
+  // scalar component (kx/|k| or kz/|k|) gives the per-axis displacement
+  // spectrum. At k=0 we set the displacement to zero (constant drift).
+  let invK = select(0.0, 1.0 / kLen, kLen > 1e-6);
+  let neg_i_h = vec2f(h.y, -h.x);
+  dxSpec[idx] = neg_i_h * (kx * invK);
+  dzSpec[idx] = neg_i_h * (kz * invK);
 }
 `;
 
@@ -327,11 +351,10 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
 
 // ── Pack pass ─────────────────────────────────────────────────────────────
 //
-// Reads the cascade's final spatial-domain buffer, normalises by 1/N²,
-// computes finite-difference gradient, derives Tessendorf-style choppy
-// horizontal displacement from the gradient, applies the per-cascade
-// weight, and writes the conventional field layout consumed by the
-// render shader.
+// Reads the three cascade IFFT outputs (h, Dx, Dz), normalises by 1/N²,
+// applies the per-cascade weight + global amplitude, derives the height
+// gradient via finite differences for normal generation, and writes the
+// conventional field layout consumed by the render shader.
 //
 // Field layout per cell:
 //   field[idx*2 + 0] = vec4f(dispX, dispY, dispZ, _)
@@ -351,12 +374,14 @@ struct PackParams {
   _pad1: f32,
 };
 
-@group(0) @binding(0) var<storage, read> finalBuf: array<vec2f>;
-@group(0) @binding(1) var<storage, read_write> field: array<vec4f>;
-@group(0) @binding(2) var<uniform> params: PackParams;
+@group(0) @binding(0) var<storage, read> heightBuf: array<vec2f>;
+@group(0) @binding(1) var<storage, read> dxBuf: array<vec2f>;
+@group(0) @binding(2) var<storage, read> dzBuf: array<vec2f>;
+@group(0) @binding(3) var<storage, read_write> field: array<vec4f>;
+@group(0) @binding(4) var<uniform> params: PackParams;
 
 fn heightAt(cx: u32, cz: u32, N: u32) -> f32 {
-  return finalBuf[cz * N + cx].x * params.invN2 * params.amplitudeScale;
+  return heightBuf[cz * N + cx].x * params.invN2 * params.amplitudeScale;
 }
 
 @compute @workgroup_size(${WORKGROUP_SIZE}, ${WORKGROUP_SIZE})
@@ -381,11 +406,12 @@ fn csMain(@builtin(global_invocation_id) gid: vec3u) {
   let dHdX = (hxp - hxm) * 0.5 / params.cellSize;
   let dHdZ = (hzp - hzm) * 0.5 / params.cellSize;
 
-  // Gradient-derived choppy horizontal displacement. Tessendorf's exact
-  // formulation needs two extra IFFTs per cascade; this approximation
-  // gives a similar crest-sharpening effect for free.
-  let dispX = -params.choppyScale * dHdX;
-  let dispZ = -params.choppyScale * dHdZ;
+  // Real Tessendorf horizontal displacement (already in spatial domain
+  // post-IFFT). Negative sign matches Tessendorf's paper convention so
+  // vertices are pulled toward crests.
+  let cellLin = cz * N + cx;
+  let dispX = -dxBuf[cellLin].x * params.invN2 * params.amplitudeScale * params.choppyScale;
+  let dispZ = -dzBuf[cellLin].x * params.invN2 * params.amplitudeScale * params.choppyScale;
 
   let cellIndex = (gid.y * M + gid.x);
   field[cellIndex * 2u + 0u] = vec4f(dispX, h, dispZ, 0.0);
@@ -685,15 +711,23 @@ type CascadeGpu = {
   h0Buffer: GPUBuffer;
   h0NegBuffer: GPUBuffer;
   htBuffer: GPUBuffer;
-  pingPongBuffer: GPUBuffer;
+  htPingPongBuffer: GPUBuffer;
+  dxBuffer: GPUBuffer;
+  dxPingPongBuffer: GPUBuffer;
+  dzBuffer: GPUBuffer;
+  dzPingPongBuffer: GPUBuffer;
   fieldBuffer: GPUBuffer;
   spectrumUniformBuffer: GPUBuffer;
   timeUniformBuffer: GPUBuffer;
   packUniformBuffer: GPUBuffer;
   bakeBindGroup: GPUBindGroup;
   timeStepBindGroup: GPUBindGroup;
-  butterflyBindGroupAB: GPUBindGroup;
-  butterflyBindGroupBA: GPUBindGroup;
+  htButterflyBindGroupAB: GPUBindGroup;
+  htButterflyBindGroupBA: GPUBindGroup;
+  dxButterflyBindGroupAB: GPUBindGroup;
+  dxButterflyBindGroupBA: GPUBindGroup;
+  dzButterflyBindGroupAB: GPUBindGroup;
+  dzButterflyBindGroupBA: GPUBindGroup;
   packBindGroupFromA: GPUBindGroup;
   packBindGroupFromB: GPUBindGroup;
 };
@@ -775,6 +809,7 @@ export class Ocean {
     this.cascades = requestedCascades.map((c) => ({
       tileRepeats: Math.max(1, c.tileRepeats),
       weight: Math.max(0, c.weight),
+      windDirectionOffsetDegrees: c.windDirectionOffsetDegrees ?? 0,
     }));
 
     this.stages = [
@@ -786,7 +821,7 @@ export class Ocean {
   /** Mutate one or more spectrum / placement options. */
   setOptions(
     next: Partial<
-      Omit<OceanOptions, 'size' | 'gridResolution' | 'cascades' | 'material' | 'seed'>
+      Omit<OceanOptions, 'size' | 'gridResolution' | 'material' | 'seed'>
     > & { material?: Partial<WaterMaterial> },
   ): void {
     if (next.height !== undefined) this.heightY = next.height;
@@ -795,6 +830,19 @@ export class Ocean {
     let spectrumDirty = false;
     if (next.windDirectionDegrees !== undefined) { this.windDirectionDegrees = next.windDirectionDegrees; spectrumDirty = true; }
     if (next.windSpeed !== undefined) { this.windSpeed = next.windSpeed; spectrumDirty = true; }
+    if (next.cascades !== undefined) {
+      if (next.cascades.length !== CASCADE_COUNT) {
+        throw new Error(
+          `Ocean.setOptions: cascades must contain exactly ${CASCADE_COUNT} entries (got ${next.cascades.length}).`,
+        );
+      }
+      this.cascades = next.cascades.map((c) => ({
+        tileRepeats: Math.max(1, c.tileRepeats),
+        weight: Math.max(0, c.weight),
+        windDirectionOffsetDegrees: c.windDirectionOffsetDegrees ?? 0,
+      }));
+      spectrumDirty = true;
+    }
     if (spectrumDirty) this.spectrumDirty = true;
 
     if (next.material) {
@@ -810,7 +858,11 @@ export class Ocean {
       c.h0Buffer.destroy();
       c.h0NegBuffer.destroy();
       c.htBuffer.destroy();
-      c.pingPongBuffer.destroy();
+      c.htPingPongBuffer.destroy();
+      c.dxBuffer.destroy();
+      c.dxPingPongBuffer.destroy();
+      c.dzBuffer.destroy();
+      c.dzPingPongBuffer.destroy();
       c.fieldBuffer.destroy();
       c.spectrumUniformBuffer.destroy();
       c.timeUniformBuffer.destroy();
@@ -868,15 +920,27 @@ export class Ocean {
 
           let srcIsA = true;
           const totalPasses = this.log2N * 2;
-          for (let pi = 0; pi < totalPasses; pi += 1) {
-            const slotOffset = pi * BUTTERFLY_SLOT_BYTES;
-            const bg = srcIsA ? c.butterflyBindGroupAB : c.butterflyBindGroupBA;
-            const pass = encoder.beginComputePass({ label: `ocean-bf-${ci}-${pi}` });
-            pass.setPipeline(this.gpu.butterflyPipeline);
-            pass.setBindGroup(0, bg, [slotOffset]);
-            pass.dispatchWorkgroups(groups, groups);
-            pass.end();
-            srcIsA = !srcIsA;
+          // Run the same Stockham IFFT chain three times — once for each
+          // of the height, Dx, Dz spectra. They share the per-pass
+          // butterfly uniform slots, so srcIsA parity ends up identical
+          // across channels.
+          const channelPairs: Array<{ ab: GPUBindGroup; ba: GPUBindGroup }> = [
+            { ab: c.htButterflyBindGroupAB, ba: c.htButterflyBindGroupBA },
+            { ab: c.dxButterflyBindGroupAB, ba: c.dxButterflyBindGroupBA },
+            { ab: c.dzButterflyBindGroupAB, ba: c.dzButterflyBindGroupBA },
+          ];
+          for (const channel of channelPairs) {
+            srcIsA = true;
+            for (let pi = 0; pi < totalPasses; pi += 1) {
+              const slotOffset = pi * BUTTERFLY_SLOT_BYTES;
+              const bg = srcIsA ? channel.ab : channel.ba;
+              const pass = encoder.beginComputePass({ label: `ocean-bf-${ci}-${pi}` });
+              pass.setPipeline(this.gpu.butterflyPipeline);
+              pass.setBindGroup(0, bg, [slotOffset]);
+              pass.dispatchWorkgroups(groups, groups);
+              pass.end();
+              srcIsA = !srcIsA;
+            }
           }
 
           {
@@ -1029,7 +1093,9 @@ export class Ocean {
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 5, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
       ],
     });
     const timeStepPipeline = device.createComputePipeline({
@@ -1070,8 +1136,10 @@ export class Ocean {
       label: 'ocean-pack-bgl',
       entries: [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
-        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
       ],
     });
     const packPipeline = device.createComputePipeline({
@@ -1096,7 +1164,11 @@ export class Ocean {
       const h0Buffer = device.createBuffer({ label: `ocean-h0-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
       const h0NegBuffer = device.createBuffer({ label: `ocean-h0-neg-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
       const htBuffer = device.createBuffer({ label: `ocean-ht-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
-      const pingPongBuffer = device.createBuffer({ label: `ocean-pingpong-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const htPingPongBuffer = device.createBuffer({ label: `ocean-ht-pp-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const dxBuffer = device.createBuffer({ label: `ocean-dx-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const dxPingPongBuffer = device.createBuffer({ label: `ocean-dx-pp-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const dzBuffer = device.createBuffer({ label: `ocean-dz-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const dzPingPongBuffer = device.createBuffer({ label: `ocean-dz-pp-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
       const fieldBuffer = device.createBuffer({
         label: `ocean-field-${ci}`,
         size: fieldCells * FIELD_FLOATS_PER_CELL * 4,
@@ -1134,51 +1206,68 @@ export class Ocean {
           { binding: 0, resource: { buffer: h0Buffer } },
           { binding: 1, resource: { buffer: h0NegBuffer } },
           { binding: 2, resource: { buffer: htBuffer } },
-          { binding: 3, resource: { buffer: timeUniformBuffer } },
+          { binding: 3, resource: { buffer: dxBuffer } },
+          { binding: 4, resource: { buffer: dzBuffer } },
+          { binding: 5, resource: { buffer: timeUniformBuffer } },
         ],
       });
-      const butterflyBindGroupAB = device.createBindGroup({
-        label: `ocean-butterfly-bg-AB-${ci}`,
-        layout: butterflyLayout,
-        entries: [
-          { binding: 0, resource: { buffer: htBuffer } },
-          { binding: 1, resource: { buffer: pingPongBuffer } },
-          { binding: 2, resource: { buffer: butterflyUniformBuffer, size: 16 } },
-        ],
+      const makeBfPair = (a: GPUBuffer, b: GPUBuffer, label: string) => ({
+        ab: device.createBindGroup({
+          label: `ocean-bf-${label}-AB-${ci}`,
+          layout: butterflyLayout,
+          entries: [
+            { binding: 0, resource: { buffer: a } },
+            { binding: 1, resource: { buffer: b } },
+            { binding: 2, resource: { buffer: butterflyUniformBuffer, size: 16 } },
+          ],
+        }),
+        ba: device.createBindGroup({
+          label: `ocean-bf-${label}-BA-${ci}`,
+          layout: butterflyLayout,
+          entries: [
+            { binding: 0, resource: { buffer: b } },
+            { binding: 1, resource: { buffer: a } },
+            { binding: 2, resource: { buffer: butterflyUniformBuffer, size: 16 } },
+          ],
+        }),
       });
-      const butterflyBindGroupBA = device.createBindGroup({
-        label: `ocean-butterfly-bg-BA-${ci}`,
-        layout: butterflyLayout,
-        entries: [
-          { binding: 0, resource: { buffer: pingPongBuffer } },
-          { binding: 1, resource: { buffer: htBuffer } },
-          { binding: 2, resource: { buffer: butterflyUniformBuffer, size: 16 } },
-        ],
-      });
+      const htBfPair = makeBfPair(htBuffer, htPingPongBuffer, 'h');
+      const dxBfPair = makeBfPair(dxBuffer, dxPingPongBuffer, 'dx');
+      const dzBfPair = makeBfPair(dzBuffer, dzPingPongBuffer, 'dz');
       const packBindGroupFromA = device.createBindGroup({
         label: `ocean-pack-bg-A-${ci}`,
         layout: packLayout,
         entries: [
           { binding: 0, resource: { buffer: htBuffer } },
-          { binding: 1, resource: { buffer: fieldBuffer } },
-          { binding: 2, resource: { buffer: packUniformBuffer } },
+          { binding: 1, resource: { buffer: dxBuffer } },
+          { binding: 2, resource: { buffer: dzBuffer } },
+          { binding: 3, resource: { buffer: fieldBuffer } },
+          { binding: 4, resource: { buffer: packUniformBuffer } },
         ],
       });
       const packBindGroupFromB = device.createBindGroup({
         label: `ocean-pack-bg-B-${ci}`,
         layout: packLayout,
         entries: [
-          { binding: 0, resource: { buffer: pingPongBuffer } },
-          { binding: 1, resource: { buffer: fieldBuffer } },
-          { binding: 2, resource: { buffer: packUniformBuffer } },
+          { binding: 0, resource: { buffer: htPingPongBuffer } },
+          { binding: 1, resource: { buffer: dxPingPongBuffer } },
+          { binding: 2, resource: { buffer: dzPingPongBuffer } },
+          { binding: 3, resource: { buffer: fieldBuffer } },
+          { binding: 4, resource: { buffer: packUniformBuffer } },
         ],
       });
 
       cascades.push({
-        h0Buffer, h0NegBuffer, htBuffer, pingPongBuffer, fieldBuffer,
+        h0Buffer, h0NegBuffer,
+        htBuffer, htPingPongBuffer,
+        dxBuffer, dxPingPongBuffer,
+        dzBuffer, dzPingPongBuffer,
+        fieldBuffer,
         spectrumUniformBuffer, timeUniformBuffer, packUniformBuffer,
         bakeBindGroup, timeStepBindGroup,
-        butterflyBindGroupAB, butterflyBindGroupBA,
+        htButterflyBindGroupAB: htBfPair.ab, htButterflyBindGroupBA: htBfPair.ba,
+        dxButterflyBindGroupAB: dxBfPair.ab, dxButterflyBindGroupBA: dxBfPair.ba,
+        dzButterflyBindGroupAB: dzBfPair.ab, dzButterflyBindGroupBA: dzBfPair.ba,
         packBindGroupFromA, packBindGroupFromB,
       });
     }
@@ -1324,7 +1413,8 @@ export class Ocean {
   private uploadSpectrumUniforms(cascadeIdx: number): void {
     if (!this.gpu) return;
     const c = this.cascades[cascadeIdx];
-    const windRad = (this.windDirectionDegrees * Math.PI) / 180;
+    const cascadeDeg = this.windDirectionDegrees + (c.windDirectionOffsetDegrees ?? 0);
+    const windRad = (cascadeDeg * Math.PI) / 180;
     const windDirX = Math.cos(windRad);
     const windDirZ = Math.sin(windRad);
     const spectrumSize = this.size / c.tileRepeats;

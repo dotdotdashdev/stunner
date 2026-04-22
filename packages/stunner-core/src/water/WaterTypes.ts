@@ -98,7 +98,7 @@ export const createDefaultWaterMaterial = (
   reflectionTint: [1, 1, 1],
   sssStrength: 0.5,
   sssColor: [0.05, 0.45, 0.35],
-  foamStrength: 1.0,
+  foamStrength: 0.35,
   foamThickness: 1.5,
   foamColor: [1, 1, 1],
   choppyScale: 0.7,
