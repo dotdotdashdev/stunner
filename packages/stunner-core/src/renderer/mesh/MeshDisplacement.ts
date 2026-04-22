@@ -6,7 +6,7 @@ const F32_PER_VERTEX = VERTEX_STRIDE_BYTES / 4; // 12
 /**
  * Engine-level displacement / tessellation utilities.
  *
- * WebGPU and WebGL2 do not expose hardware tessellation, and bolting
+ * WebGPU does not expose hardware tessellation, and bolting
  * vertex-stage texture displacement onto the deferred g-buffer pipeline
  * would still leave the shadow pass reading the original (non-displaced)
  * geometry. Subdividing on the CPU and baking the displacement into the

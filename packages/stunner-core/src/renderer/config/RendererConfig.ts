@@ -148,14 +148,6 @@ export type ReflectionsConfig = {
   edgeFadeStart: number;
   edgeFadeEnd: number;
 };
-export type WebGl2Config = {
-  renderScale: number;
-  maxTextureUnits: number;
-  deferredMrtEnabled: boolean;
-  maxPointLights: number;
-  maxSpotLights: number;
-  maxAreaLights: number;
-};
 export type FogConfig = {
   enabled: boolean;
   color: [number, number, number];
@@ -206,7 +198,6 @@ export type RendererConfig = {
   motionBlur: MotionBlurConfig;
   reflections: ReflectionsConfig;
   antiAliasing: AntiAliasingConfig;
-  webgl2: WebGl2Config;
   fog: FogConfig;
   environment: EnvironmentConfig;
   globalIllumination: GlobalIlluminationConfig;
@@ -247,7 +238,6 @@ const ARTISTIC_BASE_CONFIG: Pick<
   | 'motionBlur'
   | 'reflections'
   | 'antiAliasing'
-  | 'webgl2'
   | 'fog'
   | 'environment'
 > = {
@@ -324,14 +314,6 @@ const ARTISTIC_BASE_CONFIG: Pick<
     mode: 'fxaa',
     webgpuMsaaSamples: 1,
   },
-  webgl2: {
-    renderScale: 0.5,
-    maxTextureUnits: 16,
-    deferredMrtEnabled: true,
-    maxPointLights: 256,
-    maxSpotLights: 128,
-    maxAreaLights: 16,
-  },
   fog: {
     enabled: true,
     color: [0.08, 0.12, 0.14],
@@ -397,7 +379,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
-    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
@@ -464,7 +445,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
-    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
@@ -531,7 +511,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
-    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
@@ -598,7 +577,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
-    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {

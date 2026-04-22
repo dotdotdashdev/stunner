@@ -60,12 +60,6 @@ export {
 } from './renderer/RendererEngine';
 
 export {
-  type WebGl2InjectionPoint,
-  type WebGl2InjectionContext,
-  type WebGl2InjectionStage,
-} from './renderer/webgl2/WebGl2DeferredPipeline';
-
-export {
   createSkySphere,
   type SkySphereOptions,
   type SkyTint,
@@ -96,7 +90,6 @@ export {
 export {
   DEBUG_VIEWS,
   WEBGPU_DEBUG_VIEWS,
-  WEBGL2_DEBUG_VIEWS,
   getDebugViewsForBackend,
   QUALITY_PRESETS,
   createDefaultRuntimeToggles,
@@ -104,6 +97,5 @@ export {
   type DebugView,
   type RuntimeDebugBackend,
   type WebGpuDebugView,
-  type WebGl2DebugView,
   type RuntimeFeatureToggles,
 } from './renderer/debug/RuntimeControls';

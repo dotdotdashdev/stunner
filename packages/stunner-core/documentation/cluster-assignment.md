@@ -22,5 +22,4 @@ Agent target: assign lights to cluster depth bands and produce compact index buf
 
 ## Backend usage
 
-- **WebGL2**: `LightingPass` calls `assignLightsToClusters` with FOV projection parameters each frame.
 - **WebGPU**: `WebGpuPostGraph.buildClusteredLightingData()` transforms scene lights to view space and calls `assignLightsToClusters` with `zPolicy: 'hybrid-log'`, `tanHalfFovX`, and `tanHalfFovY`. Results are packed into `Uint32Array` cluster records (offset/count pairs matching the WGSL `array<vec2u>` layout) and uploaded as storage buffers.

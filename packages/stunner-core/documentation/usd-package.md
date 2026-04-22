@@ -83,37 +83,24 @@ The demo examples resolve these to blob URLs before applying the scene; see
 | `UsdGeomBasisCurves`     | Partial  | Linear curves tessellated as ribbons; cubic approximated.|
 | `UsdGeomCamera`          | Full     | Perspective + orthographic; aperture metadata preserved. |
 | `UsdLuxDistantLight`     | Full     | → `directional`.                                         |
-| `UsdLuxSphereLight`      | Full     | → `point` (radius preserved on WebGPU only).             |
+| `UsdLuxSphereLight`      | Full     | → `point` (radius preserved).                          |
 | `UsdLuxRectLight`        | Full     | → `area`, `shape: 'rect'`.                               |
 | `UsdLuxDiskLight`        | Full     | → `area`, `shape: 'disk'`.                               |
-| `UsdLuxCylinderLight`    | Full WGPU| → `area`, `shape: 'cylinder'`. WebGL2 falls back to a    |
-|                          |          | capsule of point lights.                                 |
+| `UsdLuxCylinderLight`    | Full     | → `area`, `shape: 'cylinder'`.                           |
 | `UsdLuxDomeLight`        | Full     | → `RenderScene.environment` IBL.                         |
 | `UsdShadeMaterial`       | Full     | Resolved via `material:binding` + variants.              |
 | `UsdPreviewSurface`      | Full     | PBR base/metallic/roughness/normal/emissive/AO/opacity.  |
 | `UsdUVTexture`           | Full     | Authored sampler config + `st` transform respected.      |
 | `UsdSkelSkeleton`        | Full     | Rest pose + joint hierarchy → `SkelData`.                |
-| `UsdSkelBlendShape`      | Partial  | Targets uploaded; WebGPU runs morph compute, WebGL2      |
-|                          |          | recomputes weighted vertices on the CPU.                 |
+| `UsdSkelBlendShape`      | Full     | Targets uploaded; WebGPU runs morph compute.             |
 | Time-sampled attributes  | Partial  | Stepped + linear interpolation; no Hermite tangents.     |
 
-## Limitations Matrix (WebGPU vs WebGL2)
+## Limitations
 
-| Feature                     | WebGPU                       | WebGL2                                   |
-| --------------------------- | ---------------------------- | ---------------------------------------- |
-| Cylinder lights             | Native area-light shape      | Capsule of point lights (visual approx.) |
-| Sheen (UsdPreviewSurface)   | Approximated via clearcoat   | Approximated via clearcoat               |
-| Subdivision surfaces        | Not evaluated (base mesh)    | Not evaluated (base mesh)                |
-| Volumes / OpenVDB           | Unsupported                  | Unsupported                              |
-| Displacement                | Unsupported                  | Unsupported                              |
-| Morph targets (BlendShape)  | GPU compute                  | CPU re-upload per frame                  |
-| BasisCurves cubic           | Tessellated ribbons          | Tessellated ribbons (dense curves slow)  |
-| Dome light IBL              | Full prefilter               | Simplified mip chain                     |
-| Sphere light radius         | Honored                      | Treated as point                         |
-
-Hard exclusions (both backends): NURBS patches, OpenVDB volumes, Hydra render
+Hard exclusions: NURBS patches, OpenVDB volumes, Hydra render
 delegates, USD physics schemas, MaterialX nodes outside the
-`UsdPreviewSurface` graph.
+`UsdPreviewSurface` graph. Subdivision surfaces are evaluated as their base
+mesh and displacement is unsupported.
 
 ## Demo Pointers
 
@@ -125,7 +112,7 @@ The USD demo is split into three sibling examples in `stunner-demo/src/examples/
 
 Shared helpers (USD-texture materialisation, scene cloning, reflection-probe utilities) live in `stunner-demo/src/examples/usd/shared.ts`.
 
-Switch examples from the example dropdown HUD. Settings auto-load from per-example files: `stunner-demo/public/settings/porsche.{webgpu,webgl2}.json`, `train.{webgpu,webgl2}.json`, `city.{webgpu,webgl2}.json`.
+Switch examples from the example dropdown HUD. Settings auto-load from per-example files: `stunner-demo/public/settings/porsche.json`, `train.json`, `city.json`.
 
 Assets without authored `UsdLux` lights fall back to the renderer's default
 directional key so they remain visible. Production consumers should author

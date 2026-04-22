@@ -1,7 +1,6 @@
 import { createRendererConfig, type RendererConfig } from './config/RendererConfig';
 import { Camera } from '../camera/Camera';
 import { RendererMetricsStore, type FrameMetrics } from './metrics/RendererMetrics';
-import { WebGl2DeferredPipeline, type WebGl2InjectionStage } from './webgl2/WebGl2DeferredPipeline';
 import {
   WebGpuPostGraph,
   type WebGpuPostGraphShaderOverrides,
@@ -9,9 +8,7 @@ import {
   type WebGpuStageFailurePolicy,
 } from './post/WebGpuPostGraph';
 import type { RenderScene } from './mesh/SceneTypes';
-import type { PbrMaterial } from './mesh/MaterialTypes';
-import type { MeshGeometry } from './mesh/MeshTypes';
-export type RenderBackend = 'webgpu' | 'webgl2';
+export type RenderBackend = 'webgpu';
 
 export type RendererFrameHookContext = {
   backend: RenderBackend;
@@ -60,8 +57,6 @@ type GpuContext = {
 
 export type RendererEngineOptions = {
   webGpuOnly?: boolean;
-  webGl2Only?: boolean;
-  preferredBackend?: RenderBackend;
   onBackendChanged?: (backend: RenderBackend) => void;
   onRendererInvalidated?: (event: RendererInvalidationEvent) => void;
   webGpuShaderOverrides?: WebGpuPostGraphShaderOverrides;
@@ -70,21 +65,15 @@ export type RendererEngineOptions = {
   webGpuStageFailurePolicy?: WebGpuStageFailurePolicy;
   webGpuStageCpuBudgetMs?: number;
   webGpuWarnOnExternalLayoutMismatch?: boolean;
-  webGl2Stages?: WebGl2InjectionStage[];
 };
 
 export class RendererEngine {
   private static readonly RENDER_TARGET_INVALIDATION_THROTTLE_MS = 250;
-  private static readonly ESTIMATED_TEXTURE_BYTES_PER_ASSET = 1024 * 1024 * 4;
-  private static readonly ESTIMATED_PIPELINE_BASE_BYTES = 2 * 1024 * 1024;
-  private static readonly ESTIMATED_PIPELINE_INSTANCING_BYTES = 1024 * 1024;
-  private static readonly ESTIMATED_PIPELINE_RIGGED_BYTES = 1024 * 1024;
   private readonly canvas: HTMLCanvasElement;
   private readonly camera: Camera;
   private config: RendererConfig;
   private backend: RenderBackend | null = null;
   private gpu: GpuContext | null = null;
-  private gl: WebGL2RenderingContext | null = null;
   private running = false;
   private animationFrameId = 0;
   private startTime = 0;
@@ -93,7 +82,6 @@ export class RendererEngine {
   private readonly metrics = new RendererMetricsStore();
   private scene: RenderScene | null = null;
   private webGpuPostGraph: WebGpuPostGraph | null = null;
-  private webGl2DeferredPipeline: WebGl2DeferredPipeline | null = null;
   private lastTimestamp = 0;
   private readonly options: RendererEngineOptions;
   private readonly frameHooks: RendererFrameHooks;
@@ -101,18 +89,6 @@ export class RendererEngine {
   private invalidationGeneration = 0;
   private lastRenderTargetInvalidationTimeMs = -Infinity;
   private deviceGeneration = 0;
-  private cachedBackendAdjustedConfig: RendererConfig | null = null;
-  private cachedBackendAdjustedConfigSource: RendererConfig | null = null;
-  private readonly handleContextLost = (event: Event): void => {
-    event.preventDefault();
-    console.warn('[RendererEngine] WebGL2 context lost.');
-    if (this.backend === 'webgl2') {
-      this.emitRendererInvalidation('context-lost', 'webgl2', true);
-    }
-  };
-  private readonly handleContextRestored = (): void => {
-    console.info('[RendererEngine] WebGL2 context restored.');
-  };
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -128,8 +104,6 @@ export class RendererEngine {
   }
   updateConfig(config: RendererConfig): void {
     this.config = config;
-    this.cachedBackendAdjustedConfig = null;
-    this.cachedBackendAdjustedConfigSource = null;
   }
   setScene(scene: RenderScene): void {
     this.scene = scene;
@@ -146,9 +120,6 @@ export class RendererEngine {
   getDynamicGpuMemoryUsageBytes(): number | null {
     if (this.backend === 'webgpu' && this.webGpuPostGraph) {
       return this.webGpuPostGraph.getDynamicGpuMemoryUsageBytes();
-    }
-    if (this.backend === 'webgl2') {
-      return this.estimateWebGl2DynamicGpuMemoryUsageBytes(this.scene);
     }
     return null;
   }
@@ -179,7 +150,7 @@ export class RendererEngine {
     this.frameIndex = 0;
     this.observeResize();
     this.resize();
-    if (this.backend === 'webgpu' && this.gpu) {
+    if (this.gpu) {
       this.webGpuPostGraph = new WebGpuPostGraph(
         this.gpu.device,
         this.gpu.context,
@@ -200,13 +171,6 @@ export class RendererEngine {
       if (this.scene) {
         this.webGpuPostGraph.setScene(this.scene);
       }
-      this.webGl2DeferredPipeline = null;
-    } else {
-      this.webGpuPostGraph = null;
-      this.webGl2DeferredPipeline = this.gl
-        ? new WebGl2DeferredPipeline(this.gl, this.camera, this.options.webGl2Stages)
-        : null;
-      this.webGl2DeferredPipeline?.resize(this.canvas.width, this.canvas.height);
     }
     this.animationFrameId = requestAnimationFrame(this.loop);
     return this.backend;
@@ -224,16 +188,9 @@ export class RendererEngine {
     // Bump the device generation so any in-flight device.lost promise
     // captured against the previous device is ignored when it resolves.
     this.deviceGeneration += 1;
-    this.cachedBackendAdjustedConfig = null;
-    this.cachedBackendAdjustedConfigSource = null;
-    this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
-    this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.gpu = null;
-    this.gl = null;
     this.webGpuPostGraph?.dispose();
     this.webGpuPostGraph = null;
-    this.webGl2DeferredPipeline?.dispose();
-    this.webGl2DeferredPipeline = null;
     this.backend = null;
   }
   private async initializeBackend(): Promise<boolean> {
@@ -334,14 +291,8 @@ export class RendererEngine {
     }
     this.canvas.width = width;
     this.canvas.height = height;
-    if (this.gl) {
-      this.gl.viewport(0, 0, width, height);
-    }
     if (this.webGpuPostGraph) {
       this.webGpuPostGraph.resize(width, height);
-    }
-    if (this.webGl2DeferredPipeline) {
-      this.webGl2DeferredPipeline.resize(width, height);
     }
     const backend = this.backend;
     if (!backend) {
@@ -435,74 +386,10 @@ export class RendererEngine {
     console.warn(`RendererEngine ${phase} hook failed.`, error);
   }
   private drawFrame(timeSeconds: number, deltaTimeMs: number): FrameMetrics['passTimings'] {
-    const effectiveConfig = this.getBackendAdjustedConfig(this.config);
-
     if (this.backend === 'webgpu' && this.webGpuPostGraph) {
-      return this.webGpuPostGraph.render(effectiveConfig, timeSeconds, deltaTimeMs, this.frameIndex);
-    }
-    if (this.backend === 'webgl2' && this.gl) {
-      if (this.webGl2DeferredPipeline) {
-        try {
-          return this.webGl2DeferredPipeline.render(
-            this.scene,
-            effectiveConfig,
-            timeSeconds,
-            deltaTimeMs,
-            this.frameIndex,
-          );
-        } catch (error: unknown) {
-          console.warn('[RendererEngine] WebGL2 deferred pipeline failed; falling back to clear path.', error);
-        }
-      }
-
-      const clearStart = performance.now();
-      const clearColor = effectiveConfig.environment.skyEnabled
-        ? effectiveConfig.environment.skyColorAboveHorizon
-        : ([0, 0, 0] as [number, number, number]);
-      this.gl.clearColor(clearColor[0], clearColor[1], clearColor[2], 1);
-      this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-      return [
-        {
-        passName: 'final-clear',
-        cpuTimeMs: performance.now() - clearStart,
-        },
-      ];
+      return this.webGpuPostGraph.render(this.config, timeSeconds, deltaTimeMs, this.frameIndex);
     }
     return [];
-  }
-
-  private getBackendAdjustedConfig(config: RendererConfig): RendererConfig {
-    if (this.backend !== 'webgl2') {
-      return config;
-    }
-
-    // Cache the adjusted config: the WebGL2 light caps are static after init
-    // and the only path that mutates `this.config` (`updateConfig`) clears
-    // the cache. Avoiding the per-frame spread saves one full config-tree
-    // allocation in the hot loop.
-    if (
-      this.cachedBackendAdjustedConfig !== null &&
-      this.cachedBackendAdjustedConfigSource === config
-    ) {
-      return this.cachedBackendAdjustedConfig;
-    }
-
-    const maxPointLights = Math.max(1, Math.round(config.webgl2.maxPointLights));
-    const maxSpotLights = Math.max(0, Math.round(config.webgl2.maxSpotLights));
-    const maxAreaLights = Math.max(0, Math.round(config.webgl2.maxAreaLights));
-
-    const adjusted: RendererConfig = {
-      ...config,
-      lights: {
-        ...config.lights,
-        maxPointLights: Math.min(config.lights.maxPointLights, maxPointLights),
-        maxSpotLights: Math.min(config.lights.maxSpotLights, maxSpotLights),
-        maxAreaLights: Math.min(config.lights.maxAreaLights, maxAreaLights),
-      },
-    };
-    this.cachedBackendAdjustedConfigSource = config;
-    this.cachedBackendAdjustedConfig = adjusted;
-    return adjusted;
   }
 
   private emitRendererInvalidation(
@@ -519,98 +406,6 @@ export class RendererEngine {
       requiresSceneReinit,
       detail,
     });
-  }
-
-  private estimateWebGl2DynamicGpuMemoryUsageBytes(scene: RenderScene | null): number {
-    if (!scene) {
-      return 0;
-    }
-
-    const uniqueGeometries = new Set<MeshGeometry>();
-    const uniqueMaterials = new Set<PbrMaterial>();
-    const uniqueTextureUrls = new Set<string>();
-    let instanceBytes = 0;
-    let hasInstancing = false;
-    let hasRiggedGeometry = false;
-
-    const resolveTextureUrl = (material: PbrMaterial, slot: keyof PbrMaterial['textures']): string | undefined => {
-      const textureId = material.textureIds?.[slot];
-      if (textureId) {
-        const resolvedFromLibrary = scene.textureLibrary?.[textureId];
-        if (resolvedFromLibrary) {
-          return resolvedFromLibrary;
-        }
-      }
-      return material.textures[slot];
-    };
-
-    const collectMaterial = (material: PbrMaterial): void => {
-      uniqueMaterials.add(material);
-      const slots: Array<keyof PbrMaterial['textures']> = [
-        'baseColor', 'orm', 'ao', 'rm', 'roughness', 'metallic', 'anisotropy', 'normal', 'emissive',
-      ];
-      for (const slot of slots) {
-        const url = resolveTextureUrl(material, slot);
-        if (url) {
-          uniqueTextureUrls.add(url);
-        }
-      }
-      const baseColorArrayId = material.textureArrayIds?.baseColor;
-      if (baseColorArrayId) {
-        const urls = scene.textureArrayLibrary?.[baseColorArrayId] ?? [];
-        for (const url of urls) {
-          if (url) {
-            uniqueTextureUrls.add(url);
-          }
-        }
-      }
-    };
-
-    for (const mesh of scene.meshes) {
-      uniqueGeometries.add(mesh.geometry);
-      collectMaterial(mesh.material);
-      if (mesh.geometry.skinning) {
-        hasRiggedGeometry = true;
-      }
-    }
-
-    for (const mesh of scene.instancedMeshes ?? []) {
-      uniqueGeometries.add(mesh.geometry);
-      collectMaterial(mesh.material);
-      for (const material of mesh.instanceMaterials ?? []) {
-        collectMaterial(material);
-      }
-      if (mesh.geometry.skinning) {
-        hasRiggedGeometry = true;
-      }
-      hasInstancing = true;
-      instanceBytes += mesh.instanceTransforms.length * 16 * 4;
-      instanceBytes += (mesh.instanceCustomData?.custom0?.length ?? 0) * 4 * 4;
-      instanceBytes += (mesh.instanceCustomData?.custom1?.length ?? 0) * 4 * 4;
-      instanceBytes += (mesh.instanceMaterialIndices?.length ?? 0) * 4;
-    }
-
-    let geometryBytes = 0;
-    for (const geometry of uniqueGeometries) {
-      geometryBytes += geometry.vertices.byteLength;
-      geometryBytes += geometry.indices.byteLength;
-      if (geometry.skinning) {
-        geometryBytes += geometry.skinning.jointIndices.byteLength;
-        geometryBytes += geometry.skinning.jointWeights.byteLength;
-      }
-    }
-
-    const materialBytes = uniqueMaterials.size * 256;
-    const textureBytes = uniqueTextureUrls.size * RendererEngine.ESTIMATED_TEXTURE_BYTES_PER_ASSET;
-    let pipelineBytes = RendererEngine.ESTIMATED_PIPELINE_BASE_BYTES;
-    if (hasInstancing) {
-      pipelineBytes += RendererEngine.ESTIMATED_PIPELINE_INSTANCING_BYTES;
-    }
-    if (hasRiggedGeometry) {
-      pipelineBytes += RendererEngine.ESTIMATED_PIPELINE_RIGGED_BYTES;
-    }
-
-    return geometryBytes + materialBytes + textureBytes + instanceBytes + pipelineBytes;
   }
 
 }

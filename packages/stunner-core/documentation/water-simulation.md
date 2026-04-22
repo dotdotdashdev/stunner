@@ -189,7 +189,7 @@ Defined in `WaterTypes.ts`. All linear-space.
 
 ## Limitations
 
-- **WebGPU only.** No WebGL2 fallback. The renderer's WebGPU MSAA is
+- **WebGPU only.** The renderer's WebGPU MSAA is
   fixed at `1x` (see `anti-aliasing.md`); the previous 4x option was
   removed because the multisampled depth target it required prevented
   the water pass from sampling `scene-depth`.

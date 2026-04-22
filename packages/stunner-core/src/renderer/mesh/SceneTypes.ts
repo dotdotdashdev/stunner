@@ -162,9 +162,6 @@ export type RenderScene = {
    * Optional equirectangular environment map used by reflection lookups when
    * a reflected ray escapes the on-screen reflection probe / SSR coverage.
    * The texture is resolved through `textureLibrary`.
-   *
-   * Only the WebGPU pipeline currently consumes this; WebGL2 falls back to
-   * its existing procedural sky.
    */
   environmentMap?: {
     /** Texture id registered in `textureLibrary`. Must be an equirectangular panorama. */
@@ -173,7 +170,7 @@ export type RenderScene = {
     intensity?: number;
   };
   /**
-   * Optional local reflection probes used by the WebGL2 deferred fallback reflection pass.
+   * Optional local reflection probes consumed by the reflection composite.
    */
   reflectionProbes?: {
     position: [number, number, number];
@@ -182,7 +179,7 @@ export type RenderScene = {
     tint?: [number, number, number];
   }[];
   /**
-   * Optional planar reflection descriptors used by the WebGL2 deferred fallback reflection pass.
+   * Optional planar reflection descriptors consumed by the reflection composite.
    * Plane equation is dot(normal, worldPosition) + offset = 0.
    */
   planarReflections?: {

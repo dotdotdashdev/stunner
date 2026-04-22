@@ -16,6 +16,5 @@ Agent target: understand the CPU-side post graph reference flow and where it is 
 ## Scope notes
 
 - This is not the WebGPU render-pass implementation.
-- This graph is not wired into `RendererEngine` runtime execution for either backend.
+- This graph is not wired into `RendererEngine` runtime execution.
 - WebGPU production path is implemented in `WebGpuPostGraph.ts`.
-- WebGL2 runtime path is implemented in `webgl2/WebGl2DeferredPipeline.ts`.

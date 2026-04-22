@@ -34,8 +34,6 @@ When a stage rewrites a post-process resource it should also update the resource
 ## Agent guidance
 
 - Keep compute ownership external; renderer should consume, not own, simulation semantics.
-- `gpuExternal` integration is WebGPU-only. WebGL2 fallback does not support compute stages or external GPU-driven draw sources.
-- When a feature request depends on compute, implement a WebGPU-first path and a separate CPU-backed fallback for WebGL2, and document expected visual/performance degradation.
 
 ## GPU state reinit on invalidation
 

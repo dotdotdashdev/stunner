@@ -6,10 +6,6 @@ Agent target: understand global anti-aliasing controls, backend behavior, and wh
 
 - `packages/stunner-core/src/renderer/config/RendererConfig.ts`
 - `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts`
-- `packages/stunner-core/src/renderer/webgl2/passes/AntiAliasingPass.ts`
-- `packages/stunner-core/src/renderer/webgl2/shaders/fxaa.frag.glsl.ts`
-- `packages/stunner-core/src/renderer/webgl2/shaders/smaa.frag.glsl.ts`
-- `packages/stunner-core/src/renderer/webgl2/WebGl2DeferredPipeline.ts`
 - `packages/stunner-react/src/hud/RendererHud.tsx`
 
 ## Config surface
@@ -35,18 +31,7 @@ Default preset behavior:
 - `'fxaa'`
 - `'smaa'`
 
-## Where anti-aliasing runs (backend behavior)
-
-### WebGL2 deferred fallback
-
-- Anti-aliasing is part of the WebGL2 deferred fallback path.
-- The pass runs after `CompositePass` and before final backbuffer presentation.
-- It operates on the current post-stack texture and writes to an internal AA target texture.
-
-Pipeline integration details:
-
-- Entry condition: `config.antiAliasing.mode !== 'none'`.
-- Runtime timing label is `webgl2-fxaa` for FXAA and `webgl2-smaa` for SMAA.
+## Where anti-aliasing runs
 
 ### WebGPU production path
 
@@ -90,7 +75,7 @@ Stunner's current SMAA mode is a single-pass, SMAA-style morphological edge blen
 Important scope note:
 
 - This is not the full canonical SMAA 1x three-stage pipeline (edge detection, blend weights with area/search textures, neighborhood blending).
-- It is an internal single-pass approximation designed for the WebGL2 fallback stack.
+- It is an internal single-pass approximation.
 
 WebGPU uses the same single-pass SMAA-style approximation philosophy.
 

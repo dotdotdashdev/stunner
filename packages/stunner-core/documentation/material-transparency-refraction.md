@@ -4,8 +4,7 @@ Agent target: configure physically plausible glass-like surfaces using the exist
 
 ## Backend scope
 
-- WebGPU path: supports probe/planar reflection-assisted refraction workflows described below.
-- WebGL2 deferred path: uses probe/planar reflection fallback with transparent alpha + Fresnel refraction tuning.
+- WebGPU is the only backend. Probe/planar reflection-assisted refraction workflows described below run on the WebGPU post graph.
 
 ## Source of truth
 
@@ -45,7 +44,7 @@ Use these `PbrMaterial` fields for transparent dielectric behavior:
   - `refractionStrength` in `1.0 - 1.4`
 - Increase `refractionSteps` when background detail pops or breaks on curved surfaces.
 - Increase `refractionDepthBias` slightly if refraction misses the expected background.
-- Tune `reflections.edgeFadeStart` / `reflections.edgeFadeEnd` (renderer config) to smooth gray seams near frame boundaries on reflective/transmissive surfaces. Values are normalized border distance in `[0, 1]` (`0` = border, `1` = center). A practical starting point is `edgeFadeStart: 0.05` and `edgeFadeEnd: 0.2`. These controls now affect both WebGPU reflection compositing and WebGL2 probe/planar reflection compositing.
+- Tune `reflections.edgeFadeStart` / `reflections.edgeFadeEnd` (renderer config) to smooth gray seams near frame boundaries on reflective/transmissive surfaces. Values are normalized border distance in `[0, 1]` (`0` = border, `1` = center). A practical starting point is `edgeFadeStart: 0.05` and `edgeFadeEnd: 0.2`.
 
 ## Troubleshooting notes (current engine behavior)
 

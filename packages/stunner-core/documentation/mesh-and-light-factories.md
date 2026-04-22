@@ -117,7 +117,7 @@ Counts are clamped to configured maximums.
 - `'point'`
 - `'spot'`
 - `'directional'`
-- `'area'` with `shape: AreaLightShape` (`'rect' | 'disc' | 'cylinder'`); `cylinder` requires a `length` along `direction`. WebGL2 falls back to a capsule of point lights for `'cylinder'`.
+- `'area'` with `shape: AreaLightShape` (`'rect' | 'disc' | 'cylinder'`); `cylinder` requires a `length` along `direction`.
 - `'dome'` — image-based environment lighting. Authored by USD `UsdLuxDomeLight` and surfaced as `RenderScene.environment` (a `SceneEnvironment` record), not as an entry in `RenderScene.lights`. See `sky-and-environment.md`.
 
 Current internal request counts in `createExampleLights(config)`:

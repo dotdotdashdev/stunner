@@ -15,7 +15,6 @@ import {
   type ReflectionsConfig,
   type ShadowConfig,
   type VisibilityConfig,
-  type WebGl2Config,
 } from '@stunner/core/renderer/config/RendererConfig';
 import { DEBUG_VIEWS, type DebugView } from '@stunner/core/renderer/debug/RuntimeControls';
 
@@ -64,7 +63,6 @@ export type PanelSettings = {
   environment: EnvironmentConfig;
   globalIllumination: GlobalIlluminationConfig;
   visibility: VisibilityConfig;
-  webgl2: WebGl2Config;
 };
 
 export type SettingsPayload = {
@@ -166,9 +164,6 @@ export const createDefaultPanelSettings = (): PanelSettings => {
     },
     visibility: {
       ...base.visibility,
-    },
-    webgl2: {
-      ...base.webgl2,
     },
   };
 };
