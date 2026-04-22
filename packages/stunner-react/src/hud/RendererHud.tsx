@@ -967,41 +967,17 @@ export const RendererHud = ({
       return response.json() as Promise<Partial<SettingsPayload>>;
     };
 
-    const toFallbackUrl = (url: string): string | null => {
-      const [path, query] = url.split('?');
-      const fallbackPath = path.replace(/\.(webgpu|webgl2)\.json$/i, '.json');
-      if (fallbackPath === path) {
-        return null;
-      }
-      return query ? `${fallbackPath}?${query}` : fallbackPath;
-    };
-
     void (async () => {
       let parsed: Partial<SettingsPayload> | null = null;
-      const fallbackUrl = toFallbackUrl(autoImportSettingsUrl);
-      const candidateUrls = fallbackUrl
-        ? [autoImportSettingsUrl, fallbackUrl]
-        : [autoImportSettingsUrl];
-
-      for (const candidateUrl of candidateUrls) {
+      try {
+        parsed = await fetchAndParse(autoImportSettingsUrl, 'no-store');
+      } catch {
         try {
-          parsed = await fetchAndParse(candidateUrl, 'no-store');
-          break;
+          const retrySeparator = autoImportSettingsUrl.includes('?') ? '&' : '?';
+          const retryUrl = `${autoImportSettingsUrl}${retrySeparator}retry=${Date.now()}`;
+          parsed = await fetchAndParse(retryUrl, 'reload');
         } catch {
-          // Try next candidate.
-        }
-      }
-
-      if (!parsed) {
-        for (const candidateUrl of candidateUrls) {
-          try {
-            const retrySeparator = candidateUrl.includes('?') ? '&' : '?';
-            const retryUrl = `${candidateUrl}${retrySeparator}retry=${Date.now()}`;
-            parsed = await fetchAndParse(retryUrl, 'reload');
-            break;
-          } catch {
-            // Try next candidate.
-          }
+          // Give up; keep defaults.
         }
       }
 
@@ -1009,7 +985,6 @@ export const RendererHud = ({
         if (!abortController.signal.aborted) {
           console.warn('Renderer HUD auto-import failed. Keeping defaults.', {
             requestedUrl: autoImportSettingsUrl,
-            fallbackUrl,
           });
         }
         return;

@@ -98,7 +98,6 @@ export class RendererEngine {
   private readonly options: RendererEngineOptions;
   private readonly frameHooks: RendererFrameHooks;
   private lastWebGpuInitFailureReason: string | null = null;
-  private lastWebGl2InitFailureReason: string | null = null;
   private invalidationGeneration = 0;
   private lastRenderTargetInvalidationTimeMs = -Infinity;
   private deviceGeneration = 0;
@@ -160,21 +159,9 @@ export class RendererEngine {
     const previousBackend = this.backend;
     const initialized = await this.initializeBackend();
     if (!initialized || !this.backend) {
-      if (this.options.webGl2Only) {
-        const reason = this.lastWebGl2InitFailureReason ?? 'Unknown WebGL2 initialization failure.';
-        console.error(`[RendererEngine] WebGL2 backend startup failed: ${reason}`);
-        throw new Error(`WebGL2 backend is not supported in this environment. ${reason}`);
-      }
-      if (this.options.webGpuOnly) {
-        const reason = this.lastWebGpuInitFailureReason ?? 'Unknown WebGPU initialization failure.';
-        console.error(`[RendererEngine] WebGPU backend startup failed: ${reason}`);
-        throw new Error(`WebGPU backend is not supported in this environment. ${reason}`);
-      }
-      const webGpuReason = this.lastWebGpuInitFailureReason ?? 'not attempted';
-      const webGl2Reason = this.lastWebGl2InitFailureReason ?? 'not attempted';
-      const compositeReason = `WebGPU: ${webGpuReason}; WebGL2: ${webGl2Reason}`;
-      console.error(`[RendererEngine] Backend startup failed: ${compositeReason}`);
-      throw new Error(`No supported rendering backend found (WebGPU or WebGL2). ${compositeReason}`);
+      const reason = this.lastWebGpuInitFailureReason ?? 'Unknown WebGPU initialization failure.';
+      console.error(`[RendererEngine] WebGPU backend startup failed: ${reason}`);
+      throw new Error(`WebGPU backend is not supported in this environment. ${reason}`);
     }
 
     if (previousBackend !== this.backend) {
@@ -185,11 +172,6 @@ export class RendererEngine {
     console.info(
       `[RendererEngine] Started with ${this.backend.toUpperCase()} (${this.canvas.width}x${this.canvas.height}).`,
     );
-    if (this.backend === 'webgl2') {
-      console.warn(
-        '[RendererEngine] WebGL2 is running a deferred fallback path with reduced feature parity compared to WebGPU.',
-      );
-    }
 
     this.running = true;
     this.startTime = performance.now();
@@ -255,37 +237,7 @@ export class RendererEngine {
     this.backend = null;
   }
   private async initializeBackend(): Promise<boolean> {
-    if (this.options.webGpuOnly && this.options.webGl2Only) {
-      throw new Error('RendererEngine options conflict: webGpuOnly and webGl2Only cannot both be true.');
-    }
-
-    if (this.options.webGpuOnly) {
-      return this.initializeWebGpu();
-    }
-
-    if (this.options.webGl2Only) {
-      return this.initializeWebGl2();
-    }
-
-    if (this.options.preferredBackend === 'webgl2') {
-      if (this.initializeWebGl2()) {
-        return true;
-      }
-      return this.initializeWebGpu();
-    }
-
-    if (this.options.preferredBackend === 'webgpu') {
-      if (await this.initializeWebGpu()) {
-        return true;
-      }
-      return this.initializeWebGl2();
-    }
-
-    if (await this.initializeWebGpu()) {
-      return true;
-    }
-
-    return this.initializeWebGl2();
+    return this.initializeWebGpu();
   }
   private async initializeWebGpu(): Promise<boolean> {
     this.lastWebGpuInitFailureReason = null;
@@ -363,24 +315,6 @@ export class RendererEngine {
     this.backend = 'webgpu';
     return true;
   }
-  private initializeWebGl2(): boolean {
-    this.lastWebGl2InitFailureReason = null;
-    const gl = this.canvas.getContext('webgl2', {
-      alpha: false,
-      antialias: true,
-      powerPreference: 'high-performance',
-    });
-    if (!gl) {
-      this.lastWebGl2InitFailureReason = 'Canvas could not provide a WebGL2 rendering context.';
-      return false;
-    }
-    gl.disable(gl.DEPTH_TEST);
-    this.gl = gl;
-    this.backend = 'webgl2';
-    this.canvas.addEventListener('webglcontextlost', this.handleContextLost);
-    this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
-    return true;
-  }
   private observeResize(): void {
     // ResizeObserver covers all canvas sizing changes (including those caused
     // by window resizes via CSS layout). A separate window 'resize' listener
@@ -436,7 +370,7 @@ export class RendererEngine {
     const elapsedSeconds = (timestamp - this.startTime) / 1000;
     const cameraLoc = this.camera.getDisplayLocation();
     const hookContext: RendererFrameHookContext = {
-      backend: this.backend ?? 'webgl2',
+      backend: this.backend ?? 'webgpu',
       device: this.gpu?.device ?? null,
       frameIndex: this.frameIndex,
       timeSeconds: elapsedSeconds,
