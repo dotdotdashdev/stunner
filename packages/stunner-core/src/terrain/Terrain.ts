@@ -45,6 +45,22 @@ export type TerrainResult = {
   mesh: SceneMeshInstance;
   /** Resolved geometry (already mutated with displacement + recomputed normals). */
   geometry: MeshGeometry;
+  /** World-space size in X. */
+  width: number;
+  /** World-space size in Z. */
+  depth: number;
+  /** Subdivision along X. */
+  widthSegments: number;
+  /** Subdivision along Z. */
+  depthSegments: number;
+  /**
+   * Bilinearly sample the displaced terrain height at a world-space (x, z).
+   *
+   * Coordinates outside the terrain footprint are clamped to the edge.
+   * Returns the world-space Y of the surface (already includes any
+   * `heightBias` applied during construction).
+   */
+  sampleHeight: (x: number, z: number) => number;
 };
 
 /**
@@ -84,7 +100,49 @@ export const createTerrain = async (
 
   const material = options.material ?? buildDefaultTerrainMaterial(options.materialName);
   const mesh: SceneMeshInstance = { geometry, material };
-  return { mesh, geometry };
+  const sampleHeight = createHeightSampler(geometry, width, depth, widthSegments, depthSegments);
+  return { mesh, geometry, width, depth, widthSegments, depthSegments, sampleHeight };
+};
+
+const F32_PER_VERTEX = 12;
+
+// Bilinearly interpolate the post-displacement Y at any world-space (x, z).
+// The plane is centred at origin and lies in XZ, so a normalised
+// (u, v) in [0, 1] maps directly to a vertex grid index range.
+const createHeightSampler = (
+  geometry: MeshGeometry,
+  width: number,
+  depth: number,
+  widthSegments: number,
+  depthSegments: number,
+): ((x: number, z: number) => number) => {
+  const verts = geometry.vertices;
+  const cols = widthSegments + 1;
+  const rows = depthSegments + 1;
+  const halfW = width * 0.5;
+  const halfD = depth * 0.5;
+
+  const yAt = (i: number, j: number): number => {
+    const ci = i < 0 ? 0 : i > widthSegments ? widthSegments : i;
+    const cj = j < 0 ? 0 : j > depthSegments ? depthSegments : j;
+    return verts[(cj * cols + ci) * F32_PER_VERTEX + 1] ?? 0;
+  };
+
+  return (x: number, z: number): number => {
+    const u = ((x + halfW) / width) * widthSegments;
+    const v = ((z + halfD) / depth) * depthSegments;
+    const i0 = Math.floor(u);
+    const j0 = Math.floor(v);
+    const tx = u - i0;
+    const tz = v - j0;
+    const y00 = yAt(i0, j0);
+    const y10 = yAt(i0 + 1, j0);
+    const y01 = yAt(i0, j0 + 1);
+    const y11 = yAt(i0 + 1, j0 + 1);
+    const y0 = y00 + (y10 - y00) * tx;
+    const y1 = y01 + (y11 - y01) * tx;
+    return y0 + (y1 - y0) * tz;
+  };
 };
 
 const buildDefaultTerrainMaterial = (name?: string): PbrMaterial => {
