@@ -72,6 +72,12 @@ export {
 } from './sky';
 
 export {
+  createTerrain,
+  type TerrainOptions,
+  type TerrainResult,
+} from './terrain';
+
+export {
   createRendererConfig,
   type RendererConfig,
   type QualityPreset,
