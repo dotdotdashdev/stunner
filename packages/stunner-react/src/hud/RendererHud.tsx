@@ -43,6 +43,8 @@ export type PerformanceTelemetry = {
   cpuMemoryMb: number | null;
   gpuUsagePercent: number | null;
   gpuMemoryMb: number | null;
+  canvasWidthPx: number | null;
+  canvasHeightPx: number | null;
 };
 
 const SHADOW_FILTERS: ShadowFilter[] = ['hard', 'pcf-3x3', 'pcf-5x5'];
@@ -1208,12 +1210,20 @@ export const RendererHud = ({
           <dd>{perfTelemetry.fps.toFixed(1)}</dd>
         </div>
         <div>
-          <dt>CPU Usage / Memory</dt>
-          <dd>{`${formatPercent(perfTelemetry.cpuUsagePercent)} / ${formatMegabytes(perfTelemetry.cpuMemoryMb)}`}</dd>
+          <dt>Resolution</dt>
+          <dd>
+            {perfTelemetry.canvasWidthPx !== null && perfTelemetry.canvasHeightPx !== null
+              ? `${perfTelemetry.canvasWidthPx} \u00d7 ${perfTelemetry.canvasHeightPx}`
+              : '\u2014'}
+          </dd>
         </div>
         <div>
-          <dt>GPU Usage / Memory</dt>
-          <dd>{`${formatPercent(perfTelemetry.gpuUsagePercent)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
+          <dt>CPU / GPU Usage</dt>
+          <dd>{`${formatPercent(perfTelemetry.cpuUsagePercent)} / ${formatPercent(perfTelemetry.gpuUsagePercent)}`}</dd>
+        </div>
+        <div>
+          <dt>CPU / GPU Memory</dt>
+          <dd>{`${formatMegabytes(perfTelemetry.cpuMemoryMb)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
         </div>
       </dl>
 
