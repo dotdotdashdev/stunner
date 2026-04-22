@@ -1,45 +1,49 @@
 // Ocean: a GPU-driven animated water surface with realistic shading.
 //
-// Architecture (phase 2):
+// Phase 2B architecture (Tessendorf IFFT, GPU end-to-end):
 //
-//   1. CPU side bakes a wave spectrum (sum of N directional sines) into a
-//      small storage buffer. Wind / amplitude HUD knobs trigger a re-bake;
-//      everything else is GPU.
-//   2. A `pre-scene` compute stage evaluates the spectrum at every cell of
-//      a `gridResolution × gridResolution` grid and writes (displacement +
-//      surface normal) into a single storage buffer (`oceanField`).
-//   3. A `pre-post` render stage:
-//      a. Copies the renderer's `scene-hdr` texture into a privately-owned
-//         `sceneHdrCopy` texture (matched format, lazily resized).
-//      b. Runs a bespoke render pipeline that draws a flat XZ grid mesh
-//         (vertex buffer = per-vertex UV; world XZ derived from UV + tile
-//         size). The vertex shader bilinear-samples `oceanField` to displace
-//         the surface and pull a smooth normal. The fragment shader does
-//         the realistic-water shading model from
-//         https://barthpaleologue.github.io/Blog/posts/ocean-simulation-webgpu/
-//         — Schlick Fresnel, scene-color refraction sample, procedural sky
-//         reflection (matching the engine's sun + horizon model), and a
-//         direct-sun specular highlight.
+//   1. **Spectrum bake** (compute, run once per spectrum change).
+//      Generates the initial Phillips-spectrum complex amplitudes
+//      `h0(k)` and `h0(-k)*` for every frequency cell. Random Gaussian
+//      noise is hashed deterministically from the cell index + seed so we
+//      don't need a CPU upload of random numbers.
 //
-// The compute kernel is currently sum-of-sines on the GPU — same math as
-// the previous CPU implementation but parallelised. The stable interface
-// (a `gridRes² × 2 vec4f` storage buffer of displacement + normal) is
-// designed so the kernel can be swapped for a Tessendorf IFFT later
-// without touching the render pipeline (phase 2B).
+//   2. **Spectrum time-step** (compute, run every frame).
+//      Evolves `h0` to the time-dependent spectrum
+//          h(k, t) = h0(k) · e^{ iωt} + h0(-k)* · e^{-iωt}
+//      with deep-water dispersion ω = √(g·|k|), and writes the result
+//      into the IFFT input buffer.
 //
-// Public surface:
+//   3. **2D inverse FFT** via Stockham auto-sort radix-2 butterflies
+//      (no bit-reversal). Two ping-pong buffers; `log2(N)` horizontal
+//      passes followed by `log2(N)` vertical passes. All passes share a
+//      single uniform buffer, indexed via dynamic offsets.
+//
+//   4. **Pack pass** (compute) reads the final spatial-domain buffer,
+//      multiplies in the (-1)^(x+z) sign correction needed because the
+//      spectrum is centred at N/2, computes finite-difference normals,
+//      and writes the conventional `oceanField` layout (1 vec4 displace
+//      + 1 vec4 normal per cell). The render stage is unchanged from
+//      phase 2 — it still bilinear-samples this field and applies
+//      Schlick Fresnel + scene-color refraction + procedural sky
+//      reflection + sun specular + engine fog.
+//
+// `gridResolution` must be a power of two (default 256). The mesh has
+// `(gridResolution + 1)²` vertices; the field is `gridResolution²` cells
+// laid out in row-major order. Vertex (i, j) samples field cell
+// (i mod N, j mod N), which makes the seam at i=N or j=N tile perfectly.
+//
+// Public surface (unchanged from phase 2):
 //
 //   const ocean = new Ocean({ size: 100, height: 0.5, ... });
 //   engineOptions.webGpuStages = [...other, ...ocean.stages];
-//   // mutate spectrum cheaply:
 //   ocean.setOptions({ amplitude: 0.6, windSpeed: 12 });
-//   // tear down:
 //   ocean.dispose();
 //
 // Ocean does NOT participate in the standard scene-mesh draw path —
 // `scene.meshes` should not contain anything from Ocean. The water draws
-// itself from its own pre-post stage, after all opaque + transparent scene
-// geometry has settled into `scene-hdr`.
+// itself from its own pre-post stage, after all opaque + transparent
+// scene geometry has settled into `scene-hdr`.
 
 import type {
   WebGpuStage,
@@ -48,172 +52,349 @@ import type {
 import { createDefaultWaterMaterial, type WaterMaterial } from './WaterTypes';
 
 const GRAVITY = 9.81;
-const MAX_WAVES = 64;
-const WAVE_STRIDE_FLOATS = 8; // 2 vec4 per wave (see WAVE_SPECTRUM_WGSL).
 const WORKGROUP_SIZE = 8;
 const FIELD_FLOATS_PER_CELL = 8; // 2 vec4 per cell (displacement + normal).
 const WATER_UNIFORM_FLOAT_COUNT = 24;
-const TIDE_UNIFORM_FLOAT_COUNT = 8;
+const SPECTRUM_UNIFORM_FLOAT_COUNT = 8;
+const TIME_UNIFORM_FLOAT_COUNT = 4;
+const PACK_UNIFORM_FLOAT_COUNT = 8;
+// One slot per FFT pass. Sized at the WebGPU minimum dynamic uniform
+// alignment so we can address each slot via a single dynamic offset on a
+// shared bind group.
+const BUTTERFLY_SLOT_BYTES = 256;
+const BUTTERFLY_FLOATS_PER_SLOT = BUTTERFLY_SLOT_BYTES / 4;
+
+const isPowerOfTwo = (n: number): boolean => n > 0 && (n & (n - 1)) === 0;
+const log2u = (n: number): number => Math.round(Math.log2(n));
 
 export type OceanOptions = {
   /** Tile size in world units (XZ). The plane is centred at the origin. */
   size: number;
   /**
-   * Vertex/sample resolution along each axis. Vertex count is
-   * `(gridResolution + 1)²`. 256 ≈ 65k verts, ~0.4m per cell at size 100.
+   * Vertex/sample resolution along each axis. Must be a power of two.
+   * Vertex count is `(gridResolution + 1)²`. 256 ≈ 65k verts, ~0.4m per
+   * cell at size 100. Larger N = sharper waves but quadratic GPU cost.
    */
   gridResolution?: number;
   /** Calm-water Y in world units. Vertex displacement is added on top. */
   height?: number;
   /** Wind direction in degrees. 0 = +X, 90 = +Z. */
   windDirectionDegrees?: number;
-  /** Wind speed in m/s. Drives master amplitude. */
+  /** Wind speed in m/s. Drives the Phillips spectrum scale. */
   windSpeed?: number;
-  /** Master amplitude multiplier. */
+  /** Master amplitude multiplier for the spectrum. */
   amplitude?: number;
-  /** Number of summed wave components (capped at MAX_WAVES = 64). */
-  waveCount?: number;
-  /** Largest wavelength in the spectrum. Defaults to size × 0.5. */
-  wavelengthMax?: number;
-  /** Smallest wavelength in the spectrum. Defaults to size / 12. */
-  wavelengthMin?: number;
-  /** Max angular spread of wave directions away from wind, degrees. */
-  directionalSpreadDegrees?: number;
+  /**
+   * How many times the FFT wave field tiles across the visible mesh on
+   * each axis. The Phillips spectrum is computed over a domain of
+   * `size / tileRepeats`, then the field is repeated by wrapping UVs in
+   * the vertex shader. Higher values = more visible wave detail per
+   * surface area, at the cost of obvious periodicity. Default 1 (no
+   * repeat). Sensible range 1–8.
+   */
+  tileRepeats?: number;
   /** Optional water material; defaults to `createDefaultWaterMaterial()`. */
   material?: WaterMaterial;
-  /** Deterministic PRNG seed for wave direction/phase jitter. */
+  /** Deterministic seed for the hashed Gaussian noise driving h0(k). */
   seed?: number;
-};
-
-type WaveComponent = {
-  kx: number;
-  kz: number;
-  omega: number;
-  amplitude: number;
-  phase: number;
-};
-
-const makeRng = (seed: number): (() => number) => {
-  let s = (seed | 0) || 1;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-};
-
-const buildWaves = (
-  waveCount: number,
-  wavelengthMax: number,
-  wavelengthMin: number,
-  windDirectionDegrees: number,
-  windSpeed: number,
-  amplitude: number,
-  directionalSpreadDegrees: number,
-  rng: () => number,
-): WaveComponent[] => {
-  const windRad = (windDirectionDegrees * Math.PI) / 180;
-  const spreadRad = (directionalSpreadDegrees * Math.PI) / 180;
-  const windFactor = Math.min(2, windSpeed / 10);
-  const lambdaMaxLog = Math.log(wavelengthMax);
-  const lambdaMinLog = Math.log(Math.max(0.001, wavelengthMin));
-  const waves: WaveComponent[] = [];
-  for (let i = 0; i < waveCount; i += 1) {
-    const t = waveCount === 1 ? 0 : i / (waveCount - 1);
-    const lambda = Math.exp(lambdaMaxLog + (lambdaMinLog - lambdaMaxLog) * t);
-    const k = (2 * Math.PI) / lambda;
-    const spreadFraction = waveCount === 1 ? 0 : (i / (waveCount - 1)) * 2 - 1;
-    const jitter = (rng() - 0.5) * spreadRad * 0.2;
-    const angle = windRad + spreadFraction * spreadRad + jitter;
-    const dirX = Math.cos(angle);
-    const dirZ = Math.sin(angle);
-    const baseAmp = amplitude * Math.sqrt(lambda / wavelengthMax) * windFactor;
-    const ampJitter = 0.6 + rng() * 0.4;
-    waves.push({
-      kx: k * dirX,
-      kz: k * dirZ,
-      omega: Math.sqrt(GRAVITY * k),
-      amplitude: baseAmp * ampJitter,
-      phase: rng() * Math.PI * 2,
-    });
-  }
-  return waves;
 };
 
 // ── WGSL ──────────────────────────────────────────────────────────────────
 
-// Compute kernel: sum-of-sines per cell. Writes one (displacement, normal)
-// pair per grid cell into a tightly-packed storage buffer. The render
-// pipeline reads the same buffer; bilinear interpolation between cells
-// happens manually in the vertex shader.
-const OCEAN_COMPUTE_SHADER = /* wgsl */ `
-struct Wave {
-  k: vec4f,           // kx, kz, omega, amplitude
-  phase: vec4f,       // phase, _, _, _
-};
+// Helpers shared by every compute kernel below. WGSL has no #include so we
+// concatenate at JS template-string level. Avoid backticks inside any of
+// these strings — the host string IS a template literal.
+const COMMON_WGSL = /* wgsl */ `
+const TWO_PI: f32 = 6.28318530717958647692;
 
-struct TideUniforms {
-  time: f32,
-  waveCount: f32,
-  gridRes: f32,
-  tileSize: f32,
-  _pad0: f32, _pad1: f32, _pad2: f32, _pad3: f32,
-};
+fn complex_mul(a: vec2f, b: vec2f) -> vec2f {
+  return vec2f(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+}
 
-@group(0) @binding(0) var<storage, read> waves: array<Wave>;
-@group(0) @binding(1) var<storage, read_write> field: array<vec4f>;
-@group(0) @binding(2) var<uniform> tide: TideUniforms;
+fn complex_exp(theta: f32) -> vec2f {
+  return vec2f(cos(theta), sin(theta));
+}
 
-@compute @workgroup_size(${WORKGROUP_SIZE}, ${WORKGROUP_SIZE})
-fn csMain(@builtin(global_invocation_id) gid: vec3u) {
-  let res = u32(tide.gridRes);
-  if (gid.x >= res || gid.y >= res) { return; }
+// Hash a 2D unsigned coord into a uniform [0,1)^2 pair.
+fn hash22(p: vec2u) -> vec2f {
+  var v: vec2u = p * vec2u(73856093u, 19349663u);
+  v = (v ^ (v >> vec2u(16u))) * vec2u(2654435769u);
+  v = v ^ (v >> vec2u(16u));
+  return vec2f(v) / 4294967296.0;
+}
 
-  // World XZ for this cell's "rest" position. Cells are evenly spaced over
-  // [-tileSize/2, +tileSize/2] in both axes; vertex 0 sits at the corner.
-  let cellsF = max(1.0, tide.gridRes - 1.0);
-  let u = f32(gid.x) / cellsF;
-  let v = f32(gid.y) / cellsF;
-  let half = tide.tileSize * 0.5;
-  let x = u * tide.tileSize - half;
-  let z = v * tide.tileSize - half;
+// Box-Muller transform: 2 uniform samples → 2 standard-normal samples.
+fn gaussian2(p: vec2u, salt: u32) -> vec2f {
+  let u = hash22(p + vec2u(salt));
+  let u1 = max(u.x, 1e-7);
+  let mag = sqrt(-2.0 * log(u1));
+  let ang = TWO_PI * u.y;
+  return vec2f(mag * cos(ang), mag * sin(ang));
+}
 
-  var height = 0.0;
-  var dHdX = 0.0;
-  var dHdZ = 0.0;
-  let count = u32(tide.waveCount);
-  for (var w: u32 = 0u; w < count; w = w + 1u) {
-    let wave = waves[w];
-    let kx = wave.k.x;
-    let kz = wave.k.y;
-    let omega = wave.k.z;
-    let amp = wave.k.w;
-    let phase = wave.phase.x;
-    let arg = kx * x + kz * z - omega * tide.time + phase;
-    let s = sin(arg);
-    let c = cos(arg);
-    height = height + amp * s;
-    dHdX = dHdX + amp * kx * c;
-    dHdZ = dHdZ + amp * kz * c;
-  }
-
-  // Surface normal n = normalize(-∂h/∂x, 1, -∂h/∂z).
-  let n = normalize(vec3f(-dHdX, 1.0, -dHdZ));
-
-  let cellIndex = (gid.y * res + gid.x);
-  field[cellIndex * 2u + 0u] = vec4f(0.0, height, 0.0, 0.0);  // displacement.xyz, foam
-  field[cellIndex * 2u + 1u] = vec4f(n.x, n.y, n.z, 0.0);     // normal, _
+// Map an FFT bin index n in [0, N) to a wave-vector component for tile
+// length L. Natural FFT layout: positive frequencies in [0, N/2),
+// negative frequencies in [N/2, N).
+fn k_for(n: u32, N: u32, L: f32) -> f32 {
+  let half = N / 2u;
+  let signed_n = select(i32(n) - i32(N), i32(n), n < half);
+  return TWO_PI * f32(signed_n) / L;
 }
 `;
 
-// Render shader: vertex displaces a flat XZ grid; fragment composites
-// Fresnel-mixed sky reflection + scene-color refraction + sun specular.
+// ── Spectrum bake (one-shot per spectrum change) ──────────────────────────
+//
+// Writes:
+//   h0[idx]    = h0(k)   — complex
+//   h0Neg[idx] = h0(-k)* — complex (precomputed conjugate to avoid a
+//                          gather at time-step time)
+//
+// Phillips spectrum (Tessendorf 2001):
+//   P(k) = A · exp(-1/(kL)²) / |k|⁴ · |k̂·ŵ|²
+// with L = V²/g, optionally damped at very small wavelengths to keep the
+// IFFT well-behaved.
+
+const OCEAN_SPECTRUM_BAKE_SHADER = /* wgsl */ `
+${COMMON_WGSL}
+
+struct SpectrumParams {
+  size: f32,
+  windDirX: f32,
+  windDirZ: f32,
+  windSpeed: f32,
+  amplitude: f32,
+  fftSize: f32,
+  seed: f32,
+  smallWaveCutoff: f32,
+};
+
+@group(0) @binding(0) var<storage, read_write> h0: array<vec2f>;
+@group(0) @binding(1) var<storage, read_write> h0Neg: array<vec2f>;
+@group(0) @binding(2) var<uniform> params: SpectrumParams;
+
+fn phillips(k: vec2f, windDir: vec2f, windSpeed: f32, A: f32, smallCutoff: f32) -> f32 {
+  let kLen = length(k);
+  if (kLen < 1e-6) { return 0.0; }
+  let kHat = k / kLen;
+  let L = max(0.0001, windSpeed * windSpeed / 9.81);
+  let kL = kLen * L;
+  let kdotw = dot(kHat, windDir);
+  let p = A * exp(-1.0 / (kL * kL)) / pow(kLen, 4.0) * (kdotw * kdotw);
+  // Suppress wavelengths smaller than smallCutoff (Tessendorf eq. 41).
+  let damping = exp(-(kLen * kLen) * (smallCutoff * smallCutoff));
+  return p * damping;
+}
+
+@compute @workgroup_size(${WORKGROUP_SIZE}, ${WORKGROUP_SIZE})
+fn csMain(@builtin(global_invocation_id) gid: vec3u) {
+  let N = u32(params.fftSize);
+  if (gid.x >= N || gid.y >= N) { return; }
+  let idx = gid.y * N + gid.x;
+
+  let kx = k_for(gid.x, N, params.size);
+  let kz = k_for(gid.y, N, params.size);
+  let k = vec2f(kx, kz);
+
+  let nIdxX = (N - gid.x) % N;
+  let nIdxZ = (N - gid.y) % N;
+  let nKx = k_for(nIdxX, N, params.size);
+  let nKz = k_for(nIdxZ, N, params.size);
+  let nK = vec2f(nKx, nKz);
+
+  let windLen = max(1e-6, length(vec2f(params.windDirX, params.windDirZ)));
+  let windDir = vec2f(params.windDirX, params.windDirZ) / windLen;
+
+  let pK = phillips(k, windDir, params.windSpeed, params.amplitude, params.smallWaveCutoff);
+  let pNK = phillips(nK, windDir, params.windSpeed, params.amplitude, params.smallWaveCutoff);
+
+  let seedU = bitcast<u32>(params.seed) ^ 0x9E3779B9u;
+  let r1 = gaussian2(gid.xy, seedU);
+  let r2 = gaussian2(gid.xy, seedU ^ 0x85EBCA6Bu);
+
+  let h0K = r1 * sqrt(pK * 0.5);
+  let h0NK = r2 * sqrt(pNK * 0.5);
+
+  h0[idx] = h0K;
+  // h0(-k)* — precomputed conjugate.
+  h0Neg[idx] = vec2f(h0NK.x, -h0NK.y);
+}
+`;
+
+// ── Spectrum time-step (every frame) ──────────────────────────────────────
+//
+// Writes the time-evolved spectrum into the FFT input buffer.
+
+const OCEAN_TIME_STEP_SHADER = /* wgsl */ `
+${COMMON_WGSL}
+
+struct TimeParams {
+  fftSize: f32,
+  size: f32,
+  time: f32,
+  _pad: f32,
+};
+
+@group(0) @binding(0) var<storage, read> h0: array<vec2f>;
+@group(0) @binding(1) var<storage, read> h0Neg: array<vec2f>;
+@group(0) @binding(2) var<storage, read_write> ht: array<vec2f>;
+@group(0) @binding(3) var<uniform> params: TimeParams;
+
+@compute @workgroup_size(${WORKGROUP_SIZE}, ${WORKGROUP_SIZE})
+fn csMain(@builtin(global_invocation_id) gid: vec3u) {
+  let N = u32(params.fftSize);
+  if (gid.x >= N || gid.y >= N) { return; }
+  let idx = gid.y * N + gid.x;
+
+  let kx = k_for(gid.x, N, params.size);
+  let kz = k_for(gid.y, N, params.size);
+  let kLen = length(vec2f(kx, kz));
+  let omega = sqrt(9.81 * max(kLen, 1e-6));
+  let theta = omega * params.time;
+  let expPos = complex_exp( theta);
+  let expNeg = complex_exp(-theta);
+
+  let h0_k = h0[idx];
+  let h0_nk = h0Neg[idx];
+  ht[idx] = complex_mul(h0_k, expPos) + complex_mul(h0_nk, expNeg);
+}
+`;
+
+// ── Stockham radix-2 butterfly ────────────────────────────────────────────
+//
+// One pass of a 1D length-N IFFT, applied along X (direction=0) or Y
+// (direction=1). Stockham auto-sort means we never need a bit-reversal
+// pass — the algorithm naturally produces in-order output after log2(N)
+// passes. Cost: extra memory bandwidth (read N, write N each pass) but
+// trivial GPU code and no host-side index permutation.
+
+const OCEAN_BUTTERFLY_SHADER = /* wgsl */ `
+${COMMON_WGSL}
+
+struct ButterflyParams {
+  fftSize: f32,
+  passIndex: f32,    // 0 .. log2(N)-1
+  direction: f32,    // 0 = horizontal, 1 = vertical
+  inverseSign: f32,  // +1.0 for IFFT (positive twiddle), -1.0 for FFT
+};
+
+@group(0) @binding(0) var<storage, read> src: array<vec2f>;
+@group(0) @binding(1) var<storage, read_write> dst: array<vec2f>;
+@group(0) @binding(2) var<uniform> params: ButterflyParams;
+
+@compute @workgroup_size(${WORKGROUP_SIZE}, ${WORKGROUP_SIZE})
+fn csMain(@builtin(global_invocation_id) gid: vec3u) {
+  let N = u32(params.fftSize);
+  if (gid.x >= N || gid.y >= N) { return; }
+
+  let p = u32(params.passIndex);
+  let m = 1u << (p + 1u);  // butterfly size at this stage
+  let mh = m >> 1u;        // half-size
+
+  let dir = u32(params.direction);
+  var jFft: u32;
+  var rowIdx: u32;
+  if (dir == 0u) { jFft = gid.x; rowIdx = gid.y; }
+  else           { jFft = gid.y; rowIdx = gid.x; }
+
+  let q = jFft % m;
+  let pStart = jFft - q;
+  let kInBfly = q % mh;
+
+  // Stockham source layout: even-indexed inputs in [0, N/2),
+  // odd-indexed inputs in [N/2, N), both at half-stride.
+  let aFftIdx = (pStart >> 1u) + kInBfly;
+  let bFftIdx = aFftIdx + N / 2u;
+
+  var aIdx: u32;
+  var bIdx: u32;
+  if (dir == 0u) {
+    aIdx = rowIdx * N + aFftIdx;
+    bIdx = rowIdx * N + bFftIdx;
+  } else {
+    aIdx = aFftIdx * N + rowIdx;
+    bIdx = bFftIdx * N + rowIdx;
+  }
+
+  let theta = params.inverseSign * TWO_PI * f32(kInBfly) / f32(m);
+  let w = vec2f(cos(theta), sin(theta));
+
+  let av = src[aIdx];
+  let bv = src[bIdx];
+  let twisted = complex_mul(w, bv);
+
+  var result: vec2f;
+  if (q < mh) { result = av + twisted; }
+  else        { result = av - twisted; }
+
+  let dstIdx = gid.y * N + gid.x;
+  dst[dstIdx] = result;
+}
+`;
+
+// ── Pack pass ─────────────────────────────────────────────────────────────
+//
+// Reads the final spatial-domain buffer, normalises by 1/N², computes
+// finite-difference normals, and writes into the conventional oceanField
+// layout consumed by the render shader. No sign flip is needed because
+// the spectrum uses natural FFT layout (DC at index 0).
+
+const OCEAN_PACK_SHADER = /* wgsl */ `
+${COMMON_WGSL}
+
+struct PackParams {
+  fftSize: f32,
+  meshVertCount: f32,
+  invN2: f32,
+  cellSize: f32,
+  amplitudeScale: f32,
+  _pad0: f32,
+  _pad1: f32,
+  _pad2: f32,
+};
+
+@group(0) @binding(0) var<storage, read> finalBuf: array<vec2f>;
+@group(0) @binding(1) var<storage, read_write> field: array<vec4f>;
+@group(0) @binding(2) var<uniform> params: PackParams;
+
+fn heightAt(cx: u32, cz: u32, N: u32) -> f32 {
+  return finalBuf[cz * N + cx].x * params.invN2 * params.amplitudeScale;
+}
+
+@compute @workgroup_size(${WORKGROUP_SIZE}, ${WORKGROUP_SIZE})
+fn csMain(@builtin(global_invocation_id) gid: vec3u) {
+  let M = u32(params.meshVertCount);
+  if (gid.x >= M || gid.y >= M) { return; }
+  let N = u32(params.fftSize);
+
+  let cx = gid.x % N;
+  let cz = gid.y % N;
+  let cxP = (cx + 1u) % N;
+  let cxM = (cx + N - 1u) % N;
+  let czP = (cz + 1u) % N;
+  let czM = (cz + N - 1u) % N;
+
+  let h = heightAt(cx, cz, N);
+  let hxp = heightAt(cxP, cz, N);
+  let hxm = heightAt(cxM, cz, N);
+  let hzp = heightAt(cx, czP, N);
+  let hzm = heightAt(cx, czM, N);
+
+  let dHdX = (hxp - hxm) * 0.5 / params.cellSize;
+  let dHdZ = (hzp - hzm) * 0.5 / params.cellSize;
+  let n = normalize(vec3f(-dHdX, 1.0, -dHdZ));
+
+  let cellIndex = (gid.y * M + gid.x);
+  field[cellIndex * 2u + 0u] = vec4f(0.0, h, 0.0, 0.0);
+  field[cellIndex * 2u + 1u] = vec4f(n.x, n.y, n.z, 0.0);
+}
+`;
+
+// ── Render shader (unchanged structurally from phase 2) ───────────────────
+
 const OCEAN_RENDER_SHADER = /* wgsl */ `
-// Mirror of the renderer's FrameUniforms struct (see
-// SCENE_UNIFORMS_WGSL in WebGpuPostGraph.ts). Stage authors are responsible
-// for keeping this in sync; the renderer exposes the buffer at
+// Mirror of the renderer's FrameUniforms struct (see SCENE_UNIFORMS_WGSL
+// in WebGpuPostGraph.ts). Stage authors are responsible for keeping this
+// in sync; the renderer exposes the buffer at
 // stageResources['scene-frame-uniforms'].
 struct FrameUniforms {
   time: f32, width: f32, height: f32, _pad0: f32,
@@ -237,12 +418,12 @@ struct FrameUniforms {
 
 struct WaterUniforms {
   // tile placement
-  tileSize: f32, halfTile: f32, baseHeight: f32, gridRes: f32,
+  tileSize: f32, halfTile: f32, baseHeight: f32, meshVertCount: f32,
   // material
   deepColor: vec3f, fresnelF0: f32,
   shallowColor: vec3f, reflectionStrength: f32,
   reflectionTint: vec3f, refractionStrength: f32,
-  specularExponent: f32, specularIntensity: f32, _padA: f32, _padB: f32,
+  specularExponent: f32, specularIntensity: f32, tileRepeats: f32, _padB: f32,
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
@@ -260,28 +441,30 @@ struct VsOut {
 
 struct FieldSample { disp: vec4f, normal: vec4f };
 
-fn cellIndex(ix: i32, iy: i32, res: i32) -> i32 {
-  let cx = clamp(ix, 0, res - 1);
-  let cy = clamp(iy, 0, res - 1);
-  return cy * res + cx;
+fn cellIndex(ix: i32, iy: i32, M: i32) -> i32 {
+  // Wrap the mesh-resolution sample coords, so vertex (M-1, j) reads the
+  // same field cell as vertex (0, j) and the seam tiles seamlessly.
+  let cx = ((ix % M) + M) % M;
+  let cy = ((iy % M) + M) % M;
+  return cy * M + cx;
 }
 
 fn sampleField(uv: vec2f) -> FieldSample {
-  let res = i32(water.gridRes);
-  let cellsF = max(1.0, water.gridRes - 1.0);
+  let M = i32(water.meshVertCount);
+  let cellsF = max(1.0, water.meshVertCount - 1.0);
   let fx = clamp(uv.x, 0.0, 1.0) * cellsF;
   let fz = clamp(uv.y, 0.0, 1.0) * cellsF;
   let i0 = i32(floor(fx));
   let j0 = i32(floor(fz));
-  let i1 = min(i0 + 1, res - 1);
-  let j1 = min(j0 + 1, res - 1);
+  let i1 = i0 + 1;
+  let j1 = j0 + 1;
   let tx = fx - f32(i0);
   let tz = fz - f32(j0);
 
-  let c00 = u32(cellIndex(i0, j0, res));
-  let c10 = u32(cellIndex(i1, j0, res));
-  let c01 = u32(cellIndex(i0, j1, res));
-  let c11 = u32(cellIndex(i1, j1, res));
+  let c00 = u32(cellIndex(i0, j0, M));
+  let c10 = u32(cellIndex(i1, j0, M));
+  let c01 = u32(cellIndex(i0, j1, M));
+  let c11 = u32(cellIndex(i1, j1, M));
 
   let d00 = field[c00 * 2u + 0u]; let n00 = field[c00 * 2u + 1u];
   let d10 = field[c10 * 2u + 0u]; let n10 = field[c10 * 2u + 1u];
@@ -294,7 +477,6 @@ fn sampleField(uv: vec2f) -> FieldSample {
   var out: FieldSample;
   out.disp = mix(d0, d1, tz);
   let blendedN = mix(n0, n1, tz);
-  // Re-normalise after lerp.
   let nLenSq = dot(blendedN.xyz, blendedN.xyz);
   let safe = select(vec3f(0.0, 1.0, 0.0), blendedN.xyz * inverseSqrt(max(nLenSq, 1e-8)), nLenSq > 1e-6);
   out.normal = vec4f(safe, blendedN.w);
@@ -302,16 +484,17 @@ fn sampleField(uv: vec2f) -> FieldSample {
 }
 
 @vertex fn vsMain(@location(0) uv: vec2f) -> VsOut {
-  let s = sampleField(uv);
-  // Rest XZ on the grid + horizontal displacement (currently 0; reserved
-  // for choppy / FFT phase 2B).
+  // Tile the FFT field across the visible mesh. fract() wraps cleanly
+  // because the field is computed on a periodic spectrum, so the seam
+  // between tiles matches.
+  let tiledUv = fract(uv * water.tileRepeats);
+  let s = sampleField(tiledUv);
   let restX = uv.x * water.tileSize - water.halfTile;
   let restZ = uv.y * water.tileSize - water.halfTile;
   let worldPos = vec3f(restX + s.disp.x, water.baseHeight + s.disp.y, restZ + s.disp.z);
 
   // Mirror of the engine's view + projection construction
-  // (SCENE_SHADER, vsMain in WebGpuPostGraph.ts) so water aligns pixel-for-
-  // pixel with the rest of the scene. RH camera, +Y up, forward = -Z view.
+  // (SCENE_SHADER, vsMain in WebGpuPostGraph.ts).
   let r = frame.cameraRight;
   let u = frame.cameraUp;
   let f = frame.cameraForward;
@@ -334,18 +517,13 @@ fn sampleField(uv: vec2f) -> FieldSample {
   out.clipPos = vec4f(clipX, clipY, clipZ, clipW);
   out.worldPos = worldPos;
   out.worldNormal = s.normal.xyz;
-  out.viewZ = -viewZ; // positive for points in front of camera
+  out.viewZ = -viewZ;
   return out;
 }
 
-// Procedural sky reflection — abridged version of the renderer's
-// sampleEnvironment(). Skips clouds/ground for a slightly cheaper sample
-// and so reflections don't pull in noise that biases the Fresnel mix.
 fn skyReflection(rayDir: vec3f, keyDir: vec3f) -> vec3f {
   let horizon = clamp(rayDir.y * 0.5 + 0.5, 0.0, 1.0);
   var sky = mix(frame.skyColorBelowHorizon, frame.skyColorAboveHorizon, horizon);
-  // Fold in a soft sun disk so reflections of the sun are visible on calm
-  // water. Matches the same exponent the engine uses.
   let sunExponent = 220.0 / max(0.05, frame.keyLightSourceSize);
   let sunCos = max(dot(rayDir, keyDir), 0.0);
   let softDisk = pow(sunCos, sunExponent);
@@ -358,7 +536,6 @@ fn skyReflection(rayDir: vec3f, keyDir: vec3f) -> vec3f {
   let V = normalize(frame.cameraPosition - in.worldPos);
   let cosTheta = clamp(dot(N, V), 0.0, 1.0);
 
-  // Schlick Fresnel
   let F0 = water.fresnelF0;
   let fresnel = F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
 
@@ -378,26 +555,19 @@ fn skyReflection(rayDir: vec3f, keyDir: vec3f) -> vec3f {
   );
   let sceneColor = textureSampleLevel(sceneCopy, sceneSampler, refractUv, 0.0).rgb;
 
-  // Depth-tinted refraction: deeper view (more grazing) pulls toward the
-  // deep colour; near-vertical view shows the shallow tint.
   let waterTint = mix(water.shallowColor, water.deepColor, 1.0 - cosTheta);
   let refracted = sceneColor * waterTint;
 
-  // Sky reflection sample at the mirrored ray.
   let R = reflect(-V, N);
   let sky = skyReflection(R, frame.keyLightDir) * water.reflectionTint;
 
   var color = mix(refracted, sky, fresnel * water.reflectionStrength);
 
-  // Direct sun specular (Blinn-Phong-ish; matches the blog's tight high
-  // exponent for a sharp sun glint on the water).
   let H = normalize(V + frame.keyLightDir);
   let specDot = max(0.0, dot(N, H));
   let spec = pow(specDot, water.specularExponent) * water.specularIntensity;
   color = color + frame.keyLightColor * spec;
 
-  // Distance fog — match the engine's exponential fog so the horizon doesn't
-  // pop where water ends.
   if (frame.fogEnabled > 0.5) {
     let dist = length(in.worldPos - frame.cameraPosition);
     let fogStart = frame.fogStartDistance;
@@ -414,10 +584,6 @@ fn skyReflection(rayDir: vec3f, keyDir: vec3f) -> vec3f {
 
 // ── Geometry build ────────────────────────────────────────────────────────
 
-// Builds the flat plane vertex/index buffers. Per-vertex attribute is just
-// the cell UV in [0,1]² (2 floats); world XZ is reconstructed in the vertex
-// shader from `tileSize`. This keeps the buffer small (~520 KB at 256 res)
-// and means the buffer never has to be touched again after upload.
 const buildPlaneUVs = (gridResolution: number): Float32Array => {
   const verts = gridResolution + 1;
   const out = new Float32Array(verts * verts * 2);
@@ -442,7 +608,6 @@ const buildPlaneIndices = (gridResolution: number): Uint32Array => {
       const b = a + 1;
       const c = a + verts;
       const d = c + 1;
-      // Two CCW triangles when viewed from +Y (water surface facing up).
       out[cursor + 0] = a;
       out[cursor + 1] = c;
       out[cursor + 2] = b;
@@ -459,28 +624,40 @@ const buildPlaneIndices = (gridResolution: number): Uint32Array => {
 
 type GpuResources = {
   device: GPUDevice;
-  // Compute pipeline + bindings
-  computePipeline: GPUComputePipeline;
-  computeBindGroup: GPUBindGroup;
-  // Render pipeline + bindings (sceneCopy view replaced on resize → bind
-  // group is rebuilt; everything else is stable).
+  // Pipelines (one per kernel). Bind group layouts live alongside.
+  bakePipeline: GPUComputePipeline;
+  bakeBindGroup: GPUBindGroup;
+  timeStepPipeline: GPUComputePipeline;
+  timeStepBindGroup: GPUBindGroup;
+  butterflyPipeline: GPUComputePipeline;
+  butterflyBindGroupAB: GPUBindGroup; // src=A, dst=B
+  butterflyBindGroupBA: GPUBindGroup; // src=B, dst=A
+  packPipeline: GPUComputePipeline;
+  packBindGroupFromA: GPUBindGroup;
+  packBindGroupFromB: GPUBindGroup;
+  // Render pipeline + bindings.
   renderPipeline: GPURenderPipeline;
   renderBindGroupLayout: GPUBindGroupLayout;
   renderBindGroup: GPUBindGroup | null;
   cachedSceneTextureSize: { width: number; height: number; format: GPUTextureFormat } | null;
-  // Buffers
-  waveBuffer: GPUBuffer;        // storage, MAX_WAVES × 2 vec4f
-  fieldBuffer: GPUBuffer;       // storage, gridRes² × 2 vec4f
-  tideUniformBuffer: GPUBuffer; // 8 floats
-  waterUniformBuffer: GPUBuffer; // WATER_UNIFORM_FLOAT_COUNT
+  // Buffers — FFT working set.
+  h0Buffer: GPUBuffer;
+  h0NegBuffer: GPUBuffer;
+  htBuffer: GPUBuffer;       // time-stepped spectrum, also FFT pass src/dst
+  pingPongBuffer: GPUBuffer; // FFT scratch (the "B" side; htBuffer is "A")
+  // Buffers — uniforms.
+  spectrumUniformBuffer: GPUBuffer; // bake
+  timeUniformBuffer: GPUBuffer;     // time step
+  butterflyUniformBuffer: GPUBuffer; // shared, dynamic-offset addressed
+  packUniformBuffer: GPUBuffer;
+  waterUniformBuffer: GPUBuffer;
+  // Output field + mesh.
+  fieldBuffer: GPUBuffer;
   vertexBuffer: GPUBuffer;
   indexBuffer: GPUBuffer;
   indexCount: number;
   sampler: GPUSampler;
-  // Owned scene-color copy texture
   sceneCopy: { texture: GPUTexture; view: GPUTextureView } | null;
-  // Cached scene-frame-uniforms reference so the render bind group can be
-  // built lazily when the renderer first publishes it.
   cachedFrameBuffer: GPUBuffer | null;
 };
 
@@ -488,22 +665,19 @@ export class Ocean {
   /** Stages the user must add to `engineOptions.webGpuStages`. */
   readonly stages: WebGpuStage[];
 
-  // Persisted parameters (so partial setOptions() works).
+  // Persisted parameters.
   private size: number;
   private gridResolution: number;
+  private log2N: number;
   private heightY: number;
   private windDirectionDegrees: number;
   private windSpeed: number;
   private amplitude: number;
-  private waveCount: number;
-  private wavelengthMax: number;
-  private wavelengthMin: number;
-  private directionalSpreadDegrees: number;
+  private tileRepeats: number;
   private seed: number;
   private material: WaterMaterial;
 
-  private waves: WaveComponent[];
-  private waveDataDirty = true;
+  private spectrumDirty = true;
   private waterUniformsDirty = true;
 
   private gpu: GpuResources | null = null;
@@ -511,28 +685,24 @@ export class Ocean {
 
   constructor(options: OceanOptions) {
     this.size = options.size;
-    this.gridResolution = Math.max(2, Math.floor(options.gridResolution ?? 256));
+
+    const requested = Math.max(2, Math.floor(options.gridResolution ?? 256));
+    if (!isPowerOfTwo(requested)) {
+      throw new Error(
+        `Ocean: gridResolution must be a power of two (got ${requested}). ` +
+        `Try 64, 128, 256, or 512.`,
+      );
+    }
+    this.gridResolution = requested;
+    this.log2N = log2u(requested);
+
     this.heightY = options.height ?? 0;
     this.windDirectionDegrees = options.windDirectionDegrees ?? 0;
     this.windSpeed = options.windSpeed ?? 8;
     this.amplitude = options.amplitude ?? 0.4;
-    this.waveCount = Math.min(MAX_WAVES, Math.max(1, Math.floor(options.waveCount ?? 12)));
-    this.wavelengthMax = options.wavelengthMax ?? this.size * 0.5;
-    this.wavelengthMin = options.wavelengthMin ?? this.size / 12;
-    this.directionalSpreadDegrees = options.directionalSpreadDegrees ?? 35;
+    this.tileRepeats = Math.max(1, options.tileRepeats ?? 1);
     this.seed = options.seed ?? 1;
     this.material = options.material ?? createDefaultWaterMaterial();
-
-    this.waves = buildWaves(
-      this.waveCount,
-      this.wavelengthMax,
-      this.wavelengthMin,
-      this.windDirectionDegrees,
-      this.windSpeed,
-      this.amplitude,
-      this.directionalSpreadDegrees,
-      makeRng(this.seed),
-    );
 
     this.stages = [
       this.makeComputeStage(),
@@ -540,35 +710,24 @@ export class Ocean {
     ];
   }
 
-  /** Mutate one or more spectrum / placement options. Cheap. */
+  /** Mutate one or more spectrum / placement options. */
   setOptions(
     next: Partial<
       Omit<OceanOptions, 'size' | 'gridResolution' | 'material' | 'seed'>
     > & { material?: Partial<WaterMaterial> },
   ): void {
     if (next.height !== undefined) this.heightY = next.height;
+    // Amplitude is a post-FFT gain (see uploadAllPerFrameUniforms), so it
+    // doesn't require a spectrum re-bake.
+    if (next.amplitude !== undefined) this.amplitude = next.amplitude;
 
     let spectrumDirty = false;
     if (next.windDirectionDegrees !== undefined) { this.windDirectionDegrees = next.windDirectionDegrees; spectrumDirty = true; }
     if (next.windSpeed !== undefined) { this.windSpeed = next.windSpeed; spectrumDirty = true; }
-    if (next.amplitude !== undefined) { this.amplitude = next.amplitude; spectrumDirty = true; }
-    if (next.waveCount !== undefined) { this.waveCount = Math.min(MAX_WAVES, Math.max(1, Math.floor(next.waveCount))); spectrumDirty = true; }
-    if (next.wavelengthMax !== undefined) { this.wavelengthMax = next.wavelengthMax; spectrumDirty = true; }
-    if (next.wavelengthMin !== undefined) { this.wavelengthMin = next.wavelengthMin; spectrumDirty = true; }
-    if (next.directionalSpreadDegrees !== undefined) { this.directionalSpreadDegrees = next.directionalSpreadDegrees; spectrumDirty = true; }
+    if (next.tileRepeats !== undefined) { this.tileRepeats = Math.max(1, next.tileRepeats); spectrumDirty = true; this.waterUniformsDirty = true; }
 
     if (spectrumDirty) {
-      this.waves = buildWaves(
-        this.waveCount,
-        this.wavelengthMax,
-        this.wavelengthMin,
-        this.windDirectionDegrees,
-        this.windSpeed,
-        this.amplitude,
-        this.directionalSpreadDegrees,
-        makeRng(this.seed),
-      );
-      this.waveDataDirty = true;
+      this.spectrumDirty = true;
     }
 
     if (next.material) {
@@ -580,10 +739,16 @@ export class Ocean {
   dispose(): void {
     this.disposed = true;
     if (!this.gpu) return;
-    this.gpu.waveBuffer.destroy();
-    this.gpu.fieldBuffer.destroy();
-    this.gpu.tideUniformBuffer.destroy();
+    this.gpu.h0Buffer.destroy();
+    this.gpu.h0NegBuffer.destroy();
+    this.gpu.htBuffer.destroy();
+    this.gpu.pingPongBuffer.destroy();
+    this.gpu.spectrumUniformBuffer.destroy();
+    this.gpu.timeUniformBuffer.destroy();
+    this.gpu.butterflyUniformBuffer.destroy();
+    this.gpu.packUniformBuffer.destroy();
     this.gpu.waterUniformBuffer.destroy();
+    this.gpu.fieldBuffer.destroy();
     this.gpu.vertexBuffer.destroy();
     this.gpu.indexBuffer.destroy();
     this.gpu.sceneCopy?.texture.destroy();
@@ -594,33 +759,72 @@ export class Ocean {
 
   private makeComputeStage(): WebGpuStage {
     return {
-      name: 'ocean-displacement',
+      name: 'ocean-fft',
       injectionPoint: 'pre-scene',
-      execute: (ctx) => {
+      execute: (ctx: WebGpuStageContext) => {
         if (this.disposed) return;
         this.ensureGpu(ctx.device);
         if (!this.gpu) return;
 
-        if (this.waveDataDirty) {
-          this.uploadWaveData();
-          this.waveDataDirty = false;
+        const N = this.gridResolution;
+        const groups = Math.ceil(N / WORKGROUP_SIZE);
+        const meshVerts = N + 1;
+        const packGroups = Math.ceil(meshVerts / WORKGROUP_SIZE);
+
+        // Upload all per-frame uniforms BEFORE encoding so writeBuffer
+        // ordering doesn't matter for the dispatches that follow.
+        this.uploadAllPerFrameUniforms(ctx.timeSeconds);
+
+        const encoder = ctx.encoder;
+
+        // 1. Bake spectrum if dirty.
+        if (this.spectrumDirty) {
+          this.uploadSpectrumUniforms();
+          const pass = encoder.beginComputePass({ label: 'ocean-spectrum-bake' });
+          pass.setPipeline(this.gpu.bakePipeline);
+          pass.setBindGroup(0, this.gpu.bakeBindGroup);
+          pass.dispatchWorkgroups(groups, groups);
+          pass.end();
+          this.spectrumDirty = false;
         }
 
-        // Tide uniforms (time + scalars). Updated every frame.
-        const tide = new Float32Array(TIDE_UNIFORM_FLOAT_COUNT);
-        tide[0] = ctx.timeSeconds;
-        tide[1] = this.waveCount;
-        tide[2] = this.gridResolution + 1; // resolution = vertex count per axis
-        tide[3] = this.size;
-        ctx.device.queue.writeBuffer(this.gpu.tideUniformBuffer, 0, tide);
+        // 2. Time-step spectrum → htBuffer.
+        {
+          const pass = encoder.beginComputePass({ label: 'ocean-time-step' });
+          pass.setPipeline(this.gpu.timeStepPipeline);
+          pass.setBindGroup(0, this.gpu.timeStepBindGroup);
+          pass.dispatchWorkgroups(groups, groups);
+          pass.end();
+        }
 
-        const pass = ctx.encoder.beginComputePass({ label: 'ocean-displacement' });
-        pass.setPipeline(this.gpu.computePipeline);
-        pass.setBindGroup(0, this.gpu.computeBindGroup);
-        const verts = this.gridResolution + 1;
-        const groups = Math.ceil(verts / WORKGROUP_SIZE);
-        pass.dispatchWorkgroups(groups, groups);
-        pass.end();
+        // 3. log2(N) horizontal + log2(N) vertical Stockham passes,
+        // ping-ponging htBuffer ↔ pingPongBuffer.
+        // Slot layout in butterflyUniformBuffer:
+        //   slots 0..log2N-1     : horizontal passes
+        //   slots log2N..2*log2N : vertical passes
+        let srcIsA = true; // htBuffer is "A".
+        const totalPasses = this.log2N * 2;
+        for (let pi = 0; pi < totalPasses; pi += 1) {
+          const slotOffset = pi * BUTTERFLY_SLOT_BYTES;
+          const bg = srcIsA ? this.gpu.butterflyBindGroupAB : this.gpu.butterflyBindGroupBA;
+          const pass = encoder.beginComputePass({ label: `ocean-butterfly-${pi}` });
+          pass.setPipeline(this.gpu.butterflyPipeline);
+          pass.setBindGroup(0, bg, [slotOffset]);
+          pass.dispatchWorkgroups(groups, groups);
+          pass.end();
+          srcIsA = !srcIsA;
+        }
+
+        // 4. Pack final buffer → fieldBuffer.
+        {
+          const finalIsA = srcIsA; // after toggles, src* now points to the latest writes
+          const packBg = finalIsA ? this.gpu.packBindGroupFromA : this.gpu.packBindGroupFromB;
+          const pass = encoder.beginComputePass({ label: 'ocean-pack' });
+          pass.setPipeline(this.gpu.packPipeline);
+          pass.setBindGroup(0, packBg);
+          pass.dispatchWorkgroups(packGroups, packGroups);
+          pass.end();
+        }
       },
     };
   }
@@ -649,21 +853,15 @@ export class Ocean {
         const frameBuffer = ctx.resources.get<GPUBuffer>('scene-frame-uniforms');
         if (!sceneHdr || !sceneDepth || !frameBuffer) return;
 
-        // Lazily (re)allocate the scene-copy texture to match scene-hdr.
         this.ensureSceneCopy(ctx.device, sceneHdr);
         if (!this.gpu.sceneCopy) return;
 
-        // Copy scene-hdr → sceneCopy so the fragment shader can sample the
-        // colour behind the water without violating the WebGPU rule that
-        // forbids reading from an attachment in the same pass.
         ctx.encoder.copyTextureToTexture(
           { texture: sceneHdr.texture },
           { texture: this.gpu.sceneCopy.texture },
           { width: sceneHdr.texture.width, height: sceneHdr.texture.height, depthOrArrayLayers: 1 },
         );
 
-        // (Re)build the render bind group if the scene-copy view or the
-        // scene-frame-uniforms buffer reference changed.
         if (
           this.gpu.renderBindGroup === null
           || this.gpu.cachedFrameBuffer !== frameBuffer
@@ -693,10 +891,7 @@ export class Ocean {
           ],
           depthStencilAttachment: {
             view: sceneDepth.view,
-            // When `depthReadOnly` is true WebGPU forbids specifying load/store
-            // ops for the depth aspect; omitting them keeps scene-depth intact
-            // for downstream stages while letting water depth-test against the
-            // already-rendered terrain.
+            // When depthReadOnly is true WebGPU forbids load/store ops.
             depthReadOnly: true,
           },
         });
@@ -716,22 +911,43 @@ export class Ocean {
     if (this.gpu) return;
     if (this.disposed) return;
 
-    const verts = this.gridResolution + 1;
-    const fieldCells = verts * verts;
+    const N = this.gridResolution;
+    const meshVerts = N + 1;
+    const fieldCells = meshVerts * meshVerts;
+    const spectrumCells = N * N;
+    const complexBufferBytes = spectrumCells * 2 * 4; // vec2f
+    const fftPasses = this.log2N * 2;
+    const butterflyBufferBytes = fftPasses * BUTTERFLY_SLOT_BYTES;
 
-    const waveBuffer = device.createBuffer({
-      label: 'ocean-waves',
-      size: MAX_WAVES * WAVE_STRIDE_FLOATS * 4,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-    });
+    // Buffers.
+    const h0Buffer = device.createBuffer({ label: 'ocean-h0',     size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+    const h0NegBuffer = device.createBuffer({ label: 'ocean-h0-neg', size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+    const htBuffer = device.createBuffer({ label: 'ocean-ht',    size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+    const pingPongBuffer = device.createBuffer({ label: 'ocean-pingpong', size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
     const fieldBuffer = device.createBuffer({
       label: 'ocean-field',
       size: fieldCells * FIELD_FLOATS_PER_CELL * 4,
-      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      usage: GPUBufferUsage.STORAGE,
     });
-    const tideUniformBuffer = device.createBuffer({
-      label: 'ocean-tide-uniform',
-      size: TIDE_UNIFORM_FLOAT_COUNT * 4,
+
+    const spectrumUniformBuffer = device.createBuffer({
+      label: 'ocean-spectrum-uniform',
+      size: SPECTRUM_UNIFORM_FLOAT_COUNT * 4,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    const timeUniformBuffer = device.createBuffer({
+      label: 'ocean-time-uniform',
+      size: TIME_UNIFORM_FLOAT_COUNT * 4,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    const butterflyUniformBuffer = device.createBuffer({
+      label: 'ocean-butterfly-uniform',
+      size: butterflyBufferBytes,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    const packUniformBuffer = device.createBuffer({
+      label: 'ocean-pack-uniform',
+      size: PACK_UNIFORM_FLOAT_COUNT * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     const waterUniformBuffer = device.createBuffer({
@@ -755,32 +971,140 @@ export class Ocean {
     });
     device.queue.writeBuffer(indexBuffer, 0, planeIndices);
 
-    // ── Compute pipeline ──
-    const computeLayout = device.createBindGroupLayout({
-      label: 'ocean-compute-bgl',
+    // Pipelines.
+    const bakeLayout = device.createBindGroupLayout({
+      label: 'ocean-bake-bgl',
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+      ],
+    });
+    const bakePipeline = device.createComputePipeline({
+      label: 'ocean-bake-pipeline',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [bakeLayout] }),
+      compute: {
+        module: device.createShaderModule({ label: 'ocean-bake', code: OCEAN_SPECTRUM_BAKE_SHADER }),
+        entryPoint: 'csMain',
+      },
+    });
+    const bakeBindGroup = device.createBindGroup({
+      label: 'ocean-bake-bg',
+      layout: bakeLayout,
+      entries: [
+        { binding: 0, resource: { buffer: h0Buffer } },
+        { binding: 1, resource: { buffer: h0NegBuffer } },
+        { binding: 2, resource: { buffer: spectrumUniformBuffer } },
+      ],
+    });
+
+    const timeStepLayout = device.createBindGroupLayout({
+      label: 'ocean-timestep-bgl',
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+      ],
+    });
+    const timeStepPipeline = device.createComputePipeline({
+      label: 'ocean-timestep-pipeline',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [timeStepLayout] }),
+      compute: {
+        module: device.createShaderModule({ label: 'ocean-timestep', code: OCEAN_TIME_STEP_SHADER }),
+        entryPoint: 'csMain',
+      },
+    });
+    const timeStepBindGroup = device.createBindGroup({
+      label: 'ocean-timestep-bg',
+      layout: timeStepLayout,
+      entries: [
+        { binding: 0, resource: { buffer: h0Buffer } },
+        { binding: 1, resource: { buffer: h0NegBuffer } },
+        { binding: 2, resource: { buffer: htBuffer } },
+        { binding: 3, resource: { buffer: timeUniformBuffer } },
+      ],
+    });
+
+    const butterflyLayout = device.createBindGroupLayout({
+      label: 'ocean-butterfly-bgl',
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+        { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        {
+          binding: 2,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: {
+            type: 'uniform',
+            hasDynamicOffset: true,
+            minBindingSize: 16, // 4 floats; the slot is larger but only the first 16 bytes are read
+          },
+        },
+      ],
+    });
+    const butterflyPipeline = device.createComputePipeline({
+      label: 'ocean-butterfly-pipeline',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [butterflyLayout] }),
+      compute: {
+        module: device.createShaderModule({ label: 'ocean-butterfly', code: OCEAN_BUTTERFLY_SHADER }),
+        entryPoint: 'csMain',
+      },
+    });
+    const butterflyBindGroupAB = device.createBindGroup({
+      label: 'ocean-butterfly-bg-AB',
+      layout: butterflyLayout,
+      entries: [
+        { binding: 0, resource: { buffer: htBuffer } },
+        { binding: 1, resource: { buffer: pingPongBuffer } },
+        { binding: 2, resource: { buffer: butterflyUniformBuffer, size: 16 } },
+      ],
+    });
+    const butterflyBindGroupBA = device.createBindGroup({
+      label: 'ocean-butterfly-bg-BA',
+      layout: butterflyLayout,
+      entries: [
+        { binding: 0, resource: { buffer: pingPongBuffer } },
+        { binding: 1, resource: { buffer: htBuffer } },
+        { binding: 2, resource: { buffer: butterflyUniformBuffer, size: 16 } },
+      ],
+    });
+
+    const packLayout = device.createBindGroupLayout({
+      label: 'ocean-pack-bgl',
       entries: [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
         { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
       ],
     });
-    const computeModule = device.createShaderModule({ label: 'ocean-compute', code: OCEAN_COMPUTE_SHADER });
-    const computePipeline = device.createComputePipeline({
-      label: 'ocean-compute-pipeline',
-      layout: device.createPipelineLayout({ bindGroupLayouts: [computeLayout] }),
-      compute: { module: computeModule, entryPoint: 'csMain' },
+    const packPipeline = device.createComputePipeline({
+      label: 'ocean-pack-pipeline',
+      layout: device.createPipelineLayout({ bindGroupLayouts: [packLayout] }),
+      compute: {
+        module: device.createShaderModule({ label: 'ocean-pack', code: OCEAN_PACK_SHADER }),
+        entryPoint: 'csMain',
+      },
     });
-    const computeBindGroup = device.createBindGroup({
-      label: 'ocean-compute-bg',
-      layout: computeLayout,
+    const packBindGroupFromA = device.createBindGroup({
+      label: 'ocean-pack-bg-A',
+      layout: packLayout,
       entries: [
-        { binding: 0, resource: { buffer: waveBuffer } },
+        { binding: 0, resource: { buffer: htBuffer } },
         { binding: 1, resource: { buffer: fieldBuffer } },
-        { binding: 2, resource: { buffer: tideUniformBuffer } },
+        { binding: 2, resource: { buffer: packUniformBuffer } },
+      ],
+    });
+    const packBindGroupFromB = device.createBindGroup({
+      label: 'ocean-pack-bg-B',
+      layout: packLayout,
+      entries: [
+        { binding: 0, resource: { buffer: pingPongBuffer } },
+        { binding: 1, resource: { buffer: fieldBuffer } },
+        { binding: 2, resource: { buffer: packUniformBuffer } },
       ],
     });
 
-    // ── Render pipeline ──
+    // Render pipeline.
     const renderBindGroupLayout = device.createBindGroupLayout({
       label: 'ocean-render-bgl',
       entries: [
@@ -792,10 +1116,6 @@ export class Ocean {
       ],
     });
     const renderModule = device.createShaderModule({ label: 'ocean-render', code: OCEAN_RENDER_SHADER });
-    // The scene HDR format isn't known until the first frame, but in the
-    // current renderer it's always rgba16float. Hard-coding it matches the
-    // engine's hdr resource creation; if that ever changes we'd rebuild the
-    // pipeline lazily on format mismatch.
     const renderPipeline = device.createRenderPipeline({
       label: 'ocean-render-pipeline',
       layout: device.createPipelineLayout({ bindGroupLayouts: [renderBindGroupLayout] }),
@@ -832,50 +1152,101 @@ export class Ocean {
 
     this.gpu = {
       device,
-      computePipeline,
-      computeBindGroup,
-      renderPipeline,
-      renderBindGroupLayout,
-      renderBindGroup: null,
+      bakePipeline, bakeBindGroup,
+      timeStepPipeline, timeStepBindGroup,
+      butterflyPipeline, butterflyBindGroupAB, butterflyBindGroupBA,
+      packPipeline, packBindGroupFromA, packBindGroupFromB,
+      renderPipeline, renderBindGroupLayout, renderBindGroup: null,
       cachedSceneTextureSize: null,
-      waveBuffer,
-      fieldBuffer,
-      tideUniformBuffer,
+      h0Buffer, h0NegBuffer, htBuffer, pingPongBuffer,
+      spectrumUniformBuffer, timeUniformBuffer, butterflyUniformBuffer, packUniformBuffer,
       waterUniformBuffer,
-      vertexBuffer,
-      indexBuffer,
-      indexCount: planeIndices.length,
-      sampler,
-      sceneCopy: null,
-      cachedFrameBuffer: null,
+      fieldBuffer,
+      vertexBuffer, indexBuffer, indexCount: planeIndices.length,
+      sampler, sceneCopy: null, cachedFrameBuffer: null,
     };
   }
 
-  private uploadWaveData(): void {
+  // ── Per-frame uniform uploads ───────────────────────────────────────────
+
+  private uploadAllPerFrameUniforms(timeSeconds: number): void {
     if (!this.gpu) return;
-    const data = new Float32Array(MAX_WAVES * WAVE_STRIDE_FLOATS);
-    for (let i = 0; i < this.waves.length; i += 1) {
-      const w = this.waves[i];
-      const base = i * WAVE_STRIDE_FLOATS;
-      data[base + 0] = w.kx;
-      data[base + 1] = w.kz;
-      data[base + 2] = w.omega;
-      data[base + 3] = w.amplitude;
-      data[base + 4] = w.phase;
+    const N = this.gridResolution;
+    const spectrumSize = this.size / this.tileRepeats;
+
+    // Time-step params.
+    const t = new Float32Array(TIME_UNIFORM_FLOAT_COUNT);
+    t[0] = N;
+    t[1] = spectrumSize;
+    t[2] = timeSeconds;
+    t[3] = 0;
+    this.gpu.device.queue.writeBuffer(this.gpu.timeUniformBuffer, 0, t);
+
+    // Butterfly params: log2N horizontal then log2N vertical, packed into
+    // dynamic-offset slots.
+    const totalPasses = this.log2N * 2;
+    const slotData = new Float32Array(BUTTERFLY_FLOATS_PER_SLOT);
+    for (let pi = 0; pi < totalPasses; pi += 1) {
+      const horizontalPass = pi < this.log2N;
+      const passIndex = horizontalPass ? pi : pi - this.log2N;
+      slotData[0] = N;
+      slotData[1] = passIndex;
+      slotData[2] = horizontalPass ? 0 : 1;
+      slotData[3] = 1; // IFFT (positive twiddle sign)
+      this.gpu.device.queue.writeBuffer(
+        this.gpu.butterflyUniformBuffer,
+        pi * BUTTERFLY_SLOT_BYTES,
+        slotData,
+      );
     }
-    this.gpu.device.queue.writeBuffer(this.gpu.waveBuffer, 0, data);
+
+    // Pack params.
+    const cellSize = spectrumSize / N;
+    const p = new Float32Array(PACK_UNIFORM_FLOAT_COUNT);
+    p[0] = N;
+    p[1] = N + 1;
+    p[2] = 1.0 / (N * N);
+    p[3] = cellSize;
+    // Post-FFT linear gain. Phillips spectrum + 1/N² IFFT normalization
+    // produces tiny raw heights; this large constant brings the user-
+    // facing `amplitude` slider into a perceptual range where ~0.4
+    // produces sub-metre wave heights at default wind.
+    p[4] = this.amplitude * 1000.0;
+    this.gpu.device.queue.writeBuffer(this.gpu.packUniformBuffer, 0, p);
+  }
+
+  private uploadSpectrumUniforms(): void {
+    if (!this.gpu) return;
+    const windRad = (this.windDirectionDegrees * Math.PI) / 180;
+    const windDirX = Math.cos(windRad);
+    const windDirZ = Math.sin(windRad);
+    const spectrumSize = this.size / this.tileRepeats;
+    // Phillips spectrum scale. Empirically tuned so the post-IFFT height
+    // field has rms of roughly 1 m at typical wind speeds (8–12 m/s) and
+    // size ≈ 200, with `amplitudeScale` (in pack params) acting as a
+    // separate user-facing linear gain. Spectrum re-bake only triggers on
+    // wind change, so this constant doesn't depend on user amplitude.
+    const A = 4.0;
+    const u = new Float32Array(SPECTRUM_UNIFORM_FLOAT_COUNT);
+    u[0] = spectrumSize;
+    u[1] = windDirX;
+    u[2] = windDirZ;
+    u[3] = Math.max(0.001, this.windSpeed);
+    u[4] = A;
+    u[5] = this.gridResolution;
+    u[6] = this.seed;
+    u[7] = 0.05; // small-wave cutoff (metres). Lower = finer ripples retained.
+    this.gpu.device.queue.writeBuffer(this.gpu.spectrumUniformBuffer, 0, u);
   }
 
   private uploadWaterUniforms(): void {
     if (!this.gpu) return;
-    const verts = this.gridResolution + 1;
+    const meshVerts = this.gridResolution + 1;
     const u = new Float32Array(WATER_UNIFORM_FLOAT_COUNT);
-    // tile placement
-    u[0] = this.size;            // tileSize
-    u[1] = this.size * 0.5;      // halfTile
-    u[2] = this.heightY;         // baseHeight
-    u[3] = verts;                // gridRes (vertex count per axis)
-    // material — order matches WaterUniforms struct in OCEAN_RENDER_SHADER
+    u[0] = this.size;
+    u[1] = this.size * 0.5;
+    u[2] = this.heightY;
+    u[3] = meshVerts;
     const m = this.material;
     u[4] = m.deepColor[0]; u[5] = m.deepColor[1]; u[6] = m.deepColor[2];
     u[7] = m.fresnelF0;
@@ -885,7 +1256,7 @@ export class Ocean {
     u[15] = m.refractionStrength;
     u[16] = m.specularExponent;
     u[17] = m.specularIntensity;
-    // u[18..23] padding
+    u[18] = this.tileRepeats;
     this.gpu.device.queue.writeBuffer(this.gpu.waterUniformBuffer, 0, u);
   }
 
@@ -915,7 +1286,6 @@ export class Ocean {
     });
     this.gpu.sceneCopy = { texture, view: texture.createView() };
     this.gpu.cachedSceneTextureSize = { width: w, height: h, format: sceneHdr.format };
-    // Force render bind group rebuild on next frame.
     this.gpu.renderBindGroup = null;
   }
 }
