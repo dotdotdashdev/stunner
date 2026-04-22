@@ -39,10 +39,14 @@ const ocean = new Ocean({
   windSpeed: 9,
   amplitude: 1.5,                    // post-FFT linear gain
   // Optional: 3 cascades (swell / chop / ripples). Defaults shown.
+  // `windDirectionOffsetDegrees` adds to the global wind direction so
+  // the chop and ripple bands cross the swell instead of marching in
+  // lock-step — the visual difference between a single directional
+  // spectrum and a real ocean.
   cascades: [
-    { tileRepeats: 4,  weight: 1.0  },
-    { tileRepeats: 20, weight: 0.5  },
-    { tileRepeats: 80, weight: 0.25 },
+    { tileRepeats: 4,  weight: 1.0,  windDirectionOffsetDegrees: 0   },
+    { tileRepeats: 20, weight: 0.5,  windDirectionOffsetDegrees: 30  },
+    { tileRepeats: 80, weight: 0.25, windDirectionOffsetDegrees: -45 },
   ],
   material: createDefaultWaterMaterial(),
 });
@@ -70,15 +74,24 @@ ocean.dispose();
    - `bake` (one-shot per spectrum change): writes Phillips-spectrum
      `h0(k)` and `h0(-k)*` into per-cascade storage buffers. Uses
      hashed Gaussian noise so the CPU never uploads random numbers.
-   - `time-step` (per frame): evolves to `h(k,t) = h0·e^{iωt} + h0*·e^{-iωt}`
-     with deep-water dispersion `ω = √(g·|k|)`.
-   - **Stockham radix-2 IFFT**: `log2(N)` horizontal + `log2(N)` vertical
-     butterfly passes, ping-ponging two storage buffers. No bit-reversal
-     pass needed (auto-sort).
-   - `pack`: normalises by `1/N²`, computes finite-difference height
-     gradient, derives Tessendorf-style choppy displacement
-     `D = -choppyScale · ∇h`, applies the per-cascade weight, and writes
-     into the cascade's field buffer.
+     The wind direction baked into the Phillips falloff is the global
+     `windDirectionDegrees + cascade.windDirectionOffsetDegrees`, so
+     each cascade can target a different swell heading.
+   - `time-step` (per frame): evolves the height spectrum to
+     `h(k,t) = h0·e^{iωt} + h0*·e^{-iωt}` with deep-water dispersion
+     `ω = √(g·|k|)`, and ALSO writes the two Tessendorf horizontal-
+     displacement spectra `Dx(k) = -i·(kx/|k|)·h(k)` and
+     `Dz(k) = -i·(kz/|k|)·h(k)` into separate buffers.
+   - **Stockham radix-2 IFFT ×3**: `log2(N)` horizontal + `log2(N)`
+     vertical butterfly passes are run three times per cascade — once
+     for the height channel and once each for `Dx` and `Dz`. Pairs of
+     storage buffers ping-pong, and no bit-reversal pass is needed
+     (auto-sort).
+   - `pack`: normalises by `1/N²`, computes the finite-difference
+     height gradient (used for shading normals), reads the spatial-
+     domain `Dx` / `Dz` displacement directly, scales them by the
+     `material.choppyScale` knob, applies the per-cascade weight, and
+     writes everything into the cascade's field buffer.
 2. **`ocean-shading`** at `pre-post`. Reads `scene-hdr` (refraction
    source), `scene-depth` (foam mask), and `scene-frame-uniforms`
    (FrameUniforms struct). Copies `scene-hdr → sceneCopy`, then draws a
@@ -88,13 +101,15 @@ ocean.dispose();
 ### Cascades
 
 The default 3-cascade configuration runs three independent IFFTs at
-different physical scales (`spectrumSize = size / tileRepeats`):
+different physical scales (`spectrumSize = size / tileRepeats`) and
+offsets each cascade's wind direction off the global heading so the
+bands' crests cross diagonally instead of marching in lock-step:
 
-| Cascade | tileRepeats | Physical size at 160 m mesh | Weight |
-|---------|-------------|-----------------------------|--------|
-| swell   | 4           | 40 m                        | 1.0    |
-| chop    | 20          | 8 m                         | 0.5    |
-| ripples | 80          | 2 m                         | 0.25   |
+| Cascade | tileRepeats | Physical size at 160 m mesh | Weight | Wind offset |
+|---------|-------------|-----------------------------|--------|-------------|
+| swell   | 4           | 40 m                        | 1.0    | 0°          |
+| chop    | 20          | 8 m                         | 0.5    | +30°        |
+| ripples | 80          | 2 m                         | 0.25   | −45°        |
 
 Coprime-ish ratios make the visible repeat period of the sum far longer
 than any single cascade. Each cascade tiles its field by `tileRepeats`
@@ -110,12 +125,16 @@ updating the render shader's binding list and `WaterUniforms`.
 At `gridResolution = 256`, per frame the FFT stage issues:
 
 - 3 × time-step (1 dispatch each)
-- 3 × `2·log2(N)` butterfly passes = 3 × 16 = 48 dispatches
+- 3 × 3 × `2·log2(N)` butterfly passes = 3 cascades × 3 channels (h, Dx, Dz) × 16 passes = **144 dispatches**
 - 3 × pack (1 dispatch each)
-- 3 × bake — only when wind changes
+- 3 × bake — only when wind / cascade direction changes
 
-≈ 54 compute dispatches/frame steady-state. A render pass with one
-indexed draw of `(N+1)² ≈ 65k` vertices follows in `pre-post`.
+≈ 150 compute dispatches/frame steady-state. A render pass with one
+indexed draw of `(N+1)² ≈ 65k` vertices follows in `pre-post`. The 3×
+butterfly multiplier is the cost of running real Tessendorf
+horizontal-displacement IFFTs in addition to the height IFFT — the
+previous gradient-approximation choppy was cheaper but produced
+rounded crests instead of the pointed ones the spectrum implies.
 
 ## Render stage bindings
 
@@ -163,10 +182,10 @@ Defined in `WaterTypes.ts`. All linear-space.
 | `reflectionTint`     | `[1, 1, 1]`   | Multiplier on procedural-sky reflection |
 | `sssStrength`        | `0.5`         | Subsurface-scattering wrap-light strength |
 | `sssColor`           | `[0.05, 0.45, 0.35]` | SSS tint (typically green) |
-| `foamStrength`       | `1.0`         | Depth-edge foam intensity (water meets terrain) |
+| `foamStrength`       | `0.35`        | Depth-edge foam intensity (water meets terrain) |
 | `foamThickness`      | `1.5`         | Width of the foam band, metres |
 | `foamColor`          | `[1, 1, 1]`   | Foam tint (currently overridden to white in shader) |
-| `choppyScale`        | `0.7`         | Horizontal-displacement scale (0 = round bumps; 1+ = sharp Tessendorf crests) |
+| `choppyScale`        | `0.7`         | Multiplier on the real Tessendorf horizontal-displacement IFFTs (`Dx`/`Dz`). 0 = round bumps; 0.5–1.3 = realistic pointed crests; >2 starts to fold/loop. |
 
 ## Limitations
 
@@ -179,13 +198,10 @@ Defined in `WaterTypes.ts`. All linear-space.
   pass shows up correctly; transparent geometry drawn AFTER water (none
   exists today) would not.
 - **Single 3-cascade configuration.** Cascade count is hardcoded to 3.
-- **Choppy is approximate.** Horizontal displacement is derived from the
-  height gradient rather than a proper Tessendorf displacement IFFT
-  (which would double the FFT cost per cascade). Visually similar; not
-  physically equivalent.
 - **`amplitude` is a post-FFT linear gain.** Re-tuning amplitude is
-  cheap (no spectrum re-bake); re-tuning `windSpeed` triggers a re-bake
-  of all 3 cascade spectra.
+  cheap (no spectrum re-bake); re-tuning `windSpeed` or any cascade's
+  `windDirectionOffsetDegrees` triggers a re-bake of all 3 cascade
+  spectra.
 
 ## Agent guidance
 

@@ -30,6 +30,10 @@ import {
 export type CameraTelemetry = {
   location: [number, number, number];
   forward: [number, number, number];
+  /** Vertical field-of-view in degrees. */
+  fovDegrees: number;
+  /** Per-frame interpolation factor (`1` = snap, `0.333` = default ease). */
+  interpolationSpeed: number;
 };
 
 export type PerformanceTelemetry = {
@@ -78,6 +82,8 @@ type RendererHudProps = {
 };
 
 const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
+  cameraFovDegrees: { min: 30, max: 120, step: 0.25 },
+  cameraInterpolationSpeed: { min: 0.001, max: 1, step: 0.001 },
   clusteredTileSizeX: { min: 8, max: 64, step: 1 },
   clusteredTileSizeY: { min: 8, max: 64, step: 1 },
   clusteredZSlices: { min: 4, max: 64, step: 1 },
@@ -613,8 +619,21 @@ export const RendererHud = ({
       await exportPanelSettingsPath(mapped.path, mapped.value, id);
       return;
     }
+    // Camera sliders write a top-level `camera` payload rather than a
+    // panelSettings patch \u2014 the camera lives outside the renderer config.
+    if (id === 'camera-fov') {
+      await saveJsonPayload({ camera: { fovDegrees: cameraTelemetry.fovDegrees } }, 'stunner-camera-fov.json');
+      return;
+    }
+    if (id === 'camera-interpolation') {
+      await saveJsonPayload(
+        { camera: { interpolationSpeed: cameraTelemetry.interpolationSpeed } },
+        'stunner-camera-interpolation.json',
+      );
+      return;
+    }
     return;
-  }, [exportPanelSettingsPath, panelSettings]);
+  }, [cameraTelemetry, exportPanelSettingsPath, panelSettings, saveJsonPayload]);
 
   const applyImportedSettings = useCallback((
     parsed: Partial<SettingsPayload>,
@@ -1061,6 +1080,19 @@ export const RendererHud = ({
       case 'Bloom':
         await exportPanelSettingsPath(['bloom'], panelSettings.bloom, 'bloom');
         return;
+      case 'Camera':
+        await saveJsonPayload(
+          {
+            camera: {
+              position: cameraTelemetry.location,
+              forward: cameraTelemetry.forward,
+              fovDegrees: cameraTelemetry.fovDegrees,
+              interpolationSpeed: cameraTelemetry.interpolationSpeed,
+            },
+          },
+          'stunner-camera.json',
+        );
+        return;
       case 'Clustering':
         await exportPanelSettingsPath(['clustered'], panelSettings.clustered, 'clustering');
         return;
@@ -1135,7 +1167,7 @@ export const RendererHud = ({
       default:
         return;
     }
-  }, [exportPanelSettingsPath, panelSettings, saveJsonPayload]);
+  }, [cameraTelemetry, exportPanelSettingsPath, panelSettings, saveJsonPayload]);
 
   return (
     <aside className="settings-hud" aria-label="Renderer settings controls">
@@ -1327,6 +1359,39 @@ export const RendererHud = ({
             <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-intensity" label="Intensity" value={panelSettings.bloom.intensity} bounds={sliderBounds.bloomIntensity} onBoundsChange={(side, value) => setBoundsValue('bloomIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, intensity: Math.max(0, value) } }))} />
             <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-mips" label="Iterations" value={panelSettings.bloom.mipCount} bounds={sliderBounds.bloomMipCount} onBoundsChange={(side, value) => setBoundsValue('bloomMipCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, mipCount: Math.max(1, Math.round(value)) } }))} />
           </fieldset>
+        </div>
+      </details>
+
+      <details className="hud-disclosure">
+        <DisclosureSummary label="Camera" onExport={() => { void exportDisclosure('Camera'); }} />
+        <div className="disclosure-content">
+          <ExportableSliderControl
+            onExportSlider={exportSliderById}
+            id="camera-fov"
+            label="Vertical FOV"
+            value={cameraTelemetry.fovDegrees}
+            bounds={sliderBounds.cameraFovDegrees}
+            onBoundsChange={(side, value) => setBoundsValue('cameraFovDegrees', side, value)}
+            onValueChange={(value) => {
+              const clamped = Math.max(
+                sliderBounds.cameraFovDegrees.min,
+                Math.min(sliderBounds.cameraFovDegrees.max, value),
+              );
+              onCameraChange?.({ fovDegrees: clamped });
+            }}
+          />
+          <ExportableSliderControl
+            onExportSlider={exportSliderById}
+            id="camera-interpolation"
+            label="Interpolation speed (1 = snap)"
+            value={cameraTelemetry.interpolationSpeed}
+            bounds={sliderBounds.cameraInterpolationSpeed}
+            onBoundsChange={(side, value) => setBoundsValue('cameraInterpolationSpeed', side, value)}
+            onValueChange={(value) => {
+              const clamped = Math.max(0.001, Math.min(1, value));
+              onCameraChange?.({ interpolationSpeed: clamped });
+            }}
+          />
         </div>
       </details>
 

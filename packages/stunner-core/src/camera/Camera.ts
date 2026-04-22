@@ -30,9 +30,29 @@ export type CameraOptions = {
   /** Vertical world-space height covered by the orthographic frustum. */
   orthoHeight?: number;
   physicalAperture?: CameraPhysicalAperture;
+  /**
+   * Per-frame easing factor used when the displayed location / rotation /
+   * vertical FOV chase their target values. `1` snaps instantly; `0.333`
+   * (the default) reaches ~33% of the remaining gap each 1/60 s using the
+   * frame-rate-independent formula `\u03b1 = 1 - (1 - speed)^(dt * 60)`.
+   * Allowed range: `0.001 \u2026 1`.
+   */
+  interpolationSpeed?: number;
 };
 
+/** Default per-frame interpolation factor (1 = snap, 0.001 = very slow). */
+export const DEFAULT_CAMERA_INTERPOLATION_SPEED = 0.333;
+const MIN_INTERPOLATION_SPEED = 0.001;
+const MAX_INTERPOLATION_SPEED = 1;
+
 const EPSILON = 1e-6;
+const SETTLE_EPSILON = 1e-5;
+const REFERENCE_FRAME_HZ = 60;
+
+const clampInterpolationSpeed = (value: number): number => {
+  if (!Number.isFinite(value)) return DEFAULT_CAMERA_INTERPOLATION_SPEED;
+  return Math.max(MIN_INTERPOLATION_SPEED, Math.min(MAX_INTERPOLATION_SPEED, value));
+};
 
 const clampMagnitude = (value: number): number => {
   if (Math.abs(value) < EPSILON) {
@@ -127,9 +147,23 @@ const setOrthographicWebGpu = (
 };
 
 export class Camera {
+  // Target values: what callers/controllers read and write. The "logical"
+  // pose the camera is heading toward.
   private location: Vec3;
   private rotationEuler: Vec3;
   private fovYRadians: number;
+
+  // Displayed values: what the view / projection matrices actually use.
+  // Each frame they ease toward the target according to
+  // `interpolationSpeed`. Equal to target on construction so first-frame
+  // matrices are exact.
+  private displayLocation: Vec3;
+  private displayRotationEuler: Vec3;
+  private displayFovYRadians: number;
+
+  private interpolationSpeed: number;
+  private lastAdvanceMs: number | null = null;
+
   private aspectRatio: number;
   private near: number;
   private far: number;
@@ -149,6 +183,17 @@ export class Camera {
     this.location = options.location ?? [0, 0, 3];
     this.rotationEuler = options.rotationEuler ?? [0, 0, 0];
     this.fovYRadians = options.fovYRadians ?? Math.PI / 3;
+    this.displayLocation = [this.location[0], this.location[1], this.location[2]];
+    this.displayRotationEuler = [
+      this.rotationEuler[0],
+      this.rotationEuler[1],
+      this.rotationEuler[2],
+    ];
+    this.displayFovYRadians = this.fovYRadians;
+    this.interpolationSpeed = clampInterpolationSpeed(
+      options.interpolationSpeed ?? DEFAULT_CAMERA_INTERPOLATION_SPEED,
+    );
+
     this.aspectRatio = options.aspectRatio ?? 1;
     this.near = options.near ?? 0.1;
     this.far = options.far ?? 1000;
@@ -161,11 +206,17 @@ export class Camera {
 
   setLocation(location: Vec3): void {
     this.location = [location[0], location[1], location[2]];
+    if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+      this.snapDisplayToTarget();
+    }
     this.markViewDirty();
   }
 
   setRotationEuler(rotationEuler: Vec3): void {
     this.rotationEuler = [rotationEuler[0], rotationEuler[1], rotationEuler[2]];
+    if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+      this.snapDisplayToTarget();
+    }
     this.markViewDirty();
   }
 
@@ -174,6 +225,9 @@ export class Camera {
       throw new Error('Camera fovYRadians must be finite and between 0 and PI radians.');
     }
     this.fovYRadians = fovYRadians;
+    if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+      this.snapDisplayToTarget();
+    }
     this.markProjectionDirty();
   }
 
@@ -212,12 +266,42 @@ export class Camera {
     const right = normalize(cross(forward, up));
     if (Math.hypot(right[0], right[1], right[2]) < EPSILON) {
       this.rotationEuler = [pitch, yaw, roll];
+      if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+        this.snapDisplayToTarget();
+      }
       this.markViewDirty();
       return;
     }
 
     this.rotationEuler = [pitch, yaw, roll];
+    if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+      this.snapDisplayToTarget();
+    }
     this.markViewDirty();
+  }
+
+  /**
+   * Per-frame interpolation factor. `1` snaps; the default `0.333` reaches
+   * about a third of the remaining distance each 1/60 s.
+   */
+  setInterpolationSpeed(speed: number): void {
+    this.interpolationSpeed = clampInterpolationSpeed(speed);
+    if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+      this.snapDisplayToTarget();
+    }
+  }
+
+  getInterpolationSpeed(): number {
+    return this.interpolationSpeed;
+  }
+
+  /**
+   * Discard any in-flight interpolation and jump the displayed pose to the
+   * current target. Useful for scene reloads, teleports, or settings imports
+   * that should not "fly" the camera.
+   */
+  snapToTarget(): void {
+    this.snapDisplayToTarget();
   }
 
   getLocation(): Vec3 {
@@ -277,31 +361,34 @@ export class Camera {
   }
 
   forwardDir(): Vec3 {
-    const basis = this.computeBasis();
+    const basis = this.computeBasis(this.rotationEuler);
     return [basis.forward[0], basis.forward[1], basis.forward[2]];
   }
 
   rightDir(): Vec3 {
-    const basis = this.computeBasis();
+    const basis = this.computeBasis(this.rotationEuler);
     return [basis.right[0], basis.right[1], basis.right[2]];
   }
 
   upDir(): Vec3 {
-    const basis = this.computeBasis();
+    const basis = this.computeBasis(this.rotationEuler);
     return [basis.up[0], basis.up[1], basis.up[2]];
   }
 
   getViewMatrix(): Float32Array {
+    this.tickIfNeeded();
     this.updateViewMatrixIfNeeded();
     return this.viewMatrix;
   }
 
   getProjectionMatrix(): Float32Array {
+    this.tickIfNeeded();
     this.updateProjectionMatrixIfNeeded();
     return this.projectionMatrix;
   }
 
   getViewProjectionMatrix(): Float32Array {
+    this.tickIfNeeded();
     this.updateViewMatrixIfNeeded();
     this.updateProjectionMatrixIfNeeded();
     if (this.viewProjectionDirty) {
@@ -324,6 +411,79 @@ export class Camera {
     if (!Number.isFinite(this.fovYRadians) || this.fovYRadians <= 0 || this.fovYRadians >= Math.PI) {
       throw new Error('Camera fovYRadians must be finite and between 0 and PI radians.');
     }
+  }
+
+  private snapDisplayToTarget(): void {
+    this.displayLocation = [this.location[0], this.location[1], this.location[2]];
+    this.displayRotationEuler = [
+      this.rotationEuler[0],
+      this.rotationEuler[1],
+      this.rotationEuler[2],
+    ];
+    this.displayFovYRadians = this.fovYRadians;
+    this.lastAdvanceMs = null;
+    this.viewDirty = true;
+    this.projectionDirty = true;
+    this.viewProjectionDirty = true;
+  }
+
+  private tickIfNeeded(): void {
+    // No-op when display already equals target — no clock work, no
+    // matrix dirtying. Keeps idle frames cheap.
+    const settled =
+      this.displayLocation[0] === this.location[0] &&
+      this.displayLocation[1] === this.location[1] &&
+      this.displayLocation[2] === this.location[2] &&
+      this.displayRotationEuler[0] === this.rotationEuler[0] &&
+      this.displayRotationEuler[1] === this.rotationEuler[1] &&
+      this.displayRotationEuler[2] === this.rotationEuler[2] &&
+      this.displayFovYRadians === this.fovYRadians;
+    if (settled) {
+      this.lastAdvanceMs = null;
+      return;
+    }
+
+    const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    if (this.lastAdvanceMs === null) {
+      this.lastAdvanceMs = now;
+      return;
+    }
+    const dt = Math.max(0, (now - this.lastAdvanceMs) / 1000);
+    this.lastAdvanceMs = now;
+    if (dt <= 0) return;
+
+    // Frame-rate-independent exponential easing: at the reference 60 Hz
+    // each frame moves `interpolationSpeed` of the remaining gap; longer
+    // dt naturally accumulates more easing through the power.
+    const alpha =
+      this.interpolationSpeed >= MAX_INTERPOLATION_SPEED
+        ? 1
+        : 1 - Math.pow(1 - this.interpolationSpeed, dt * REFERENCE_FRAME_HZ);
+
+    for (let i = 0; i < 3; i += 1) {
+      const next = this.displayLocation[i] + (this.location[i] - this.displayLocation[i]) * alpha;
+      this.displayLocation[i] =
+        Math.abs(this.location[i] - next) < SETTLE_EPSILON ? this.location[i] : next;
+    }
+    for (let i = 0; i < 3; i += 1) {
+      const next =
+        this.displayRotationEuler[i] +
+        (this.rotationEuler[i] - this.displayRotationEuler[i]) * alpha;
+      this.displayRotationEuler[i] =
+        Math.abs(this.rotationEuler[i] - next) < SETTLE_EPSILON
+          ? this.rotationEuler[i]
+          : next;
+    }
+    {
+      const next =
+        this.displayFovYRadians + (this.fovYRadians - this.displayFovYRadians) * alpha;
+      this.displayFovYRadians =
+        Math.abs(this.fovYRadians - next) < SETTLE_EPSILON ? this.fovYRadians : next;
+    }
+
+    this.viewDirty = true;
+    this.projectionDirty = true;
+    this.viewProjectionDirty = true;
   }
 
   private markViewDirty(): void {
@@ -351,7 +511,7 @@ export class Camera {
     } else {
       setPerspectiveWebGpu(
         this.projectionMatrix,
-        this.fovYRadians,
+        this.displayFovYRadians,
         this.aspectRatio,
         this.near,
         this.far,
@@ -365,10 +525,11 @@ export class Camera {
       return;
     }
 
-    const basis = this.computeBasis();
+    const basis = this.computeBasis(this.displayRotationEuler);
     const forward = basis.forward;
     const right = basis.right;
     const up = basis.up;
+    const loc = this.displayLocation;
 
     this.viewMatrix[0] = right[0];
     this.viewMatrix[1] = up[0];
@@ -385,23 +546,23 @@ export class Camera {
     this.viewMatrix[10] = -forward[2];
     this.viewMatrix[11] = 0;
 
-    this.viewMatrix[12] = -dot(right, this.location);
-    this.viewMatrix[13] = -dot(up, this.location);
-    this.viewMatrix[14] = dot(forward, this.location);
+    this.viewMatrix[12] = -dot(right, loc);
+    this.viewMatrix[13] = -dot(up, loc);
+    this.viewMatrix[14] = dot(forward, loc);
     this.viewMatrix[15] = 1;
 
     this.viewDirty = false;
   }
 
-  private computeBasis(): {
+  private computeBasis(rotationEuler: Vec3): {
     forward: Vec3;
     right: Vec3;
     up: Vec3;
   } {
 
-    const pitch = this.rotationEuler[0];
-    const yaw = this.rotationEuler[1];
-    const roll = this.rotationEuler[2];
+    const pitch = rotationEuler[0];
+    const yaw = rotationEuler[1];
+    const roll = rotationEuler[2];
 
     const cosPitch = Math.cos(pitch);
     const sinPitch = Math.sin(pitch);

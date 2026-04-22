@@ -4,6 +4,12 @@ export type MouseControllerOptions = {
   lookSpeed?: number;
   panSpeed?: number;
   wheelSpeed?: number;
+  /** Vertical FOV step in degrees per wheel notch when Ctrl is held. */
+  fovWheelStepDegrees?: number;
+  /** Minimum vertical FOV in degrees that Ctrl+wheel may dial down to. */
+  fovMinDegrees?: number;
+  /** Maximum vertical FOV in degrees that Ctrl+wheel may dial up to. */
+  fovMaxDegrees?: number;
 };
 
 const clampPitch = (pitch: number): number => {
@@ -25,6 +31,9 @@ export class MouseController {
   private readonly lookSpeed: number;
   private readonly panSpeed: number;
   private readonly wheelSpeed: number;
+  private readonly fovWheelStepDegrees: number;
+  private readonly fovMinDegrees: number;
+  private readonly fovMaxDegrees: number;
 
   private lastX = 0;
   private lastY = 0;
@@ -42,6 +51,9 @@ export class MouseController {
     this.lookSpeed = options.lookSpeed ?? 0.0035;
     this.panSpeed = options.panSpeed ?? 0.01;
     this.wheelSpeed = options.wheelSpeed ?? 0.002;
+    this.fovWheelStepDegrees = options.fovWheelStepDegrees ?? 0.25;
+    this.fovMinDegrees = options.fovMinDegrees ?? 30;
+    this.fovMaxDegrees = options.fovMaxDegrees ?? 120;
 
     this.onMouseMoveBound = (event: MouseEvent): void => {
       this.onMouseMove(event);
@@ -108,10 +120,34 @@ export class MouseController {
 
   private onWheel(event: WheelEvent): void {
     event.preventDefault();
+    if (event.ctrlKey) {
+      // Ctrl + wheel = vertical FOV control. Browser default for trackpad
+      // pinch (which fires `wheel` with ctrlKey=true) feels wrong for this
+      // use-case, so we treat both gestures identically: one notch per
+      // ~100 px of deltaY at `fovWheelStepDegrees` degrees per notch.
+      this.adjustFov(event.deltaY);
+      return;
+    }
     const location = this.camera.getLocation();
     const forward = this.camera.forwardDir();
     const next = addScaled(location, forward, -event.deltaY * this.wheelSpeed);
     this.camera.setLocation(next);
+  }
+
+  private adjustFov(deltaY: number): void {
+    if (deltaY === 0) return;
+    const currentDegrees = (this.camera.getFovYRadians() * 180) / Math.PI;
+    // Scrolling up (negative deltaY) widens FOV intuitively for "zoom out"
+    // when you're not in dolly mode \u2014 but cinematographers think of FOV
+    // the other way. We pick "wheel up = narrower" to match the dolly
+    // direction (wheel up moves forward = narrower visible cone).
+    const stepDegrees = (deltaY / 100) * this.fovWheelStepDegrees;
+    const nextDegrees = Math.max(
+      this.fovMinDegrees,
+      Math.min(this.fovMaxDegrees, currentDegrees + stepDegrees),
+    );
+    if (nextDegrees === currentDegrees) return;
+    this.camera.setFovYDegrees(nextDegrees);
   }
 
   private applyLookDelta(deltaX: number, deltaY: number): void {
