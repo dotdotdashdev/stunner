@@ -8,6 +8,13 @@ Agent target: quickly assemble procedural scene geometry and starter light rigs 
 - `packages/stunner-core/src/renderer/lights/LightFactory.ts`
 - `packages/stunner-core/src/renderer/mesh/SceneTypes.ts`
 - `packages/stunner-core/src/renderer/mesh/MaterialTypes.ts`
+- `packages/stunner-core/src/renderer/lights/LightTypes.ts`
+- `packages/stunner-core/src/sky/SkySphere.ts` (sky-sphere mesh factory)
+
+Related topic docs:
+
+- `packages/stunner-core/documentation/sky-and-environment.md`
+- `packages/stunner-core/documentation/mesh-subdivision-and-displacement.md`
 
 ## MeshFactory overview
 
@@ -57,6 +64,14 @@ Cylinder-specific behaviors:
 - `topRadius = 0` produces a cone.
 - `openEnded = true` skips cap generation.
 
+## Sky-sphere factory
+
+`createSkySphere(options)` (from `@stunner/core/sky` or `@stunner/core`) returns a `SceneMeshInstance` for a giant inverted UV-sphere with an emissive equirectangular panorama material. Use it to attach a textured sky to `scene.meshes` alongside (or instead of) the renderer's procedural sky. Full options surface is documented in `sky-and-environment.md`.
+
+## CPU-side displacement
+
+`MeshDisplacement.ts` exports `subdivideGeometry`, `applyImageDisplacement`, `applyHeightDisplacement`, `recomputeFlatNormals`, and `loadDisplacementImage` for baking subdivision and image-based displacement into engine geometry before submission. See `mesh-subdivision-and-displacement.md`.
+
 ## MeshFactory usage pattern
 
 1. Create geometry from MeshFactory.
@@ -96,6 +111,14 @@ const scene: RenderScene = {
 - area lights
 
 Counts are clamped to configured maximums.
+
+`RenderLight` variants (`packages/stunner-core/src/renderer/lights/LightTypes.ts`):
+
+- `'point'`
+- `'spot'`
+- `'directional'`
+- `'area'` with `shape: AreaLightShape` (`'rect' | 'disc' | 'cylinder'`); `cylinder` requires a `length` along `direction`. WebGL2 falls back to a capsule of point lights for `'cylinder'`.
+- `'dome'` — image-based environment lighting. Authored by USD `UsdLuxDomeLight` and surfaced as `RenderScene.environment` (a `SceneEnvironment` record), not as an entry in `RenderScene.lights`. See `sky-and-environment.md`.
 
 Current internal request counts in `createExampleLights(config)`:
 

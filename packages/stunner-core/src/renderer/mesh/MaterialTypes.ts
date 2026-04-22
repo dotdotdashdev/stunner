@@ -1,5 +1,44 @@
+export type Vec2 = [number, number];
 export type Vec3 = [number, number, number];
 export type Vec4 = [number, number, number, number];
+
+/** Texture-slot identifier used by `PbrMaterial.textureTransforms`. */
+export type TextureSlot =
+  | 'baseColor'
+  | 'orm'
+  | 'ao'
+  | 'rm'
+  | 'roughness'
+  | 'metallic'
+  | 'anisotropy'
+  | 'normal'
+  | 'emissive';
+
+/**
+ * Per-texture UV transform plus UV-set selector.
+ *
+ * Renderers that don't yet consume per-slot transforms fall back to the
+ * material's legacy `uvScaleOffset`. `uvSet=1` requires `MeshGeometry.uv1` to
+ * be populated; otherwise the renderer falls back to UV set 0.
+ */
+export type TextureTransform = {
+  scale: Vec2;
+  offset: Vec2;
+  rotationRad: number;
+  uvSet: 0 | 1;
+};
+
+/** Sampler configuration applied per texture slot. */
+export type TextureSampler = {
+  wrapS: 'repeat' | 'clamp' | 'mirror';
+  wrapT: 'repeat' | 'clamp' | 'mirror';
+  minFilter: 'nearest' | 'linear' | 'linearMipmapLinear';
+  magFilter: 'nearest' | 'linear';
+  anisotropy: 1 | 2 | 4 | 8 | 16;
+};
+
+/** Vertex-color contribution mode (B2). */
+export type VertexColorMode = 'ignore' | 'multiply' | 'replace';
 
 /** PBR material definition. */
 export type PbrMaterial = {
@@ -42,6 +81,15 @@ export type PbrMaterial = {
    */
   transparent: boolean;
   /**
+   * How the fragment is blended into the framebuffer when `transparent` is true.
+   * Ignored when `transparent` is false.
+   *
+   * - `'alpha'`     (default) premultiplied-alpha over: src*1 + dst*(1-srcAlpha)
+   * - `'additive'`  src*1 + dst*1 — brightens the background, good for emissive sky/glows
+   * - `'multiply'`  src*dst + dst*0 — darkens/tints the background
+   */
+  blendMode?: 'alpha' | 'additive' | 'multiply';
+  /**
    * Strength of screen-space refraction applied to transparent surfaces.
    * 0 disables refraction, 1 is full effect.
    */
@@ -67,12 +115,33 @@ export type PbrMaterial = {
 
   // ── Texture slots ────────────────────────────────────────────────────────────
   /**
-   * UV transform for texture sampling.
+   * UV transform for texture sampling (legacy single-slot form).
    *
    * Layout: [scaleU, scaleV, offsetU, offsetV].
    * Default [1, 1, 0, 0] samples the full texture range.
+   *
+   * Use `textureTransforms` for per-slot scale/offset/rotation and per-slot
+   * UV-set selection.
    */
   uvScaleOffset: Vec4;
+
+  /**
+   * Optional per-slot UV transform + UV-set selection. Slots not listed here
+   * fall back to `uvScaleOffset` and UV set 0.
+   */
+  textureTransforms?: Partial<Record<TextureSlot, TextureTransform>>;
+
+  /**
+   * Optional per-slot sampler configuration. Slots not listed here use the
+   * renderer's default sampler.
+   */
+  textureSamplers?: Partial<Record<TextureSlot, TextureSampler>>;
+
+  /**
+   * How per-vertex colors (`MeshGeometry.color`) interact with `baseColor`.
+   * Defaults to `'ignore'` to preserve current behavior.
+   */
+  vertexColorMode?: VertexColorMode;
 
   /**
    * Path or URL for each texture slot. Absent slots use defaults.

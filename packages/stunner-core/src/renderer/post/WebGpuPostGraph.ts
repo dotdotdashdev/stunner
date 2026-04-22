@@ -23,6 +23,11 @@ type TextureHandle = {
   format: GPUTextureFormat;
 };
 
+type SceneBlendMode = 'alpha' | 'additive' | 'multiply';
+
+const resolveSceneBlendMode = (material: { blendMode?: 'alpha' | 'additive' | 'multiply' }): SceneBlendMode =>
+  material.blendMode ?? 'alpha';
+
 type GpuMesh = {
   vertexBuffer: GPUBuffer;
   vertexBufferSize: number;
@@ -43,11 +48,14 @@ type GpuMesh = {
   emissiveView: GPUTextureView;
   meshBindGroup: GPUBindGroup;
   transparentMeshBindGroup: GPUBindGroup;
+  /** Bind groups for non-default transparent blend pipelines, populated lazily. */
+  transparentExtraMeshBindGroups: Map<GPURenderPipeline, GPUBindGroup>;
   worldTransform: Float32Array;
   boundsCenter: [number, number, number];
   boundsExtents: [number, number, number];
   boundsRadius: number;
   transparent: boolean;
+  transparentBlendMode: SceneBlendMode;
   castsShadows: boolean;
   receivesShadows: boolean;
   shadowBindGroup: GPUBindGroup;
@@ -97,6 +105,7 @@ type GpuInstancedMesh = {
   meshBindGroup: GPUBindGroup;
   riggedMeshBindGroup: GPUBindGroup | null;
   transparent: boolean;
+  transparentBlendMode: SceneBlendMode;
   castsShadows: boolean;
   localBoundsCenter: [number, number, number];
   localBoundsRadius: number;
@@ -119,6 +128,8 @@ export type WebGpuPostGraphShaderId =
   | 'screenSpaceReflections'
   | 'motionBlur'
   | 'lightShafts'
+  | 'lightShaftsBlurHorizontal'
+  | 'lightShaftsBlurVertical'
   | 'composite'
   | 'fxaa'
   | 'smaa'
@@ -183,6 +194,14 @@ type WebGpuPostGraphOptions = {
 
 const MAX_REFLECTION_PROBES = 4;
 const MAX_PLANAR_REFLECTIONS = 2;
+/**
+ * Compile-time upper bound on the screen-space refraction march loop. The
+ * per-material `refractionSteps` value gates which iterations are active
+ * via a step mask, so increasing this only costs additional texture taps
+ * for materials that opt in (typical default is 12).
+ */
+const REFRACTION_MARCH_STEPS_MAX = 32;
+const REFRACTION_MARCH_STEPS_MAX_F = `${REFRACTION_MARCH_STEPS_MAX}.0`;
 const POST_UNIFORM_FLOAT_COUNT = 152;
 const SCENE_UNIFORM_FLOAT_COUNT = 68;
 const MAX_SHADOW_CASTERS = 256;
@@ -245,7 +264,7 @@ struct FrameUniforms {
   bloomThreshold: f32, bloomKnee: f32, dofFocusDistance: f32, dofFocusRange: f32,
   dofAperture: f32, dofMaxCoc: f32, tonemapper: f32, exposure: f32,
   contrast: f32, saturation: f32, temperature: f32, tint: f32,
-  aoEnabled: f32, _padA: f32, _padB: f32, _padC: f32,
+  aoEnabled: f32, aoIntensity: f32, aoRadius: f32, _padC: f32,
   bloomEnabled: f32, dofEnabled: f32, _padDof1: f32, debugView: f32,
   motionBlurEnabled: f32, motionBlurStrength: f32, motionBlurShutterScale: f32, motionBlurSamples: f32,
   motionDeltaRight: f32, motionDeltaUp: f32, motionDeltaForward: f32, _pad7: f32,
@@ -253,7 +272,7 @@ struct FrameUniforms {
   ssrEnabled: f32, ssrMaxSteps: f32, ssrMaxDistance: f32, ssrThickness: f32,
   ssrStride: f32, ssrResolve: f32, ssrRoughnessCutoff: f32, reflectionMode: f32,
   reflectionProbeCount: f32, planarReflectionCount: f32, probeReflectionStrength: f32, planarReflectionStrength: f32,
-  reflectionEdgeFadeStart: f32, reflectionEdgeFadeEnd: f32, _padRf0: f32, _padRf1: f32,
+  reflectionEdgeFadeStart: f32, reflectionEdgeFadeEnd: f32, environmentEnabled: f32, environmentIntensity: f32,
   cameraForward: vec3f, _pad8: f32,
   cameraRight: vec3f, _pad9: f32,
   cameraUp: vec3f, _pad10: f32,
@@ -433,8 +452,8 @@ fn computeNormalMatrix(model: mat4x4f) -> mat3x3f {
     return linear;
   }
   let invDet = 1.0 / det;
-  let inv = mat3x3f(r0 * invDet, r1 * invDet, r2 * invDet);
-  return transpose(inv);
+  // (r0, r1, r2) are the rows of inverse(M); building them as columns yields inverse-transpose(M).
+  return mat3x3f(r0 * invDet, r1 * invDet, r2 * invDet);
 }
 @vertex fn vsMain(
   @location(0) pos: vec3f, @location(1) norm: vec3f,
@@ -444,8 +463,12 @@ fn computeNormalMatrix(model: mat4x4f) -> mat3x3f {
   let wp = wp4.xyz;
   let m = transform.model;
   let normalMatrix = computeNormalMatrix(m);
-  let wn = normalize(normalMatrix * norm);
-  let wt = normalize((m * vec4f(tangent.xyz, 0.0)).xyz);
+  let nWorld = normalMatrix * norm;
+  let nLenSq = dot(nWorld, nWorld);
+  let wn = select(vec3f(0.0, 1.0, 0.0), nWorld * inverseSqrt(max(nLenSq, 1e-12)), nLenSq > 1e-8);
+  let tWorld = (m * vec4f(tangent.xyz, 0.0)).xyz;
+  let tLenSq = dot(tWorld, tWorld);
+  let wt = select(vec3f(1.0, 0.0, 0.0), tWorld * inverseSqrt(max(tLenSq, 1e-12)), tLenSq > 1e-8);
 
   let r = frame.cameraRight;
   let u = frame.cameraUp;
@@ -492,14 +515,14 @@ fn fSchlick(cos: f32, f0: vec3f) -> vec3f {
 }
 fn safeNormalize2(v: vec2f, fallback: vec2f) -> vec2f {
   let lenSq = dot(v, v);
-  if (lenSq < 1e-8) {
+  if (!(lenSq > 1e-8)) {
     return fallback;
   }
   return v * inverseSqrt(lenSq);
 }
 fn safeNormalize3(v: vec3f, fallback: vec3f) -> vec3f {
   let lenSq = dot(v, v);
-  if (lenSq < 1e-8) {
+  if (!(lenSq > 1e-8)) {
     return fallback;
   }
   return v * inverseSqrt(lenSq);
@@ -604,30 +627,28 @@ fn computeShadowMapVisibility(worldPos: vec3f) -> f32 {
   let depth = clamp((lz - nearZ) / extentZ, 0.0, 1.0);
   let bias = max(0.0, shadowMap.params.x);
   let softness = max(0.0, shadowMap.params.y);
+  // Kernel radius sourced from config.shadows.filter: 0 = hard (1 tap),
+  // 1 = pcf-3x3 (9 taps), 2 = pcf-5x5 (25 taps). Softness scales the
+  // per-tap spacing in texels to widen or tighten the filter kernel.
+  let kernelRadius = i32(round(clamp(shadowMap.params.w, 0.0, 3.0)));
   let dims = textureDimensions(shadowMapTexture);
   let dimX = max(1, i32(dims.x));
   let dimY = max(1, i32(dims.y));
   let baseX = clamp(i32(floor(u * f32(dimX))), 0, dimX - 1);
   let baseY = clamp(i32(floor(v * f32(dimY))), 0, dimY - 1);
-  let offsetRadius = i32(round(clamp(softness, 0.0, 4.0)));
-  let sx0 = clamp(baseX - offsetRadius, 0, dimX - 1);
-  let sx1 = baseX;
-  let sx2 = clamp(baseX + offsetRadius, 0, dimX - 1);
-  let sy0 = clamp(baseY - offsetRadius, 0, dimY - 1);
-  let sy1 = baseY;
-  let sy2 = clamp(baseY + offsetRadius, 0, dimY - 1);
+  let stepTexels = max(1.0, softness);
   let threshold = depth - bias;
   var visibility = 0.0;
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy2), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy2), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy2), 0) >= threshold);
-  return visibility / 9.0;
+  var count = 0.0;
+  for (var yy = -kernelRadius; yy <= kernelRadius; yy = yy + 1) {
+    for (var xx = -kernelRadius; xx <= kernelRadius; xx = xx + 1) {
+      let ox = clamp(baseX + i32(round(f32(xx) * stepTexels)), 0, dimX - 1);
+      let oy = clamp(baseY + i32(round(f32(yy) * stepTexels)), 0, dimY - 1);
+      visibility = visibility + select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(ox, oy), 0) >= threshold);
+      count = count + 1.0;
+    }
+  }
+  return visibility / max(1.0, count);
 }
 
 struct SceneOut {
@@ -889,19 +910,22 @@ struct SceneOut {
   let ld = clamp(dist / frame.cameraFar, 0, 1);
   let refractionStrength = clamp(material.refractionParams.x, 0.0, 2.0);
   let refractionIor = clamp(material.refractionParams.y, 1.0, 2.5);
-  let refractionSteps = clamp(material.refractionParams.z, 1.0, 16.0);
+  let refractionSteps = clamp(material.refractionParams.z, 1.0, ${REFRACTION_MARCH_STEPS_MAX_F});
   let refractionDepthBias = clamp(material.refractionParams.w, 0.0005, 0.04);
   let transmission = select(0.0, clamp(1.0 - alpha, 0.0, 1.0), material.transparent > 0.5) * refractionStrength;
   let iorQ = u32(round(clamp((refractionIor - 1.0) / 1.5, 0.0, 1.0) * 127.0));
-  let stepsQ = u32(round(clamp((refractionSteps - 1.0) / 15.0, 0.0, 1.0) * 31.0));
+  let stepsQ = u32(round(clamp((refractionSteps - 1.0) / (${REFRACTION_MARCH_STEPS_MAX_F} - 1.0), 0.0, 1.0) * 31.0));
   let biasQ = u32(round(clamp((refractionDepthBias - 0.0005) / 0.0395, 0.0, 1.0) * 255.0));
   let packedRefraction = f32(iorQ + (stepsQ << 7u) + (biasQ << 12u)) / 1048575.0;
 
   var o: SceneOut;
-  o.hdr = vec4f(rad, alpha);
+  // Replace NaN/Inf with 0 so bloom can't smear garbage into wide black blocks.
+  let safeRad = select(vec3f(0.0), rad, all(rad < vec3f(1e10)) & all(rad > vec3f(-1e10)));
+  let safeEmissive = select(vec3f(0.0), emissiveContribution, all(emissiveContribution < vec3f(1e10)) & all(emissiveContribution > vec3f(-1e10)));
+  o.hdr = vec4f(safeRad, alpha);
   o.normal = vec4f(N * 0.5 + vec3f(0.5), transmission);
   o.matBuf = vec4f(packedRefraction, ld, rou, met);
-  o.emissiveBuf = vec4f(emissiveContribution, 1.0);
+  o.emissiveBuf = vec4f(safeEmissive, 1.0);
   return o;
 }
 `;
@@ -1007,8 +1031,8 @@ fn computeNormalMatrix(model: mat4x4f) -> mat3x3f {
     return linear;
   }
   let invDet = 1.0 / det;
-  let inv = mat3x3f(r0 * invDet, r1 * invDet, r2 * invDet);
-  return transpose(inv);
+  // (r0, r1, r2) are the rows of inverse(M); building them as columns yields inverse-transpose(M).
+  return mat3x3f(r0 * invDet, r1 * invDet, r2 * invDet);
 }
 
 fn loadRigPaletteMatrix(matrixIndex: u32) -> mat4x4f {
@@ -1034,8 +1058,12 @@ fn loadRigPaletteMatrix(matrixIndex: u32) -> mat4x4f {
   let wp4 = model * vec4f(pos, 1.0);
   let wp = wp4.xyz;
   let normalMatrix = computeNormalMatrix(model);
-  let wn = normalize(normalMatrix * norm);
-  let wt = normalize((model * vec4f(tangent.xyz, 0.0)).xyz);
+  let nWorld = normalMatrix * norm;
+  let nLenSq = dot(nWorld, nWorld);
+  let wn = select(vec3f(0.0, 1.0, 0.0), nWorld * inverseSqrt(max(nLenSq, 1e-12)), nLenSq > 1e-8);
+  let tWorld = (model * vec4f(tangent.xyz, 0.0)).xyz;
+  let tLenSq = dot(tWorld, tWorld);
+  let wt = select(vec3f(1.0, 0.0, 0.0), tWorld * inverseSqrt(max(tLenSq, 1e-12)), tLenSq > 1e-8);
 
   let r = frame.cameraRight;
   let u = frame.cameraUp;
@@ -1144,8 +1172,12 @@ fn loadRigPaletteMatrix(matrixIndex: u32) -> mat4x4f {
   let wp4 = model * vec4f(localPosition, 1.0);
   let wp = wp4.xyz;
   let normalMatrix = computeNormalMatrix(model);
-  let wn = normalize(normalMatrix * localNormal);
-  let wt = normalize((model * vec4f(localTangent, 0.0)).xyz);
+  let nWorld = normalMatrix * localNormal;
+  let nLenSq = dot(nWorld, nWorld);
+  let wn = select(vec3f(0.0, 1.0, 0.0), nWorld * inverseSqrt(max(nLenSq, 1e-12)), nLenSq > 1e-8);
+  let tWorld = (model * vec4f(localTangent, 0.0)).xyz;
+  let tLenSq = dot(tWorld, tWorld);
+  let wt = select(vec3f(1.0, 0.0, 0.0), tWorld * inverseSqrt(max(tLenSq, 1e-12)), tLenSq > 1e-8);
 
   let r = frame.cameraRight;
   let u = frame.cameraUp;
@@ -1196,14 +1228,14 @@ fn fSchlick(cos: f32, f0: vec3f) -> vec3f {
 }
 fn safeNormalize2(v: vec2f, fallback: vec2f) -> vec2f {
   let lenSq = dot(v, v);
-  if (lenSq < 1e-8) {
+  if (!(lenSq > 1e-8)) {
     return fallback;
   }
   return v * inverseSqrt(lenSq);
 }
 fn safeNormalize3(v: vec3f, fallback: vec3f) -> vec3f {
   let lenSq = dot(v, v);
-  if (lenSq < 1e-8) {
+  if (!(lenSq > 1e-8)) {
     return fallback;
   }
   return v * inverseSqrt(lenSq);
@@ -1308,30 +1340,28 @@ fn computeShadowMapVisibility(worldPos: vec3f) -> f32 {
   let depth = clamp((lz - nearZ) / extentZ, 0.0, 1.0);
   let bias = max(0.0, shadowMap.params.x);
   let softness = max(0.0, shadowMap.params.y);
+  // Kernel radius sourced from config.shadows.filter: 0 = hard (1 tap),
+  // 1 = pcf-3x3 (9 taps), 2 = pcf-5x5 (25 taps). Softness scales the
+  // per-tap spacing in texels to widen or tighten the filter kernel.
+  let kernelRadius = i32(round(clamp(shadowMap.params.w, 0.0, 3.0)));
   let dims = textureDimensions(shadowMapTexture);
   let dimX = max(1, i32(dims.x));
   let dimY = max(1, i32(dims.y));
   let baseX = clamp(i32(floor(u * f32(dimX))), 0, dimX - 1);
   let baseY = clamp(i32(floor(v * f32(dimY))), 0, dimY - 1);
-  let offsetRadius = i32(round(clamp(softness, 0.0, 4.0)));
-  let sx0 = clamp(baseX - offsetRadius, 0, dimX - 1);
-  let sx1 = baseX;
-  let sx2 = clamp(baseX + offsetRadius, 0, dimX - 1);
-  let sy0 = clamp(baseY - offsetRadius, 0, dimY - 1);
-  let sy1 = baseY;
-  let sy2 = clamp(baseY + offsetRadius, 0, dimY - 1);
+  let stepTexels = max(1.0, softness);
   let threshold = depth - bias;
   var visibility = 0.0;
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy0), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy1), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx0, sy2), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx1, sy2), 0) >= threshold);
-  visibility += select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(sx2, sy2), 0) >= threshold);
-  return visibility / 9.0;
+  var count = 0.0;
+  for (var yy = -kernelRadius; yy <= kernelRadius; yy = yy + 1) {
+    for (var xx = -kernelRadius; xx <= kernelRadius; xx = xx + 1) {
+      let ox = clamp(baseX + i32(round(f32(xx) * stepTexels)), 0, dimX - 1);
+      let oy = clamp(baseY + i32(round(f32(yy) * stepTexels)), 0, dimY - 1);
+      visibility = visibility + select(0.0, 1.0, textureLoad(shadowMapTexture, vec2i(ox, oy), 0) >= threshold);
+      count = count + 1.0;
+    }
+  }
+  return visibility / max(1.0, count);
 }
 
 struct SceneOut {
@@ -1363,7 +1393,7 @@ struct SceneOut {
   let effectiveAnisotropyRotation = material.extensionParams.w + instanceMaterial.extensionParams.w;
   let effectiveRefractionStrength = clamp(material.refractionParams.x * instanceMaterial.refractionParams.x, 0.0, 2.0);
   let effectiveIor = clamp(max(material.refractionParams.y, instanceMaterial.refractionParams.y), 1.0, 2.5);
-  let effectiveRefractionSteps = clamp(max(material.refractionParams.z, instanceMaterial.refractionParams.z), 1.0, 16.0);
+  let effectiveRefractionSteps = clamp(max(material.refractionParams.z, instanceMaterial.refractionParams.z), 1.0, ${REFRACTION_MARCH_STEPS_MAX_F});
   let effectiveRefractionDepthBias = clamp(max(material.refractionParams.w, instanceMaterial.refractionParams.w), 0.0005, 0.04);
 
   let textureUv = in.uv * effectiveUvScale + effectiveUvOffset;
@@ -1628,15 +1658,18 @@ struct SceneOut {
   let ld = clamp(dist / frame.cameraFar, 0, 1);
   let transmission = select(0.0, clamp(1.0 - alpha, 0.0, 1.0), effectiveTransparent > 0.5) * effectiveRefractionStrength;
   let iorQ = u32(round(clamp((effectiveIor - 1.0) / 1.5, 0.0, 1.0) * 127.0));
-  let stepsQ = u32(round(clamp((effectiveRefractionSteps - 1.0) / 15.0, 0.0, 1.0) * 31.0));
+  let stepsQ = u32(round(clamp((effectiveRefractionSteps - 1.0) / (${REFRACTION_MARCH_STEPS_MAX_F} - 1.0), 0.0, 1.0) * 31.0));
   let biasQ = u32(round(clamp((effectiveRefractionDepthBias - 0.0005) / 0.0395, 0.0, 1.0) * 255.0));
   let packedRefraction = f32(iorQ + (stepsQ << 7u) + (biasQ << 12u)) / 1048575.0;
 
   var o: SceneOut;
-  o.hdr = vec4f(rad, alpha);
+  // Replace NaN/Inf with 0 so bloom can't smear garbage into wide black blocks.
+  let safeRad = select(vec3f(0.0), rad, all(rad < vec3f(1e10)) & all(rad > vec3f(-1e10)));
+  let safeEmissive = select(vec3f(0.0), emissiveContribution, all(emissiveContribution < vec3f(1e10)) & all(emissiveContribution > vec3f(-1e10)));
+  o.hdr = vec4f(safeRad, alpha);
   o.normal = vec4f(N * 0.5 + vec3f(0.5), transmission);
   o.matBuf = vec4f(packedRefraction, ld, rou, met);
-  o.emissiveBuf = vec4f(emissiveContribution, 1.0);
+  o.emissiveBuf = vec4f(safeEmissive, 1.0);
   return o;
 }
 `;
@@ -1800,24 +1833,68 @@ ${POST_UNIFORMS_WGSL}
 @group(0) @binding(2) var matTex: texture_2d<f32>;
 @group(0) @binding(3) var normTex: texture_2d<f32>;
 ${FULLSCREEN_VS_WGSL}
+
+fn hash12(p: vec2f) -> f32 {
+  var p3 = fract(vec3f(p.x, p.y, p.x) * 0.1031);
+  p3 = p3 + dot(p3, p3.yzx + vec3f(33.33));
+  return fract((p3.x + p3.y) * p3.z);
+}
+
 @fragment fn fsMain(in: VsOut) -> @location(0) vec4f {
   if (frame.aoEnabled < 0.5) {
     return vec4f(1, 1, 1, 1);
   }
   let sampleUv = vec2f(in.uv.x, 1.0 - in.uv.y);
-  let tx = vec2f(1/frame.width, 1/frame.height);
-  let mc = textureSample(matTex, samp, sampleUv);
-  let dc = mc.y;
-  let nc = textureSample(normTex, samp, sampleUv).xyz * 2 - vec3f(1);
-  let offs = array<vec2f, 4>(vec2f(tx.x, 0), vec2f(-tx.x, 0), vec2f(0, tx.y), vec2f(0, -tx.y));
-  var occ = 0.0;
-  for (var i = 0; i < 4; i = i + 1) {
-    let ms = textureSample(matTex, samp, sampleUv+offs[i]);
-    let dd = max(0.0, ms.y-dc);
-    let ns = textureSample(normTex, samp, sampleUv + offs[i]).xyz * 2 - vec3f(1);
-    occ += dd * (1 - max(0.0, dot(nc, ns)) * 0.75);
+  let invRes = vec2f(1.0 / max(1.0, frame.width), 1.0 / max(1.0, frame.height));
+  // Material G channel stores linearDepth / 60. Recover meters.
+  let centerMat = textureSampleLevel(matTex, samp, sampleUv, 0.0);
+  let centerDepth = centerMat.y * 60.0;
+  // Skip the sky (mat.y == 1.0 -> 60m) entirely so we don't author occlusion
+  // for the background. This also avoids producing dark silhouettes at the
+  // edge of geometry against the sky.
+  if (centerMat.y >= 0.999) {
+    return vec4f(1, 1, 1, 1);
   }
-  return vec4f(vec3f(clamp(1 - occ * 6, 0, 1)), 1);
+  let normal = normalize(textureSampleLevel(normTex, samp, sampleUv, 0.0).xyz * 2.0 - vec3f(1.0));
+
+  let radius = max(0.001, frame.aoRadius);
+  let intensity = max(0.0, frame.aoIntensity);
+  // Project the world-space radius into screen space using a perspective
+  // approximation so the kernel scales with distance.
+  let projScale = max(1.0, frame.height) / (2.0 * tan(frame.cameraFovY * 0.5));
+  let screenRadius = clamp(radius * projScale / max(0.1, centerDepth), 1.0, 96.0);
+
+  var occlusion = 0.0;
+  var weight = 0.0;
+  let taps: i32 = 8;
+  let jitter = hash12(in.position.xy);
+  for (var i: i32 = 0; i < taps; i = i + 1) {
+    let fi = f32(i);
+    let angle = fi * 2.39996323 + jitter * 6.2831853;
+    let ring = sqrt((fi + 0.5) / f32(taps));
+    let dir = vec2f(cos(angle), sin(angle));
+    let offset = dir * ring * screenRadius * invRes;
+    let uv = clamp(sampleUv + offset, vec2f(0.0), vec2f(1.0));
+    let sampleMat = textureSampleLevel(matTex, samp, uv, 0.0);
+    if (sampleMat.y >= 0.999) {
+      continue;
+    }
+    let sampleDepth = sampleMat.y * 60.0;
+    let delta = centerDepth - sampleDepth;
+    // Range falloff: ignore samples that are much closer or further than the
+    // search radius. This is the silhouette/edge rejection that prevents the
+    // dark outline.
+    let rangeWeight = smoothstep(0.0, 1.0, radius / max(0.0001, abs(delta)));
+    let horizon = max(0.0, delta - 0.001);
+    let sampleNormal = normalize(textureSampleLevel(normTex, samp, uv, 0.0).xyz * 2.0 - vec3f(1.0));
+    let normalWeight = clamp(1.0 - dot(normal, sampleNormal), 0.0, 1.0);
+    occlusion = occlusion + horizon * rangeWeight * normalWeight;
+    weight = weight + rangeWeight;
+  }
+
+  let occlusionFactor = clamp((occlusion / max(0.0001, weight)) * intensity * 0.75, 0.0, 0.85);
+  let ao = 1.0 - occlusionFactor;
+  return vec4f(vec3f(ao), 1.0);
 }
 `;
 
@@ -1842,7 +1919,9 @@ fn bloomMask(luma: f32, threshold: f32, knee: f32) -> f32 {
   let strength = max(0.0, frame.bloomIntensity);
   let sampleUv = vec2f(in.uv.x, 1.0 - in.uv.y);
   let tx = vec2f(1/frame.width, 1/frame.height);
-  let radiusScale = 1.2 + strength * 3.4;
+  // Also reduce the prefilter radius — heavy widening is now done by the
+  // iterated separable Gaussian, not the prefilter footprint.
+  let radiusScale = 2.0 + strength * 1.5;
   let threshold = frame.bloomThreshold;
   let knee = max(0.0001, frame.bloomKnee);
 
@@ -1891,22 +1970,27 @@ ${FULLSCREEN_VS_WGSL}
     return vec4f(0, 0, 0, 1);
   }
   let strength = max(0.0, frame.bloomIntensity);
-  let texel = vec2f(1.0 / max(1.0, frame.width), 0.0);
-  let radius = 0.9 + strength * 2.0;
-  let w0 = 0.227027;
-  let w1 = 0.1945946;
-  let w2 = 0.1216216;
-  let w3 = 0.054054;
-  let w4 = 0.016216;
+  // Texel size derived from the actual source texture (quarter-res bloom
+  // chain), not the viewport; this keeps the kernel covering the same
+  // fraction of screen regardless of resolution.
+  let dims = vec2f(textureDimensions(srcTex));
+  let texel = vec2f(1.0 / max(1.0, dims.x), 0.0);
+  // Small per-pass radius. Width is built up by iterating the H/V pair
+  // multiple times; large per-tap offsets here would produce visible
+  // discrete sample positions / bokeh-like ghosts.
+  let radius = 1.0;
+  // 7-tap linear-sample Gaussian (sigma ~= 2.0).
+  let w0 = 0.1964825;
+  let w1 = 0.2969069;
+  let w2 = 0.0944703;
+  let w3 = 0.0103813;
   var col = textureSample(srcTex, samp, sampleUv).xyz * w0;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 1.0).xyz * w1;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 1.0).xyz * w1;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 2.0).xyz * w2;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 2.0).xyz * w2;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 3.0).xyz * w3;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 3.0).xyz * w3;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 4.0).xyz * w4;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 4.0).xyz * w4;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 1.411765).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 1.411765).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 3.294118).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 3.294118).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 5.176471).xyz * w3;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 5.176471).xyz * w3;
   return vec4f(col, 1);
 }
 `;
@@ -1922,22 +2006,20 @@ ${FULLSCREEN_VS_WGSL}
     return vec4f(0, 0, 0, 1);
   }
   let strength = max(0.0, frame.bloomIntensity);
-  let texel = vec2f(0.0, 1.0 / max(1.0, frame.height));
-  let radius = 0.9 + strength * 2.0;
-  let w0 = 0.227027;
-  let w1 = 0.1945946;
-  let w2 = 0.1216216;
-  let w3 = 0.054054;
-  let w4 = 0.016216;
+  let dims = vec2f(textureDimensions(srcTex));
+  let texel = vec2f(0.0, 1.0 / max(1.0, dims.y));
+  let radius = 1.0;
+  let w0 = 0.1964825;
+  let w1 = 0.2969069;
+  let w2 = 0.0944703;
+  let w3 = 0.0103813;
   var col = textureSample(srcTex, samp, sampleUv).xyz * w0;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 1.0).xyz * w1;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 1.0).xyz * w1;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 2.0).xyz * w2;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 2.0).xyz * w2;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 3.0).xyz * w3;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 3.0).xyz * w3;
-  col += textureSample(srcTex, samp, sampleUv + texel * radius * 4.0).xyz * w4;
-  col += textureSample(srcTex, samp, sampleUv - texel * radius * 4.0).xyz * w4;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 1.411765).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 1.411765).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 3.294118).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 3.294118).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 5.176471).xyz * w3;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 5.176471).xyz * w3;
   return vec4f(col, 1);
 }
 `;
@@ -2207,6 +2289,8 @@ ${POST_UNIFORMS_WGSL}
 @group(0) @binding(10) var emissiveTex: texture_2d<f32>;
 @group(0) @binding(11) var emissiveEffectsTex: texture_2d<f32>;
 @group(0) @binding(12) var reflectionSceneTex: texture_2d<f32>;
+@group(0) @binding(13) var environmentTex: texture_2d<f32>;
+@group(0) @binding(14) var environmentSampler: sampler;
 ${FULLSCREEN_VS_WGSL}
 fn aces(x: vec3f) -> vec3f {
   return clamp((x * (2.51 * x + vec3f(0.03))) / (x * (2.43 * x + vec3f(0.59)) + vec3f(0.14)), vec3f(0), vec3f(1));
@@ -2255,7 +2339,18 @@ fn sampleEmissiveEffects(uv: vec2f) -> vec3f {
   accum += textureSample(emissiveEffectsTex, samp, clamp(uv + vec2f(-1.0, -1.0) * offset * 3.230769, vec2f(0.0), vec2f(1.0))).xyz * 0.070270;
   return max(vec3f(0.0), accum);
 }
+fn sampleEnvironmentMap(rayDir: vec3f) -> vec3f {
+  let dir = normalize(rayDir);
+  // Equirectangular spherical UVs. u sweeps longitude (with a +PI offset to
+  // match SkySphere's geometry orientation) and v maps from top (+Y) to bottom (-Y).
+  let u = atan2(dir.z, dir.x) / (2.0 * 3.14159265) + 0.5;
+  let v = clamp(0.5 - asin(clamp(dir.y, -1.0, 1.0)) / 3.14159265, 0.0, 1.0);
+  return textureSampleLevel(environmentTex, environmentSampler, vec2f(u, v), 0.0).xyz * frame.environmentIntensity;
+}
 fn sampleCompositeEnvironment(rayDir: vec3f) -> vec3f {
+  if (frame.environmentEnabled > 0.5) {
+    return sampleEnvironmentMap(rayDir);
+  }
   if (frame.skyHorizonFogInfluence < 0.0) {
     return vec3f(0.0);
   }
@@ -2291,7 +2386,7 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   let normal = normalize(normalInfo.xyz * 2.0 - vec3f(1.0));
   let packedRefraction = u32(round(clamp(matInfo.x, 0.0, 1.0) * 1048575.0));
   let ior = 1.0 + (f32(packedRefraction & 127u) / 127.0) * 1.5;
-  let refractionSteps = 1.0 + (f32((packedRefraction >> 7u) & 31u) / 31.0) * 15.0;
+  let refractionSteps = 1.0 + (f32((packedRefraction >> 7u) & 31u) / 31.0) * (${REFRACTION_MARCH_STEPS_MAX_F} - 1.0);
   let refractionDepthBias = 0.0005 + (f32((packedRefraction >> 12u) & 255u) / 255.0) * 0.0395;
   let depthProxy = clamp(matInfo.y, 0.0, 1.0);
   let ao = select(1.0, textureSample(aoTex, samp, sampleUv).x, frame.aoEnabled > 0.5);
@@ -2477,9 +2572,9 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   let refractEdgeFadeEnd = clamp(max(refractEdgeFadeStart + 0.001, frame.reflectionEdgeFadeEnd), 0.001, 1.0);
   let refractEdgeFade = smoothstep(refractEdgeFadeStart, refractEdgeFadeEnd, refractEdgeDistance01);
   hitWeight *= refractEdgeFade;
-  for (var step = 1; step <= 12; step = step + 1) {
+  for (var step = 1; step <= ${REFRACTION_MARCH_STEPS_MAX}; step = step + 1) {
     let stepF = f32(step);
-    let t = stepF / 12.0;
+    let t = stepF / ${REFRACTION_MARCH_STEPS_MAX_F};
     let stepMask = select(0.0, 1.0, stepF <= refractionSteps);
     let marchUv = vec2f(
       clamp(sampleUv.x + refractDir.x * distortion * (1.05 + t * 3.8), 0.0, 1.0),
@@ -2591,7 +2686,7 @@ ${POST_UNIFORMS_WGSL}
 @group(0) @binding(2) var emissiveTex: texture_2d<f32>;
 ${FULLSCREEN_VS_WGSL}
 
-const SHAFTS_MAX_SAMPLES: u32 = 96u;
+const SHAFTS_MAX_SAMPLES: u32 = 512u;
 
 fn luma(v: vec3f) -> f32 {
   return dot(v, vec3f(0.2126, 0.7152, 0.0722));
@@ -2636,7 +2731,7 @@ fn radialShafts(sampleUv: vec2f) -> vec3f {
     let thresholdLo = frame.lightShaftsThreshold * 0.7;
     let thresholdHi = frame.lightShaftsThreshold + 0.25;
     let bright = smoothstep(thresholdLo, thresholdHi, luma(sampleCol));
-    let w = exp(-t * max(0.0, frame.lightShaftsDecay) * 4.0);
+    let w = exp(-t * max(4.0, frame.lightShaftsDecay));
     accum += sampleCol * bright * w;
     weightSum += w;
   }
@@ -2652,6 +2747,70 @@ fn radialShafts(sampleUv: vec2f) -> vec3f {
   }
   let shafts = radialShafts(sampleUv);
   return vec4f(max(vec3f(0.0), shafts), 1.0);
+}
+`;
+
+const LIGHT_SHAFTS_BLUR_HORIZONTAL_SHADER = /* wgsl */ `
+${POST_UNIFORMS_WGSL}
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var srcTex: texture_2d<f32>;
+${FULLSCREEN_VS_WGSL}
+@fragment fn fsMain(in: VsOut) -> @location(0) vec4f {
+  let sampleUv = vec2f(in.uv.x, 1.0 - in.uv.y);
+  if (frame.lightShaftsEnabled < 0.5 || frame.lightShaftsIntensity <= 0.0001) {
+    return vec4f(0.0, 0.0, 0.0, 1.0);
+  }
+  // Wide separable Gaussian to hide the discrete radial-march steps from
+  // the light-shafts accumulation. 9-tap, ~sigma=3 px, full-res.
+  let dims = vec2f(textureDimensions(srcTex));
+  let texel = vec2f(1.0 / max(1.0, dims.x), 0.0);
+  let radius = 2.0;
+  let w0 = 0.227027;
+  let w1 = 0.1945946;
+  let w2 = 0.1216216;
+  let w3 = 0.054054;
+  let w4 = 0.016216;
+  var col = textureSample(srcTex, samp, sampleUv).xyz * w0;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 1.0).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 1.0).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 2.0).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 2.0).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 3.0).xyz * w3;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 3.0).xyz * w3;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 4.0).xyz * w4;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 4.0).xyz * w4;
+  return vec4f(col, 1.0);
+}
+`;
+
+const LIGHT_SHAFTS_BLUR_VERTICAL_SHADER = /* wgsl */ `
+${POST_UNIFORMS_WGSL}
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var srcTex: texture_2d<f32>;
+${FULLSCREEN_VS_WGSL}
+@fragment fn fsMain(in: VsOut) -> @location(0) vec4f {
+  let sampleUv = vec2f(in.uv.x, 1.0 - in.uv.y);
+  if (frame.lightShaftsEnabled < 0.5 || frame.lightShaftsIntensity <= 0.0001) {
+    return vec4f(0.0, 0.0, 0.0, 1.0);
+  }
+  let dims = vec2f(textureDimensions(srcTex));
+  let texel = vec2f(0.0, 1.0 / max(1.0, dims.y));
+  let radius = 2.0;
+  let w0 = 0.227027;
+  let w1 = 0.1945946;
+  let w2 = 0.1216216;
+  let w3 = 0.054054;
+  let w4 = 0.016216;
+  var col = textureSample(srcTex, samp, sampleUv).xyz * w0;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 1.0).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 1.0).xyz * w1;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 2.0).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 2.0).xyz * w2;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 3.0).xyz * w3;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 3.0).xyz * w3;
+  col += textureSample(srcTex, samp, sampleUv + texel * radius * 4.0).xyz * w4;
+  col += textureSample(srcTex, samp, sampleUv - texel * radius * 4.0).xyz * w4;
+  return vec4f(col, 1.0);
 }
 `;
 
@@ -2690,6 +2849,10 @@ export class WebGpuPostGraph {
   private sceneInstancedTransparentPipeline: GPURenderPipeline;
   private sceneInstancedRiggedPipeline: GPURenderPipeline;
   private sceneInstancedRiggedTransparentPipeline: GPURenderPipeline;
+  /** Lazy non-default transparent pipelines keyed by blend mode. The 'alpha' variant lives on the field above. */
+  private readonly sceneTransparentPipelineExtras = new Map<SceneBlendMode, GPURenderPipeline>();
+  private readonly sceneInstancedTransparentPipelineExtras = new Map<SceneBlendMode, GPURenderPipeline>();
+  private readonly sceneInstancedRiggedTransparentPipelineExtras = new Map<SceneBlendMode, GPURenderPipeline>();
   private readonly shadowMapPipeline: GPURenderPipeline;
   private readonly shadowMapInstancedPipeline: GPURenderPipeline;
   private readonly shadowMapInstancedRiggedPipeline: GPURenderPipeline;
@@ -2707,6 +2870,8 @@ export class WebGpuPostGraph {
   private readonly dofBlurVerticalCombinePipeline: GPURenderPipeline;
   private readonly motionBlurPipeline: GPURenderPipeline;
   private readonly lightShaftsPipeline: GPURenderPipeline;
+  private readonly lightShaftsBlurHorizontalPipeline: GPURenderPipeline;
+  private readonly lightShaftsBlurVerticalPipeline: GPURenderPipeline;
   private readonly compositePipeline: GPURenderPipeline;
   private readonly fxaaPipeline: GPURenderPipeline;
   private readonly smaaPipeline: GPURenderPipeline;
@@ -2715,12 +2880,15 @@ export class WebGpuPostGraph {
   private aoBindGroup: GPUBindGroup | null = null;
   private bloomPrefilterBindGroup: GPUBindGroup | null = null;
   private bloomBlurHorizontalBindGroup: GPUBindGroup | null = null;
+  private bloomBlurHorizontalIterBindGroup: GPUBindGroup | null = null;
   private bloomBlurVerticalBindGroup: GPUBindGroup | null = null;
   private dofPrefilterBindGroup: GPUBindGroup | null = null;
   private dofBlurHorizontalBindGroup: GPUBindGroup | null = null;
   private dofBlurVerticalCombineBindGroup: GPUBindGroup | null = null;
   private motionBlurBindGroup: GPUBindGroup | null = null;
   private lightShaftsBindGroup: GPUBindGroup | null = null;
+  private lightShaftsBlurHorizontalBindGroup: GPUBindGroup | null = null;
+  private lightShaftsBlurVerticalBindGroup: GPUBindGroup | null = null;
   private compositeBindGroup: GPUBindGroup | null = null;
   private fxaaBindGroup: GPUBindGroup | null = null;
   private smaaBindGroup: GPUBindGroup | null = null;
@@ -2732,6 +2900,9 @@ export class WebGpuPostGraph {
   private shadowMapFrameGroupInstancedRiggedExternal: GPUBindGroup | null = null;
   private sceneFrameGroupOpaque: GPUBindGroup | null = null;
   private sceneFrameGroupTransparent: GPUBindGroup | null = null;
+  /** Frame bind groups for non-default transparent pipelines, rebuilt with the alpha frame group. */
+  private readonly sceneFrameGroupTransparentExtras = new Map<GPURenderPipeline, GPUBindGroup>();
+  private sceneFrameGroupTransparentEntries: GPUBindGroupEntry[] | null = null;
   private sceneFrameGroupVersion = -1;
   private clusterBufferVersion = 0;
   private readonly instancedFrameGroupCache = new Map<GPURenderPipeline, GPUBindGroup>();
@@ -2762,6 +2933,11 @@ export class WebGpuPostGraph {
   }> = [];
   private sceneReflectionProbes: NonNullable<RenderScene['reflectionProbes']> = [];
   private scenePlanarReflections: NonNullable<RenderScene['planarReflections']> = [];
+  private environmentMapEnabled = false;
+  private environmentMapIntensity = 1;
+  private environmentMapTextureId: string | null = null;
+  private environmentMapView: GPUTextureView | null = null;
+  private environmentSampler: GPUSampler | null = null;
   private previousCameraPosition: [number, number, number] | null = null;
   private previousCameraForward: [number, number, number] | null = null;
   private readonly shaderOverrides: WebGpuPostGraphShaderOverrides;
@@ -2835,6 +3011,7 @@ export class WebGpuPostGraph {
     this.clusterLightIndexCapacity = 1;
     this.linearSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.materialSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' });
+    this.environmentSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'clamp-to-edge' });
     this.whiteTexture = this.createSolidTexture(255, 255, 255, 255, 'rgba8unorm-srgb');
     this.whiteTextureArrayView = this.createSingleLayerArrayView(this.whiteTexture.texture);
     this.flatNormalTexture = this.createSolidTexture(128, 128, 255, 255, 'rgba8unorm');
@@ -2863,6 +3040,8 @@ export class WebGpuPostGraph {
     this.dofBlurVerticalCombinePipeline = this.createPostPipeline(this.resolveShaderCode('depthOfFieldBlurVerticalCombine', DOF_BLUR_VERTICAL_COMBINE_SHADER), 'rgba16float');
     this.motionBlurPipeline = this.createPostPipeline(this.resolveShaderCode('motionBlur', MOTION_BLUR_SHADER), 'rgba16float');
     this.lightShaftsPipeline = this.createPostPipeline(this.resolveShaderCode('lightShafts', LIGHT_SHAFTS_SHADER), 'rgba16float');
+    this.lightShaftsBlurHorizontalPipeline = this.createPostPipeline(this.resolveShaderCode('lightShaftsBlurHorizontal', LIGHT_SHAFTS_BLUR_HORIZONTAL_SHADER), 'rgba16float');
+    this.lightShaftsBlurVerticalPipeline = this.createPostPipeline(this.resolveShaderCode('lightShaftsBlurVertical', LIGHT_SHAFTS_BLUR_VERTICAL_SHADER), 'rgba16float');
     this.compositePipeline = this.createPostPipeline(this.resolveShaderCode('composite', COMPOSITE_SHADER), 'rgba16float');
     this.fxaaPipeline = this.createPostPipeline(this.resolveShaderCode('fxaa', FXAA_SHADER), this.format);
     this.smaaPipeline = this.createPostPipeline(this.resolveShaderCode('smaa', SMAA_SHADER), this.format);
@@ -3020,6 +3199,7 @@ export class WebGpuPostGraph {
       fadeEnd: plane.fadeEnd,
       strength: plane.strength,
     }));
+    this.applyEnvironmentMap(scene.environmentMap);
     const activeMeshes = new Set<SceneMeshInstance>();
     const nextGpuMeshes: GpuMesh[] = [];
     for (const mesh of scene.meshes) {
@@ -3085,9 +3265,18 @@ export class WebGpuPostGraph {
     const w = Math.max(1, width); const h = Math.max(1, height);
     if (this.width === w && this.height === h) { return; }
     this.width = w; this.height = h;
-    for (const name of ['scene-hdr', 'scene-normal', 'scene-material', 'scene-emissive', 'ao', 'bloom-prefilter', 'bloom-temp', 'bloom', 'dof-prefilter', 'dof-temp', 'dof', 'motion-blur', 'light-shafts', 'emissive-accum-a', 'emissive-accum-b', 'composite-color'] as const) {
+    const bloomW = Math.max(1, Math.floor(w / 4));
+    const bloomH = Math.max(1, Math.floor(h / 4));
+    for (const name of ['scene-hdr', 'scene-normal', 'scene-material', 'scene-emissive', 'ao', 'bloom-prefilter', 'bloom-temp', 'bloom', 'dof-prefilter', 'dof-temp', 'dof', 'motion-blur', 'light-shafts', 'light-shafts-temp', 'emissive-accum-a', 'emissive-accum-b', 'composite-color'] as const) {
       const fmt = name === 'ao' ? 'r8unorm' : 'rgba16float';
-      this.allocTexture(name, fmt);
+      // Bloom buffers run at quarter resolution to give the separable Gaussian
+      // a much wider effective kernel without paying for huge per-tap radii.
+      const isBloom = name === 'bloom-prefilter' || name === 'bloom-temp' || name === 'bloom';
+      if (isBloom) {
+        this.allocTexture(name, fmt, bloomW, bloomH);
+      } else {
+        this.allocTexture(name, fmt);
+      }
     }
     this.allocTexture('scene-depth', 'depth24plus');
     this.recreateSceneMsaaTargets();
@@ -3115,7 +3304,7 @@ export class WebGpuPostGraph {
       'scene-hdr', 'scene-normal', 'scene-material', 'scene-emissive',
       'ao', 'bloom-prefilter', 'bloom-temp', 'bloom',
       'dof-prefilter', 'dof-temp', 'dof',
-      'motion-blur', 'light-shafts',
+      'motion-blur', 'light-shafts', 'light-shafts-temp',
       'emissive-accum-a', 'emissive-accum-b',
       'composite-color', 'scene-depth',
     ]) {
@@ -3168,12 +3357,15 @@ export class WebGpuPostGraph {
     this.aoBindGroup = null;
     this.bloomPrefilterBindGroup = null;
     this.bloomBlurHorizontalBindGroup = null;
+    this.bloomBlurHorizontalIterBindGroup = null;
     this.bloomBlurVerticalBindGroup = null;
     this.dofPrefilterBindGroup = null;
     this.dofBlurHorizontalBindGroup = null;
     this.dofBlurVerticalCombineBindGroup = null;
     this.motionBlurBindGroup = null;
     this.lightShaftsBindGroup = null;
+    this.lightShaftsBlurHorizontalBindGroup = null;
+    this.lightShaftsBlurVerticalBindGroup = null;
     this.compositeBindGroup = null;
     this.fxaaBindGroup = null;
     this.smaaBindGroup = null;
@@ -3240,6 +3432,10 @@ export class WebGpuPostGraph {
     this.sceneInstancedTransparentPipeline = this.createSceneInstancedPipeline(true, this.sceneMsaaSamples);
     this.sceneInstancedRiggedPipeline = this.createSceneInstancedRiggedPipeline(false, this.sceneMsaaSamples);
     this.sceneInstancedRiggedTransparentPipeline = this.createSceneInstancedRiggedPipeline(true, this.sceneMsaaSamples);
+    this.sceneTransparentPipelineExtras.clear();
+    this.sceneInstancedTransparentPipelineExtras.clear();
+    this.sceneInstancedRiggedTransparentPipelineExtras.clear();
+    this.sceneFrameGroupTransparentExtras.clear();
     this.externalInstancedPipelineCache.clear();
     this.externalRiggedInstancedPipelineCache.clear();
     this.rebuildSceneMeshBindGroups();
@@ -3275,6 +3471,7 @@ export class WebGpuPostGraph {
         mesh.anisotropyView,
         mesh.emissiveView,
       );
+      mesh.transparentExtraMeshBindGroups.clear();
     }
 
     for (const mesh of this.gpuInstancedMeshes) {
@@ -3529,7 +3726,10 @@ export class WebGpuPostGraph {
     pd[4] = config.bloom.threshold; pd[5] = config.bloom.knee; pd[6] = config.depthOfField.focusDistance; pd[7] = config.depthOfField.focusRange;
     pd[8] = config.depthOfField.aperture; pd[9] = config.depthOfField.maxCoC; pd[10] = tonemapperToIndex(config.colorGrading.tonemapper); pd[11] = config.colorGrading.exposure;
     pd[12] = config.colorGrading.contrast; pd[13] = config.colorGrading.saturation; pd[14] = config.colorGrading.temperature; pd[15] = config.colorGrading.tint;
-    pd[16] = config.ambientOcclusion.enabled ? 1 : 0; pd[17] = 0; pd[18] = 0; pd[19] = 0;
+    pd[16] = config.ambientOcclusion.enabled ? 1 : 0;
+    pd[17] = Math.max(0, config.ambientOcclusion.intensity);
+    pd[18] = Math.max(0.01, config.ambientOcclusion.radius);
+    pd[19] = 0;
     pd[20] = config.bloom.enabled ? 1 : 0; pd[21] = config.depthOfField.enabled ? 1 : 0; pd[22] = 0; pd[23] = debugViewIndex;
     pd[24] = config.motionBlur.enabled ? 1 : 0; pd[25] = config.motionBlur.intensity; pd[26] = motionShutterScale; pd[27] = config.motionBlur.sampleCount;
     pd[28] = motionDeltaRight; pd[29] = motionDeltaUp; pd[30] = motionDeltaForward; pd[31] = 0;
@@ -3537,7 +3737,7 @@ export class WebGpuPostGraph {
     pd[36] = screenReflectionPassEnabled ? 1 : 0; pd[37] = 0; pd[38] = 0; pd[39] = 0;
     pd[40] = 0; pd[41] = 0; pd[42] = 0; pd[43] = reflectionModeIndex;
     pd[44] = activeReflectionProbes.length; pd[45] = activePlanarReflections.length; pd[46] = Math.max(0, reflections.probe.strength); pd[47] = Math.max(0, reflections.planar.strength);
-    pd[48] = reflectionEdgeFadeStart; pd[49] = reflectionEdgeFadeEnd; pd[50] = 0; pd[51] = 0;
+    pd[48] = reflectionEdgeFadeStart; pd[49] = reflectionEdgeFadeEnd; pd[50] = this.environmentMapEnabled ? 1 : 0; pd[51] = this.environmentMapIntensity;
     pd[52] = cf[0]; pd[53] = cf[1]; pd[54] = cf[2]; pd[55] = 0;
     pd[56] = cr[0]; pd[57] = cr[1]; pd[58] = cr[2]; pd[59] = 0;
     pd[60] = cu[0]; pd[61] = cu[1]; pd[62] = cu[2]; pd[63] = 0;
@@ -3788,6 +3988,7 @@ export class WebGpuPostGraph {
     const bloomTemp = this.req('bloom-temp'); const bloom = this.req('bloom');
     const dofPrefilter = this.req('dof-prefilter'); const dofTemp = this.req('dof-temp');
     const dof = this.req('dof'); const motionBlur = this.req('motion-blur'); const lightShafts = this.req('light-shafts');
+    const lightShaftsTemp = this.req('light-shafts-temp');
     const emissiveAccumA = this.req('emissive-accum-a');
     const emissiveAccumB = this.req('emissive-accum-b');
     const compositeColor = this.req('composite-color');
@@ -3805,6 +4006,7 @@ export class WebGpuPostGraph {
     this.stageResources.set('dof', dof);
     this.stageResources.set('motion-blur', motionBlur);
     this.stageResources.set('light-shafts', lightShafts);
+    this.stageResources.set('light-shafts-temp', lightShaftsTemp);
     this.stageResources.set('emissive-accum-a', emissiveAccumA);
     this.stageResources.set('emissive-accum-b', emissiveAccumB);
     this.stageResources.set('composite-color', compositeColor);
@@ -3911,10 +4113,11 @@ export class WebGpuPostGraph {
             layout: this.sceneTransparentPipeline.getBindGroupLayout(0),
             entries: sceneEntries,
           });
+          this.sceneFrameGroupTransparentEntries = sceneEntries;
+          this.sceneFrameGroupTransparentExtras.clear();
           this.sceneFrameGroupVersion = this.clusterBufferVersion;
         }
         const frameGroupOpaque = this.sceneFrameGroupOpaque!;
-        const frameGroupTransparent = this.sceneFrameGroupTransparent!;
         const visibleOpaqueMeshes: GpuMesh[] = [];
         const visibleTransparentMeshes: GpuMesh[] = [];
         for (const m of this.gpuMeshes) {
@@ -3971,10 +4174,15 @@ export class WebGpuPostGraph {
         });
 
         if (visibleTransparentMeshes.length > 0) {
-          pass.setPipeline(this.sceneTransparentPipeline);
-          pass.setBindGroup(0, frameGroupTransparent);
+          let currentTransparentPipeline: GPURenderPipeline | null = null;
           for (const m of visibleTransparentMeshes) {
-            pass.setBindGroup(1, m.transparentMeshBindGroup);
+            const transparentPipeline = this.getSceneTransparentPipeline(m.transparentBlendMode);
+            if (currentTransparentPipeline !== transparentPipeline) {
+              pass.setPipeline(transparentPipeline);
+              pass.setBindGroup(0, this.getSceneFrameGroupForTransparent(transparentPipeline));
+              currentTransparentPipeline = transparentPipeline;
+            }
+            pass.setBindGroup(1, this.getTransparentMeshBindGroup(m, transparentPipeline));
             pass.setVertexBuffer(0, m.vertexBuffer);
             pass.setIndexBuffer(m.indexBuffer, 'uint32');
             pass.drawIndexed(m.indexCount);
@@ -4011,7 +4219,7 @@ export class WebGpuPostGraph {
             }
           }
           let activeInstancedPipeline = m.transparent
-            ? this.sceneInstancedTransparentPipeline
+            ? this.getSceneInstancedTransparentPipeline(m.transparentBlendMode)
             : this.sceneInstancedPipeline;
           if (m.drawSourceMode === 'gpuExternal') {
             if (!m.externalPipelineSignature) {
@@ -4032,7 +4240,7 @@ export class WebGpuPostGraph {
             activeInstancedPipeline = externalPipeline;
           } else if (m.drawProfile === 'rigged') {
             activeInstancedPipeline = m.transparent
-              ? this.sceneInstancedRiggedTransparentPipeline
+              ? this.getSceneInstancedRiggedTransparentPipeline(m.transparentBlendMode)
               : this.sceneInstancedRiggedPipeline;
           }
           if (currentInstancedPipeline !== activeInstancedPipeline) {
@@ -4173,6 +4381,33 @@ export class WebGpuPostGraph {
       }
       pass.end();
     });
+    // Iterate the H/V Gaussian several more times. Each pass uses a small
+    // radius (so no discrete-tap "bokeh" ghosting), but applying it many
+    // times widens the effective kernel into a smooth, painterly bloom.
+    // Total H/V passes = `config.bloom.mipCount` (the initial pair already
+    // ran above, so we run `mipCount - 1` additional iterations).
+    const totalBloomIterations = Math.max(1, Math.min(10, Math.floor(config.bloom.mipCount)));
+    const extraBloomIterations = Math.max(0, totalBloomIterations - 1);
+    for (let i = 0; i < extraBloomIterations; i = i + 1) {
+      this.tp(timings, 'bloom-blur-horizontal-iter', () => {
+        const pass = enc.beginRenderPass({ colorAttachments: [{view:bloomTemp.view, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
+        if (this.bloomBlurHorizontalIterBindGroup) {
+          pass.setPipeline(this.bloomBlurHorizontalPipeline);
+          pass.setBindGroup(0, this.bloomBlurHorizontalIterBindGroup);
+          pass.draw(3);
+        }
+        pass.end();
+      });
+      this.tp(timings, 'bloom-blur-vertical-iter', () => {
+        const pass = enc.beginRenderPass({ colorAttachments: [{view:bloom.view, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
+        if (this.bloomBlurVerticalBindGroup) {
+          pass.setPipeline(this.bloomBlurVerticalPipeline);
+          pass.setBindGroup(0, this.bloomBlurVerticalBindGroup);
+          pass.draw(3);
+        }
+        pass.end();
+      });
+    }
     this.tp(timings, 'depth-of-field-prefilter', () => {
       const pass = enc.beginRenderPass({ colorAttachments: [{view:dofPrefilter.view, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:0}}] });
       if (this.dofPrefilterBindGroup) {
@@ -4210,6 +4445,24 @@ export class WebGpuPostGraph {
       if (this.lightShaftsBindGroup) {
         pass.setPipeline(this.lightShaftsPipeline);
         pass.setBindGroup(0, this.lightShaftsBindGroup);
+        pass.draw(3);
+      }
+      pass.end();
+    });
+    this.tp(timings, 'light-shafts-blur-horizontal', () => {
+      const pass = enc.beginRenderPass({ colorAttachments: [{view:lightShaftsTemp.view, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
+      if (this.lightShaftsBlurHorizontalBindGroup) {
+        pass.setPipeline(this.lightShaftsBlurHorizontalPipeline);
+        pass.setBindGroup(0, this.lightShaftsBlurHorizontalBindGroup);
+        pass.draw(3);
+      }
+      pass.end();
+    });
+    this.tp(timings, 'light-shafts-blur-vertical', () => {
+      const pass = enc.beginRenderPass({ colorAttachments: [{view:lightShafts.view, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
+      if (this.lightShaftsBlurVerticalBindGroup) {
+        pass.setPipeline(this.lightShaftsBlurVerticalPipeline);
+        pass.setBindGroup(0, this.lightShaftsBlurVerticalBindGroup);
         pass.draw(3);
       }
       pass.end();
@@ -4259,6 +4512,8 @@ export class WebGpuPostGraph {
         { binding: 10, resource: emissive.view },
         { binding: 11, resource: activeEmissiveAccum.view },
         { binding: 12, resource: hdr.view },
+        { binding: 13, resource: this.environmentMapView ?? this.whiteTexture.view },
+        { binding: 14, resource: this.environmentSampler! },
       ],
     });
     this.fxaaBindGroup = this.device.createBindGroup({
@@ -4454,6 +4709,12 @@ export class WebGpuPostGraph {
 
     const shadowMapBias = this.sceneShadowMapBiasOverride ?? config.shadows.shadowMapBias;
     const shadowMapSoftness = this.sceneShadowMapSoftnessOverride ?? config.shadows.shadowMapSoftness;
+    // Map the ShadowFilter token to a kernel radius consumed by the WGSL
+    // PCF loop: 'hard' -> 0 (1x1 single tap), 'pcf-3x3' -> 1 (3x3), 'pcf-5x5' -> 2 (5x5).
+    const shadowFilterKernelRadius =
+      config.shadows.filter === 'pcf-5x5' ? 2
+      : config.shadows.filter === 'pcf-3x3' ? 1
+      : 0;
 
     const uniform = new Float32Array([
       lightRight[0], lightRight[1], lightRight[2], minX,
@@ -4461,7 +4722,7 @@ export class WebGpuPostGraph {
       lightForward[0], lightForward[1], lightForward[2], minZ,
       lightOrigin[0], lightOrigin[1], lightOrigin[2], maxX,
       maxY, maxZ, shadowMapTechniqueEnabled ? 1 : 0, config.shadows.shadowMapStrength,
-      shadowMapBias, shadowMapSoftness, this.shadowMapResolution, 0,
+      shadowMapBias, shadowMapSoftness, this.shadowMapResolution, shadowFilterKernelRadius,
     ]);
     this.device.queue.writeBuffer(this.shadowMapUniformBuffer, 0, uniform);
   }
@@ -4650,11 +4911,13 @@ export class WebGpuPostGraph {
         this.whiteTexture.view,
         this.whiteTexture.view,
       ),
+      transparentExtraMeshBindGroups: new Map<GPURenderPipeline, GPUBindGroup>(),
       worldTransform: new Float32Array(world),
       boundsCenter: geometryBounds.center,
       boundsExtents: geometryBounds.extents,
       boundsRadius: geometryBounds.radius,
       transparent: material.transparent,
+      transparentBlendMode: resolveSceneBlendMode(material),
       castsShadows: material.castsShadows,
       receivesShadows: material.receivesShadows,
       shadowBindGroup: this.createShadowMeshBindGroup(tb),
@@ -4718,6 +4981,7 @@ export class WebGpuPostGraph {
         anisotropyView,
         emissiveView,
       );
+      gpuMesh.transparentExtraMeshBindGroups.clear();
     };
 
     if (baseColorTextureUrl) {
@@ -4886,6 +5150,7 @@ export class WebGpuPostGraph {
     );
     gpuMesh.worldTransform.set(world);
     gpuMesh.transparent = inst.material.transparent;
+    gpuMesh.transparentBlendMode = resolveSceneBlendMode(inst.material);
     gpuMesh.castsShadows = inst.material.castsShadows;
     gpuMesh.receivesShadows = inst.material.receivesShadows;
   }
@@ -5332,6 +5597,7 @@ export class WebGpuPostGraph {
           )
         : null,
       transparent: inst.material.transparent,
+      transparentBlendMode: resolveSceneBlendMode(inst.material),
       castsShadows: inst.material.castsShadows,
       localBoundsCenter: geometryBounds.center,
       localBoundsRadius: geometryBounds.radius,
@@ -5566,6 +5832,7 @@ export class WebGpuPostGraph {
     }
 
     gpuMesh.transparent = inst.material.transparent;
+    gpuMesh.transparentBlendMode = resolveSceneBlendMode(inst.material);
     gpuMesh.castsShadows = inst.material.castsShadows;
     const drawSource = this.resolveInstancedDrawSource(inst);
     const drawProfile = this.resolveInstancedDrawProfile(inst);
@@ -6019,6 +6286,45 @@ export class WebGpuPostGraph {
       return textureId;
     }
     return material.textures[slot];
+  }
+
+  private applyEnvironmentMap(envMap: RenderScene['environmentMap']): void {
+    if (!envMap || !envMap.textureId) {
+      this.environmentMapEnabled = false;
+      this.environmentMapIntensity = 1;
+      this.environmentMapTextureId = null;
+      this.environmentMapView = null;
+      this.compositeBindGroup = null;
+      return;
+    }
+    this.environmentMapIntensity = Math.max(0, envMap.intensity ?? 1);
+    if (this.environmentMapTextureId === envMap.textureId && this.environmentMapView) {
+      this.environmentMapEnabled = true;
+      this.compositeBindGroup = null;
+      return;
+    }
+    this.environmentMapTextureId = envMap.textureId;
+    const url = this.sceneTextureLibrary[envMap.textureId] ?? envMap.textureId;
+    if (!url) {
+      this.environmentMapEnabled = false;
+      this.environmentMapView = null;
+      this.compositeBindGroup = null;
+      return;
+    }
+    this.environmentMapEnabled = false;
+    this.environmentMapView = null;
+    this.compositeBindGroup = null;
+    void this.loadTextureFromUrl(url, 'rgba8unorm-srgb')
+      .then((loaded) => {
+        if (this.disposed || this.environmentMapTextureId !== envMap.textureId) return;
+        this.environmentMapView = loaded.view;
+        this.environmentMapEnabled = true;
+        // Force a composite bind group rebuild on the next frame.
+        this.compositeBindGroup = null;
+      })
+      .catch((error: unknown) => {
+        console.warn('Failed to load environment map texture.', url, error);
+      });
   }
 
   private createSingleLayerArrayView(texture: GPUTexture): GPUTextureView {
@@ -6634,7 +6940,7 @@ export class WebGpuPostGraph {
     };
   }
 
-  private allocTexture(name: string, format: GPUTextureFormat): void {
+  private allocTexture(name: string, format: GPUTextureFormat, width?: number, height?: number): void {
     const old = this.resources.get<TextureHandle>(name);
     if (old) { old.texture.destroy(); }
     const usageBase = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
@@ -6643,7 +6949,12 @@ export class WebGpuPostGraph {
         ? usageBase
         : usageBase | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST;
     const texture = this.device.createTexture({
-      size: { width: this.width, height: this.height, depthOrArrayLayers: 1 }, format,
+      size: {
+        width: Math.max(1, width ?? this.width),
+        height: Math.max(1, height ?? this.height),
+        depthOrArrayLayers: 1,
+      },
+      format,
       usage,
     });
     this.resources.set(name, { texture, view: texture.createView(), format } satisfies TextureHandle);
@@ -6665,13 +6976,20 @@ export class WebGpuPostGraph {
     const dofTemp = this.req('dof-temp');
     this.bloomPrefilterBindGroup = this.device.createBindGroup({ layout: this.bloomPrefilterPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:hdr.view}] });
     this.bloomBlurHorizontalBindGroup = this.device.createBindGroup({ layout: this.bloomBlurHorizontalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:bloomPrefilter.view}] });
+    // Iteration variant: H pass reads from the previous V output (bloom) so we
+    // can ping-pong bloom <-> bloom-temp for a wide, smooth Gaussian without
+    // huge per-tap radii.
+    this.bloomBlurHorizontalIterBindGroup = this.device.createBindGroup({ layout: this.bloomBlurHorizontalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:bloom.view}] });
     this.bloomBlurVerticalBindGroup = this.device.createBindGroup({ layout: this.bloomBlurVerticalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:bloomTemp.view}] });
     this.dofPrefilterBindGroup = this.device.createBindGroup({ layout: this.dofPrefilterPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:hdr.view},{binding:3,resource:mat.view}] });
     this.dofBlurHorizontalBindGroup = this.device.createBindGroup({ layout: this.dofBlurHorizontalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:dofPrefilter.view}] });
     this.dofBlurVerticalCombineBindGroup = this.device.createBindGroup({ layout: this.dofBlurVerticalCombinePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:dofTemp.view},{binding:3,resource:hdr.view}] });
     this.motionBlurBindGroup = this.device.createBindGroup({ layout: this.motionBlurPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:dof.view},{binding:3,resource:mat.view}] });
     this.lightShaftsBindGroup = this.device.createBindGroup({ layout: this.lightShaftsPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:emissive.view}] });
-    this.compositeBindGroup = this.device.createBindGroup({ layout: this.compositePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:mat.view},{binding:3,resource:ao.view},{binding:4,resource:bloom.view},{binding:5,resource:dof.view},{binding:6,resource:motionBlur.view},{binding:7,resource:hdr.view},{binding:8,resource:norm.view},{binding:9,resource:shafts.view},{binding:10,resource:emissive.view},{binding:11,resource:emissiveAccumA.view},{binding:12,resource:hdr.view}] });
+    const shaftsTemp = this.req('light-shafts-temp');
+    this.lightShaftsBlurHorizontalBindGroup = this.device.createBindGroup({ layout: this.lightShaftsBlurHorizontalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:shafts.view}] });
+    this.lightShaftsBlurVerticalBindGroup = this.device.createBindGroup({ layout: this.lightShaftsBlurVerticalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:shaftsTemp.view}] });
+    this.compositeBindGroup = this.device.createBindGroup({ layout: this.compositePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:mat.view},{binding:3,resource:ao.view},{binding:4,resource:bloom.view},{binding:5,resource:dof.view},{binding:6,resource:motionBlur.view},{binding:7,resource:hdr.view},{binding:8,resource:norm.view},{binding:9,resource:shafts.view},{binding:10,resource:emissive.view},{binding:11,resource:emissiveAccumA.view},{binding:12,resource:hdr.view},{binding:13,resource:this.environmentMapView ?? this.whiteTexture.view},{binding:14,resource:this.environmentSampler!}] });
   }
 
   private createSkyPipeline(sampleCount = 1): GPURenderPipeline {
@@ -6686,7 +7004,94 @@ export class WebGpuPostGraph {
     });
   }
 
-  private createScenePipeline(transparent: boolean, sampleCount = 1): GPURenderPipeline {
+  private getSceneFrameGroupForTransparent(pipeline: GPURenderPipeline): GPUBindGroup {
+    if (pipeline === this.sceneTransparentPipeline) return this.sceneFrameGroupTransparent!;
+    let group = this.sceneFrameGroupTransparentExtras.get(pipeline);
+    if (!group) {
+      group = this.device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: this.sceneFrameGroupTransparentEntries!,
+      });
+      this.sceneFrameGroupTransparentExtras.set(pipeline, group);
+    }
+    return group;
+  }
+
+  private getSceneTransparentPipeline(blendMode: SceneBlendMode): GPURenderPipeline {
+    if (blendMode === 'alpha') return this.sceneTransparentPipeline;
+    let pipeline = this.sceneTransparentPipelineExtras.get(blendMode);
+    if (!pipeline) {
+      pipeline = this.createScenePipeline(true, this.sceneMsaaSamples, blendMode);
+      this.sceneTransparentPipelineExtras.set(blendMode, pipeline);
+    }
+    return pipeline;
+  }
+
+  private getSceneInstancedTransparentPipeline(blendMode: SceneBlendMode): GPURenderPipeline {
+    if (blendMode === 'alpha') return this.sceneInstancedTransparentPipeline;
+    let pipeline = this.sceneInstancedTransparentPipelineExtras.get(blendMode);
+    if (!pipeline) {
+      pipeline = this.createSceneInstancedPipeline(true, this.sceneMsaaSamples, blendMode);
+      this.sceneInstancedTransparentPipelineExtras.set(blendMode, pipeline);
+    }
+    return pipeline;
+  }
+
+  private getSceneInstancedRiggedTransparentPipeline(blendMode: SceneBlendMode): GPURenderPipeline {
+    if (blendMode === 'alpha') return this.sceneInstancedRiggedTransparentPipeline;
+    let pipeline = this.sceneInstancedRiggedTransparentPipelineExtras.get(blendMode);
+    if (!pipeline) {
+      pipeline = this.createSceneInstancedRiggedPipeline(true, this.sceneMsaaSamples, blendMode);
+      this.sceneInstancedRiggedTransparentPipelineExtras.set(blendMode, pipeline);
+    }
+    return pipeline;
+  }
+
+  private getTransparentMeshBindGroup(mesh: GpuMesh, pipeline: GPURenderPipeline): GPUBindGroup {
+    if (pipeline === this.sceneTransparentPipeline) return mesh.transparentMeshBindGroup;
+    let cached = mesh.transparentExtraMeshBindGroups.get(pipeline);
+    if (!cached) {
+      cached = this.createMeshBindGroup(
+        pipeline,
+        mesh.materialBuffer,
+        mesh.transformBuffer,
+        mesh.baseColorView,
+        mesh.normalView,
+        mesh.ormView,
+        mesh.aoView,
+        mesh.rmView,
+        mesh.roughnessView,
+        mesh.metallicView,
+        mesh.anisotropyView,
+        mesh.emissiveView,
+      );
+      mesh.transparentExtraMeshBindGroups.set(pipeline, cached);
+    }
+    return cached;
+  }
+
+  private getTransparentColorBlend(blendMode: SceneBlendMode): GPUBlendState {
+    switch (blendMode) {
+      case 'additive':
+        return {
+          color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
+          alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
+        };
+      case 'multiply':
+        return {
+          color: { srcFactor: 'dst', dstFactor: 'zero', operation: 'add' },
+          alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
+        };
+      case 'alpha':
+      default:
+        return {
+          color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+          alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+        };
+    }
+  }
+
+  private createScenePipeline(transparent: boolean, sampleCount = 1, blendMode: SceneBlendMode = 'alpha'): GPURenderPipeline {
     const mod = this.device.createShaderModule({ code: this.resolveShaderCode('scene', SCENE_SHADER) });
     return this.device.createRenderPipeline({
       layout: 'auto',
@@ -6705,20 +7110,7 @@ export class WebGpuPostGraph {
         targets: [
           {
             format: 'rgba16float',
-            blend: transparent
-              ? {
-                  color: {
-                    srcFactor: 'src-alpha',
-                    dstFactor: 'one-minus-src-alpha',
-                    operation: 'add',
-                  },
-                  alpha: {
-                    srcFactor: 'one',
-                    dstFactor: 'one-minus-src-alpha',
-                    operation: 'add',
-                  },
-                }
-              : undefined,
+            blend: transparent ? this.getTransparentColorBlend(blendMode) : undefined,
           },
           {
             format: 'rgba16float',
@@ -6776,7 +7168,7 @@ export class WebGpuPostGraph {
     });
   }
 
-  private createSceneInstancedPipeline(transparent: boolean, sampleCount = 1): GPURenderPipeline {
+  private createSceneInstancedPipeline(transparent: boolean, sampleCount = 1, blendMode: SceneBlendMode = 'alpha'): GPURenderPipeline {
     const mod = this.device.createShaderModule({ code: this.resolveShaderCode('sceneInstanced', SCENE_INSTANCED_SHADER) });
     return this.device.createRenderPipeline({
       layout: 'auto',
@@ -6813,20 +7205,7 @@ export class WebGpuPostGraph {
         targets: [
           {
             format: 'rgba16float',
-            blend: transparent
-              ? {
-                  color: {
-                    srcFactor: 'src-alpha',
-                    dstFactor: 'one-minus-src-alpha',
-                    operation: 'add',
-                  },
-                  alpha: {
-                    srcFactor: 'one',
-                    dstFactor: 'one-minus-src-alpha',
-                    operation: 'add',
-                  },
-                }
-              : undefined,
+            blend: transparent ? this.getTransparentColorBlend(blendMode) : undefined,
           },
           {
             format: 'rgba16float',
@@ -6870,7 +7249,7 @@ export class WebGpuPostGraph {
     });
   }
 
-  private createSceneInstancedRiggedPipeline(transparent: boolean, sampleCount = 1): GPURenderPipeline {
+  private createSceneInstancedRiggedPipeline(transparent: boolean, sampleCount = 1, blendMode: SceneBlendMode = 'alpha'): GPURenderPipeline {
     const mod = this.device.createShaderModule({ code: this.resolveShaderCode('sceneInstanced', SCENE_INSTANCED_SHADER) });
     return this.device.createRenderPipeline({
       layout: 'auto',
@@ -6918,20 +7297,7 @@ export class WebGpuPostGraph {
         targets: [
           {
             format: 'rgba16float',
-            blend: transparent
-              ? {
-                  color: {
-                    srcFactor: 'src-alpha',
-                    dstFactor: 'one-minus-src-alpha',
-                    operation: 'add',
-                  },
-                  alpha: {
-                    srcFactor: 'one',
-                    dstFactor: 'one-minus-src-alpha',
-                    operation: 'add',
-                  },
-                }
-              : undefined,
+            blend: transparent ? this.getTransparentColorBlend(blendMode) : undefined,
           },
           {
             format: 'rgba16float',

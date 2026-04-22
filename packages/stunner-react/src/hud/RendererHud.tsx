@@ -22,6 +22,7 @@ import {
   createDefaultPanelSettings,
   exportPanelSettingsPathObject,
   parseSettingsPayloadJson,
+  type CameraSettings,
   type PanelSettings,
   type SettingsPayload,
   type SliderBounds,
@@ -69,6 +70,13 @@ type RendererHudProps = {
   onRendererConfigChange: (config: RendererConfig) => void;
   onRenderBackendChange?: (backend: RenderBackend) => void;
   autoImportSettingsUrl?: string | null;
+  /**
+   * Optional accessor returning the current camera pose. When provided, the
+   * camera is included in the saved settings JSON and applied on import.
+   */
+  getCurrentCamera?: () => CameraSettings | null;
+  /** Optional callback invoked when imported settings include a camera pose. */
+  onCameraChange?: (camera: CameraSettings) => void;
 };
 
 const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
@@ -129,7 +137,7 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   motionBlurSampleCount: { min: 1, max: 64, step: 1 },
   lightShaftsIntensity: { min: 0, max: 4, step: 0.01 },
   lightShaftsDecay: { min: 0, max: 1, step: 0.01 },
-  lightShaftsSampleCount: { min: 4, max: 96, step: 1 },
+  lightShaftsSampleCount: { min: 4, max: 512, step: 1 },
   lightShaftsThreshold: { min: 0, max: 4, step: 0.01 },
   keyLightSourceRadius: { min: 0.01, max: 1, step: 0.01 },
   keyLightSourceEdgeSoftness: { min: 0, max: 1, step: 0.01 },
@@ -392,6 +400,8 @@ export const RendererHud = ({
   onRendererConfigChange,
   onRenderBackendChange,
   autoImportSettingsUrl,
+  getCurrentCamera,
+  onCameraChange,
 }: RendererHudProps) => {
   const [debugView, setDebugView] = useState<DebugView>('off');
   const [displayedActiveBackend, setDisplayedActiveBackend] = useState<RenderBackend>(
@@ -493,8 +503,12 @@ export const RendererHud = ({
       panelSettings,
       sliderBounds,
     };
+    const currentCamera = getCurrentCamera?.() ?? null;
+    if (currentCamera) {
+      payload.camera = currentCamera;
+    }
     await saveJsonPayload(payload, 'stunner-settings.json');
-  }, [debugView, panelSettings, saveJsonPayload, sliderBounds]);
+  }, [debugView, getCurrentCamera, panelSettings, saveJsonPayload, sliderBounds]);
 
   const exportPanelSettingsPath = useCallback(async (path: string[], value: unknown, nameHint: string) => {
     const payload = exportPanelSettingsPathObject(path, value);
@@ -786,7 +800,10 @@ export const RendererHud = ({
         return next;
       });
     }
-  }, [availableDebugViews, updatePanelSettings]);
+    if (parsed.camera) {
+      onCameraChange?.(parsed.camera);
+    }
+  }, [availableDebugViews, onCameraChange, updatePanelSettings]);
 
   const importSettings = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -1343,7 +1360,7 @@ export const RendererHud = ({
             <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-threshold" label="Threshold" value={panelSettings.bloom.threshold} bounds={sliderBounds.bloomThreshold} onBoundsChange={(side, value) => setBoundsValue('bloomThreshold', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, threshold: value } }))} />
             <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-knee" label="Knee" value={panelSettings.bloom.knee} bounds={sliderBounds.bloomKnee} onBoundsChange={(side, value) => setBoundsValue('bloomKnee', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, knee: value } }))} />
             <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-intensity" label="Intensity" value={panelSettings.bloom.intensity} bounds={sliderBounds.bloomIntensity} onBoundsChange={(side, value) => setBoundsValue('bloomIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, intensity: Math.max(0, value) } }))} />
-            <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-mips" label="Mip Count" value={panelSettings.bloom.mipCount} bounds={sliderBounds.bloomMipCount} onBoundsChange={(side, value) => setBoundsValue('bloomMipCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, mipCount: Math.max(1, Math.round(value)) } }))} />
+            <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-mips" label="Iterations" value={panelSettings.bloom.mipCount} bounds={sliderBounds.bloomMipCount} onBoundsChange={(side, value) => setBoundsValue('bloomMipCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, mipCount: Math.max(1, Math.round(value)) } }))} />
           </fieldset>
         </div>
       </details>

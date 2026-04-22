@@ -20,7 +20,7 @@ void main() {
   float illumination = 1.0;
   vec2 perp = normalize(vec2(-delta.y, delta.x) + vec2(1e-6, 0.0));
   float smearRadius = min(length(delta) * 0.75, 0.0015);
-  for (int i = 0; i < 128; i += 1) {
+  for (int i = 0; i < 512; i += 1) {
     if (float(i) >= uSampleCount) {
       break;
     }

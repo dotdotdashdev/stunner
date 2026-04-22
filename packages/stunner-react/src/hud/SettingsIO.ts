@@ -25,6 +25,11 @@ export type SliderBounds = {
   step: number;
 };
 
+export type CameraSettings = {
+  position: [number, number, number];
+  forward: [number, number, number];
+};
+
 export type PanelSettings = {
   clustered: ClusteredConfig;
   lights: LightBudgetConfig;
@@ -49,6 +54,11 @@ export type SettingsPayload = {
   debugView?: DebugView;
   panelSettings?: Partial<PanelSettings>;
   sliderBounds?: Record<string, SliderBounds>;
+  /**
+   * Optional camera pose. Hosts may opt-in by passing
+   * `getCurrentCamera`/`onCameraChange` to `RendererHud`.
+   */
+  camera?: CameraSettings;
 };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
@@ -151,6 +161,10 @@ export const createDefaultSettingsPayload = (): Required<SettingsPayload> => {
     debugView: 'off',
     panelSettings: createDefaultPanelSettings(),
     sliderBounds: {},
+    camera: {
+      position: [0, 0, 0],
+      forward: [0, 0, -1],
+    },
   };
 };
 
@@ -181,6 +195,7 @@ export const mergeSettingsPayload = (
         incoming.sliderBounds as Record<string, unknown>,
       ) as Record<string, SliderBounds>
       : current.sliderBounds,
+    camera: incoming.camera ?? current.camera,
   };
 };
 
@@ -224,6 +239,7 @@ export const exportSettingsObject = (settings: Required<SettingsPayload>): Requi
     debugView: settings.debugView,
     panelSettings: settings.panelSettings,
     sliderBounds: settings.sliderBounds,
+    camera: settings.camera,
   };
 };
 
