@@ -42,6 +42,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/color-grading-tone-mapping.md`
 	- `packages/stunner-core/documentation/fog.md`
 	- `packages/stunner-core/documentation/sky-and-environment.md`
+	- `packages/stunner-core/documentation/water-simulation.md`
 - Lighting and clustering:
 	- `packages/stunner-core/documentation/light-buffers.md`
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`

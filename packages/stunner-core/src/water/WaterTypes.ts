@@ -49,6 +49,37 @@ export type WaterMaterial = {
    * for biasing toward a colder/warmer reflection without retuning the sky.
    */
   reflectionTint: [number, number, number];
+  /**
+   * Strength of subsurface-scattering wrap-light contribution on wave
+   * crests. 0 = no SSS; 1 = strong backlit green tint when the sun is
+   * behind the wave.
+   */
+  sssStrength: number;
+  /**
+   * Linear RGB tint for the SSS contribution. Defaults to a slightly
+   * green-tinted shallow colour for an underwater-thinness look.
+   */
+  sssColor: [number, number, number];
+  /**
+   * Strength of depth-edge foam (where water meets terrain). 0 = no foam;
+   * 1 = full white at the shoreline. Combined with `foamThickness`.
+   */
+  foamStrength: number;
+  /**
+   * Distance in metres over which the depth-edge foam fades from full
+   * white (water depth = 0) to zero. Larger = wider foam band.
+   */
+  foamThickness: number;
+  /**
+   * Linear RGB foam colour. Usually pure white.
+   */
+  foamColor: [number, number, number];
+  /**
+   * Choppy displacement strength. Multiplies the height-gradient-derived
+   * horizontal displacement applied per cascade in the pack pass. 0 = no
+   * chop (round bumps); 0.5–1.5 = realistic Tessendorf-style sharp crests.
+   */
+  choppyScale: number;
 };
 
 /** Default water material. */
@@ -65,5 +96,11 @@ export const createDefaultWaterMaterial = (
   specularExponent: 720,
   specularIntensity: 6,
   reflectionTint: [1, 1, 1],
+  sssStrength: 0.5,
+  sssColor: [0.05, 0.45, 0.35],
+  foamStrength: 1.0,
+  foamThickness: 1.5,
+  foamColor: [1, 1, 1],
+  choppyScale: 0.7,
   ...overrides,
 });

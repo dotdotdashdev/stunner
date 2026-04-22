@@ -1,4 +1,4 @@
-export { Ocean, type OceanOptions } from './Ocean';
+export { Ocean, type OceanOptions, type OceanCascade } from './Ocean';
 export {
   createDefaultWaterMaterial,
   type WaterMaterial,
