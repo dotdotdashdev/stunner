@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './RendererHud.css';
-import type { RenderBackend } from '@stunner/core/renderer/RendererEngine';
 import {
-  getDebugViewsForBackend,
+  DEBUG_VIEWS,
   type DebugView,
-  type RuntimeDebugBackend,
 } from '@stunner/core/renderer/debug/RuntimeControls';
 import {
   createRendererConfig,
@@ -44,6 +42,8 @@ export type PerformanceTelemetry = {
   cpuMemoryMb: number | null;
   gpuUsagePercent: number | null;
   gpuMemoryMb: number | null;
+  canvasWidthPx: number | null;
+  canvasHeightPx: number | null;
 };
 
 const SHADOW_FILTERS: ShadowFilter[] = ['hard', 'pcf-3x3', 'pcf-5x5'];
@@ -55,22 +55,11 @@ const SHADOW_POINT_RESOLUTIONS: Array<ShadowConfig['pointResolution']> = [256, 5
 const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
 const ANTI_ALIASING_MODES: AntiAliasingConfig['mode'][] = ['none', 'fxaa', 'smaa'];
-const BACKEND_OPTIONS: RenderBackend[] = ['webgpu', 'webgl2'];
-const WEBGL2_LIGHT_LIMITS = {
-  maxPointLights: 256,
-  maxSpotLights: 128,
-  maxAreaLights: 16,
-};
 
 type RendererHudProps = {
-  renderBackend: RenderBackend;
-  activeRenderBackend?: RenderBackend;
-  availableRenderBackends?: RenderBackend[];
-  backendSelectionHint?: string | null;
   perfTelemetry: PerformanceTelemetry;
   cameraTelemetry: CameraTelemetry;
   onRendererConfigChange: (config: RendererConfig) => void;
-  onRenderBackendChange?: (backend: RenderBackend) => void;
   autoImportSettingsUrl?: string | null;
   /**
    * Optional accessor returning the current camera pose. When provided, the
@@ -174,7 +163,6 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   envFogG: { min: 0, max: 1, step: 0.001 },
   envFogB: { min: 0, max: 1, step: 0.001 },
   frustumPadding: { min: 1, max: 3, step: 0.01 },
-  webgl2RenderScale: { min: 0.25, max: 1, step: 0.05 },
   antiAliasingModeIndex: { min: 0, max: ANTI_ALIASING_MODES.length - 1, step: 1 },
 };
 
@@ -501,30 +489,19 @@ const formatMegabytes = (value: number | null): string => {
 };
 
 export const RendererHud = ({
-  renderBackend,
-  activeRenderBackend,
-  availableRenderBackends = BACKEND_OPTIONS,
-  backendSelectionHint,
   perfTelemetry,
   cameraTelemetry,
   onRendererConfigChange,
-  onRenderBackendChange,
   autoImportSettingsUrl,
   getCurrentCamera,
   onCameraChange,
 }: RendererHudProps) => {
   const [debugView, setDebugView] = useState<DebugView>('off');
-  const [displayedActiveBackend, setDisplayedActiveBackend] = useState<RenderBackend>(
-    activeRenderBackend ?? renderBackend,
-  );
   const [panelSettings, setPanelSettings] = useState<PanelSettings>(createDefaultPanelSettings());
   const [sliderBounds, setSliderBounds] = useState<Record<string, SliderBounds>>({
     ...DEFAULT_SLIDER_BOUNDS,
   });
-  const activeDebugBackend: RuntimeDebugBackend = displayedActiveBackend;
-  const availableDebugViews = useMemo(() => {
-    return getDebugViewsForBackend(activeDebugBackend);
-  }, [activeDebugBackend]);
+  const availableDebugViews = DEBUG_VIEWS;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const autoImportRequestIdRef = useRef(0);
 
@@ -718,7 +695,6 @@ export const RendererHud = ({
       'env-fog-g': { path: ['environment', 'horizonFogColor'], value: panelSettings.environment.horizonFogColor },
       'env-fog-b': { path: ['environment', 'horizonFogColor'], value: panelSettings.environment.horizonFogColor },
       'frustum-padding': { path: ['visibility', 'frustumCullingPadding'], value: panelSettings.visibility.frustumCullingPadding },
-      'webgl2-render-scale': { path: ['webgl2', 'renderScale'], value: panelSettings.webgl2.renderScale },
       'anti-aliasing-mode': { path: ['antiAliasing', 'mode'], value: panelSettings.antiAliasing.mode },
     };
     const mapped = pathById[id];
@@ -774,15 +750,6 @@ export const RendererHud = ({
     const legacyKeyLightElevationDeg = Number.isFinite(legacyKeyLightElevationDegCandidate)
       ? Number(legacyKeyLightElevationDegCandidate)
       : null;
-    const legacyWebGl2AntiAliasingCandidate = (parsed as {
-      panelSettings?: { webgl2?: { antiAliasing?: unknown } };
-    }).panelSettings?.webgl2?.antiAliasing;
-    const legacyWebGl2AntiAliasing =
-      legacyWebGl2AntiAliasingCandidate === 'none'
-      || legacyWebGl2AntiAliasingCandidate === 'fxaa'
-      || legacyWebGl2AntiAliasingCandidate === 'smaa'
-        ? legacyWebGl2AntiAliasingCandidate
-        : null;
     if (parsed.debugView && availableDebugViews.includes(parsed.debugView)) {
       setDebugView(parsed.debugView);
     }
@@ -816,7 +783,6 @@ export const RendererHud = ({
           ...parsed.panelSettings?.antiAliasing,
           mode:
             parsed.panelSettings?.antiAliasing?.mode
-            ?? legacyWebGl2AntiAliasing
             ?? baseSettings.antiAliasing.mode,
         },
         ambientOcclusion: {
@@ -897,10 +863,6 @@ export const RendererHud = ({
           ...baseSettings.visibility,
           ...parsed.panelSettings?.visibility,
         },
-        webgl2: {
-          ...baseSettings.webgl2,
-          ...parsed.panelSettings?.webgl2,
-        },
       };
       });
     }
@@ -967,41 +929,17 @@ export const RendererHud = ({
       return response.json() as Promise<Partial<SettingsPayload>>;
     };
 
-    const toFallbackUrl = (url: string): string | null => {
-      const [path, query] = url.split('?');
-      const fallbackPath = path.replace(/\.(webgpu|webgl2)\.json$/i, '.json');
-      if (fallbackPath === path) {
-        return null;
-      }
-      return query ? `${fallbackPath}?${query}` : fallbackPath;
-    };
-
     void (async () => {
       let parsed: Partial<SettingsPayload> | null = null;
-      const fallbackUrl = toFallbackUrl(autoImportSettingsUrl);
-      const candidateUrls = fallbackUrl
-        ? [autoImportSettingsUrl, fallbackUrl]
-        : [autoImportSettingsUrl];
-
-      for (const candidateUrl of candidateUrls) {
+      try {
+        parsed = await fetchAndParse(autoImportSettingsUrl, 'no-store');
+      } catch {
         try {
-          parsed = await fetchAndParse(candidateUrl, 'no-store');
-          break;
+          const retrySeparator = autoImportSettingsUrl.includes('?') ? '&' : '?';
+          const retryUrl = `${autoImportSettingsUrl}${retrySeparator}retry=${Date.now()}`;
+          parsed = await fetchAndParse(retryUrl, 'reload');
         } catch {
-          // Try next candidate.
-        }
-      }
-
-      if (!parsed) {
-        for (const candidateUrl of candidateUrls) {
-          try {
-            const retrySeparator = candidateUrl.includes('?') ? '&' : '?';
-            const retryUrl = `${candidateUrl}${retrySeparator}retry=${Date.now()}`;
-            parsed = await fetchAndParse(retryUrl, 'reload');
-            break;
-          } catch {
-            // Try next candidate.
-          }
+          // Give up; keep defaults.
         }
       }
 
@@ -1009,7 +947,6 @@ export const RendererHud = ({
         if (!abortController.signal.aborted) {
           console.warn('Renderer HUD auto-import failed. Keeping defaults.', {
             requestedUrl: autoImportSettingsUrl,
-            fallbackUrl,
           });
         }
         return;
@@ -1030,8 +967,6 @@ export const RendererHud = ({
     };
   }, [applyImportedSettings, autoImportSettingsUrl]);
 
-  const isWebGl2Backend = displayedActiveBackend === 'webgl2';
-
   const computedRendererConfig = useMemo(() => {
     const selectedReflectionMode = panelSettings.reflections.mode;
     const effectiveReflectionMode: ReflectionMode =
@@ -1045,23 +980,13 @@ export const RendererHud = ({
         debugView,
       },
       lights: {
-        maxPointLights: isWebGl2Backend
-          ? Math.min(WEBGL2_LIGHT_LIMITS.maxPointLights, Math.max(1, Math.round(panelSettings.lights.maxPointLights)))
-          : Math.max(1, Math.round(panelSettings.lights.maxPointLights)),
-        maxSpotLights: isWebGl2Backend
-          ? Math.min(WEBGL2_LIGHT_LIMITS.maxSpotLights, Math.max(0, Math.round(panelSettings.lights.maxSpotLights)))
-          : Math.max(0, Math.round(panelSettings.lights.maxSpotLights)),
+        maxPointLights: Math.max(1, Math.round(panelSettings.lights.maxPointLights)),
+        maxSpotLights: Math.max(0, Math.round(panelSettings.lights.maxSpotLights)),
         maxDirectionalLights: Math.max(0, Math.round(panelSettings.lights.maxDirectionalLights)),
-        maxAreaLights: isWebGl2Backend
-          ? Math.min(WEBGL2_LIGHT_LIMITS.maxAreaLights, Math.max(0, Math.round(panelSettings.lights.maxAreaLights)))
-          : Math.max(0, Math.round(panelSettings.lights.maxAreaLights)),
+        maxAreaLights: Math.max(0, Math.round(panelSettings.lights.maxAreaLights)),
       },
       shadows: {
         ...panelSettings.shadows,
-        directionalTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.directionalTechnique,
-        pointTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.pointTechnique,
-        spotTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.spotTechnique,
-        areaTechnique: isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.areaTechnique,
       },
       ambientOcclusion: panelSettings.ambientOcclusion,
       bloom: panelSettings.bloom,
@@ -1100,15 +1025,10 @@ export const RendererHud = ({
       },
       antiAliasing: {
         mode: panelSettings.antiAliasing.mode,
-        webgpuMsaaSamples: panelSettings.antiAliasing.webgpuMsaaSamples,
       },
       depthOfField: panelSettings.depthOfField,
       colorGrading: panelSettings.colorGrading,
       motionBlur: panelSettings.motionBlur,
-      webgl2: {
-        ...panelSettings.webgl2,
-        renderScale: clamp(panelSettings.webgl2.renderScale, 0.25, 1),
-      },
       globalIllumination: {
         keyLightEnabled: panelSettings.globalIllumination.keyLightEnabled,
         keyLightAzimuthDeg: clamp(panelSettings.globalIllumination.keyLightAzimuthDeg, -180, 180),
@@ -1158,7 +1078,7 @@ export const RendererHud = ({
       },
       visibility: panelSettings.visibility,
     });
-  }, [debugView, displayedActiveBackend, panelSettings]);
+  }, [debugView, panelSettings]);
 
   const selectedReflectionMode = panelSettings.reflections.mode;
   const effectiveReflectionMode: ReflectionMode = selectedReflectionMode === 'screenSpace' ? 'probe' : selectedReflectionMode;
@@ -1168,10 +1088,6 @@ export const RendererHud = ({
   useEffect(() => {
     onRendererConfigChange(computedRendererConfig);
   }, [computedRendererConfig, onRendererConfigChange]);
-
-  useEffect(() => {
-    setDisplayedActiveBackend(activeRenderBackend ?? renderBackend);
-  }, [activeRenderBackend, renderBackend]);
 
   useEffect(() => {
     if (!availableDebugViews.includes(debugView)) {
@@ -1260,9 +1176,6 @@ export const RendererHud = ({
       case 'Motion Blur':
         await exportPanelSettingsPath(['motionBlur'], panelSettings.motionBlur, 'motion-blur');
         return;
-      case 'WebGL2':
-        await exportPanelSettingsPath(['webgl2'], panelSettings.webgl2, 'webgl2');
-        return;
       case 'Reflections':
         await exportPanelSettingsPath(['reflections'], panelSettings.reflections, 'reflections');
         return;
@@ -1288,58 +1201,26 @@ export const RendererHud = ({
 
       <dl>
         <div>
-          <dt>Active Backend</dt>
-          <dd>{displayedActiveBackend.toUpperCase()}</dd>
-        </div>
-        <div>
           <dt>FPS</dt>
           <dd>{perfTelemetry.fps.toFixed(1)}</dd>
         </div>
         <div>
-          <dt>CPU Usage / Memory</dt>
-          <dd>{`${formatPercent(perfTelemetry.cpuUsagePercent)} / ${formatMegabytes(perfTelemetry.cpuMemoryMb)}`}</dd>
+          <dt>Resolution</dt>
+          <dd>
+            {perfTelemetry.canvasWidthPx !== null && perfTelemetry.canvasHeightPx !== null
+              ? `${perfTelemetry.canvasWidthPx} \u00d7 ${perfTelemetry.canvasHeightPx}`
+              : '\u2014'}
+          </dd>
         </div>
         <div>
-          <dt>GPU Usage / Memory</dt>
-          <dd>{`${formatPercent(perfTelemetry.gpuUsagePercent)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
+          <dt>CPU / GPU Usage</dt>
+          <dd>{`${formatPercent(perfTelemetry.cpuUsagePercent)} / ${formatPercent(perfTelemetry.gpuUsagePercent)}`}</dd>
+        </div>
+        <div>
+          <dt>CPU / GPU Memory</dt>
+          <dd>{`${formatMegabytes(perfTelemetry.cpuMemoryMb)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
         </div>
       </dl>
-
-      <div className="control-group">
-        <label htmlFor="render-backend">Backend</label>
-        <select
-          id="render-backend"
-          name="render-backend"
-          value={renderBackend}
-          onChange={(event) => {
-            const nextBackend = event.target.value as RenderBackend;
-            if (!availableRenderBackends.includes(nextBackend)) {
-              return;
-            }
-            setDisplayedActiveBackend(nextBackend);
-            onRenderBackendChange?.(nextBackend);
-          }}
-        >
-          {BACKEND_OPTIONS.map((backend) => (
-            <option
-              key={backend}
-              value={backend}
-              disabled={!availableRenderBackends.includes(backend)}
-            >
-              {backend.toUpperCase()}
-            </option>
-          ))}
-        </select>
-        {backendSelectionHint ? (
-          <small>{backendSelectionHint}</small>
-        ) : null}
-      </div>
-
-      {isWebGl2Backend ? (
-        <div className="capability-note capability-warning" role="note" aria-live="polite">
-          WebGL2 deferred fallback is active. Expect reduced performance and visual fidelity.
-        </div>
-      ) : null}
 
       <div className="control-group">
         <label htmlFor="debug-view">Debug View</label>
@@ -1880,9 +1761,6 @@ export const RendererHud = ({
           </fieldset>
 
           <fieldset className="capability-fieldset" disabled={reflectionEdgeControlsDisabled}>
-            {isWebGl2Backend ? (
-              <small className="capability-note">Edge fade controls also apply to the WebGL2 probe/planar reflection composite.</small>
-            ) : null}
             <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-edge-fade-start" label="Edge Fade Start" value={panelSettings.reflections.edgeFadeStart} bounds={sliderBounds.reflectionEdgeFadeStart} onBoundsChange={(side, value) => setBoundsValue('reflectionEdgeFadeStart', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, edgeFadeStart: clamp(value, 0, 0.999), edgeFadeEnd: Math.max(clamp(value, 0, 0.999) + 0.001, current.reflections.edgeFadeEnd) } }))} />
             <ExportableSliderControl onExportSlider={exportSliderById} id="reflections-edge-fade-end" label="Edge Fade End" value={panelSettings.reflections.edgeFadeEnd} bounds={sliderBounds.reflectionEdgeFadeEnd} onBoundsChange={(side, value) => setBoundsValue('reflectionEdgeFadeEnd', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, reflections: { ...current.reflections, edgeFadeEnd: clamp(value, current.reflections.edgeFadeStart + 0.001, 1) } }))} />
           </fieldset>
@@ -1892,9 +1770,6 @@ export const RendererHud = ({
       <details className="hud-disclosure">
         <DisclosureSummary label="Shadows" onExport={() => { void exportDisclosure('Shadows'); }} />
         <div className="disclosure-content">
-          {isWebGl2Backend ? (
-            <small className="capability-note">Approximate shadow technique is unavailable on WebGL2 deferred fallback path.</small>
-          ) : null}
           <label className="checkbox-row">
             <input
               name="hud-toggle" type="checkbox"
@@ -1976,7 +1851,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-directional-technique">Technique</label>
                 <select
                   id="shadow-directional-technique"
-                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.directionalTechnique}
+                  value={panelSettings.shadows.directionalTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -1986,7 +1861,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
+                    <option key={technique} value={technique}>
                       {technique}
                     </option>
                   ))}
@@ -2067,7 +1942,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-point-technique">Technique</label>
                 <select
                   id="shadow-point-technique"
-                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.pointTechnique}
+                  value={panelSettings.shadows.pointTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -2077,7 +1952,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
+                    <option key={technique} value={technique}>
                       {technique}
                     </option>
                   ))}
@@ -2141,7 +2016,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-spot-technique">Technique</label>
                 <select
                   id="shadow-spot-technique"
-                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.spotTechnique}
+                  value={panelSettings.shadows.spotTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -2151,7 +2026,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
+                    <option key={technique} value={technique}>
                       {technique}
                     </option>
                   ))}
@@ -2215,7 +2090,7 @@ export const RendererHud = ({
                 <label htmlFor="shadow-area-technique">Technique</label>
                 <select
                   id="shadow-area-technique"
-                  value={isWebGl2Backend ? 'shadow-map' : panelSettings.shadows.areaTechnique}
+                  value={panelSettings.shadows.areaTechnique}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
                     shadows: {
@@ -2225,7 +2100,7 @@ export const RendererHud = ({
                   }))}
                 >
                   {SHADOW_TECHNIQUES.map((technique) => (
-                    <option key={technique} value={technique} disabled={isWebGl2Backend && technique === 'approximate'}>
+                    <option key={technique} value={technique}>
                       {technique}
                     </option>
                   ))}
@@ -2261,31 +2136,6 @@ export const RendererHud = ({
               />
               </div>
             </details>
-          </fieldset>
-        </div>
-      </details>
-
-      <details className="hud-disclosure">
-        <DisclosureSummary label="WebGL2" onExport={() => { void exportDisclosure('WebGL2'); }} />
-        <div className="disclosure-content">
-          <fieldset className="capability-fieldset" disabled={!isWebGl2Backend}>
-            {!isWebGl2Backend ? (
-              <small className="capability-note">Set backend to WebGL2 to enable these options.</small>
-            ) : null}
-            <ExportableSliderControl onExportSlider={exportSliderById}
-              id="webgl2-render-scale"
-              label="Render Scale"
-              value={panelSettings.webgl2.renderScale}
-              bounds={sliderBounds.webgl2RenderScale}
-              onBoundsChange={(side, value) => setBoundsValue('webgl2RenderScale', side, value)}
-              onValueChange={(value) => updatePanelSettings((current) => ({
-                ...current,
-                webgl2: {
-                  ...current.webgl2,
-                  renderScale: clamp(value, 0.25, 1),
-                },
-              }))}
-            />
           </fieldset>
         </div>
       </details>

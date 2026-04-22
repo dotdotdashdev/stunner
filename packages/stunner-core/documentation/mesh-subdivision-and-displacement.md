@@ -9,7 +9,7 @@ Agent target: bake CPU-side subdivision and image/height displacement into engin
 
 ## Why CPU-side
 
-WebGPU and WebGL2 do not expose hardware tessellation, and bolting vertex-stage texture displacement onto the deferred g-buffer pipeline would still leave the shadow pass reading the original (non-displaced) geometry. Subdividing on the CPU and baking the displacement into the geometry produces a single source of truth that every backend, every pass (shadow / SSR / planar reflection / etc.) consumes consistently.
+WebGPU does not expose hardware tessellation, and bolting vertex-stage texture displacement onto the deferred g-buffer pipeline would still leave the shadow pass reading the original (non-displaced) geometry. Subdividing on the CPU and baking the displacement into the geometry produces a single source of truth that every pass (shadow / SSR / planar reflection / etc.) consumes consistently.
 
 All helpers operate on the engine's interleaved vertex layout (`pos3, normal3, uv2, tangent4` — 12 f32s per vertex).
 

@@ -82,6 +82,19 @@ export type SceneInstancedMesh = {
    * vertex buffers for per-instance attributes and uses `instanceCount`.
    */
   drawSource?: SceneInstancedDrawSource;
+  /**
+   * Optional monotonically-increasing version stamp.
+   *
+   * When provided, the renderer uses it to skip re-uploading instance
+   * transform / attribute buffers on frames where the value has not changed
+   * since the previous frame for this mesh. Bump it whenever the contents of
+   * `instanceTransforms`, `instanceMaterialIndices`, or `instanceCustomData`
+   * are mutated, or when `instanceTransforms.length` changes.
+   *
+   * Omit it (the default) for the always-upload behavior, which is the safe
+   * fallback for callers that mutate instance data in place every frame.
+   */
+  version?: number;
 };
 
 export type SceneExternalInstanceBufferBinding = {
@@ -149,9 +162,6 @@ export type RenderScene = {
    * Optional equirectangular environment map used by reflection lookups when
    * a reflected ray escapes the on-screen reflection probe / SSR coverage.
    * The texture is resolved through `textureLibrary`.
-   *
-   * Only the WebGPU pipeline currently consumes this; WebGL2 falls back to
-   * its existing procedural sky.
    */
   environmentMap?: {
     /** Texture id registered in `textureLibrary`. Must be an equirectangular panorama. */
@@ -160,7 +170,7 @@ export type RenderScene = {
     intensity?: number;
   };
   /**
-   * Optional local reflection probes used by the WebGL2 deferred fallback reflection pass.
+   * Optional local reflection probes consumed by the reflection composite.
    */
   reflectionProbes?: {
     position: [number, number, number];
@@ -169,7 +179,7 @@ export type RenderScene = {
     tint?: [number, number, number];
   }[];
   /**
-   * Optional planar reflection descriptors used by the WebGL2 deferred fallback reflection pass.
+   * Optional planar reflection descriptors consumed by the reflection composite.
    * Plane equation is dot(normal, worldPosition) + offset = 0.
    */
   planarReflections?: {

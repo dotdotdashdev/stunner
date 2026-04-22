@@ -116,17 +116,8 @@ export type ScreenSpaceReflectionsConfig = {
 };
 export type ReflectionMode = 'none' | 'probe' | 'screenSpace';
 export type AntiAliasingMode = 'none' | 'fxaa' | 'smaa';
-/**
- * WebGPU scene-pass MSAA sample count. Historically supported `1 | 4`; the 4x
- * path was removed because all current examples look great at 1x and the MSAA
- * scene targets prevent later passes (notably the water render pass) from
- * sampling the single-sample `scene-depth`. The field is preserved so existing
- * settings JSON keeps loading; values other than `1` are clamped at runtime.
- */
-export type WebGpuMsaaSampleCount = 1;
 export type AntiAliasingConfig = {
   mode: AntiAliasingMode;
-  webgpuMsaaSamples: WebGpuMsaaSampleCount;
 };
 export type ProbeReflectionsConfig = {
   enabled: boolean;
@@ -147,14 +138,6 @@ export type ReflectionsConfig = {
   planar: PlanarReflectionsConfig;
   edgeFadeStart: number;
   edgeFadeEnd: number;
-};
-export type WebGl2Config = {
-  renderScale: number;
-  maxTextureUnits: number;
-  deferredMrtEnabled: boolean;
-  maxPointLights: number;
-  maxSpotLights: number;
-  maxAreaLights: number;
 };
 export type FogConfig = {
   enabled: boolean;
@@ -206,7 +189,6 @@ export type RendererConfig = {
   motionBlur: MotionBlurConfig;
   reflections: ReflectionsConfig;
   antiAliasing: AntiAliasingConfig;
-  webgl2: WebGl2Config;
   fog: FogConfig;
   environment: EnvironmentConfig;
   globalIllumination: GlobalIlluminationConfig;
@@ -247,7 +229,6 @@ const ARTISTIC_BASE_CONFIG: Pick<
   | 'motionBlur'
   | 'reflections'
   | 'antiAliasing'
-  | 'webgl2'
   | 'fog'
   | 'environment'
 > = {
@@ -322,15 +303,6 @@ const ARTISTIC_BASE_CONFIG: Pick<
   },
   antiAliasing: {
     mode: 'fxaa',
-    webgpuMsaaSamples: 1,
-  },
-  webgl2: {
-    renderScale: 0.5,
-    maxTextureUnits: 16,
-    deferredMrtEnabled: true,
-    maxPointLights: 256,
-    maxSpotLights: 128,
-    maxAreaLights: 16,
   },
   fog: {
     enabled: true,
@@ -397,7 +369,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
-    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
@@ -464,7 +435,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
-    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
@@ -531,7 +501,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
-    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {
@@ -598,7 +567,6 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
     motionBlur: { ...ARTISTIC_BASE_CONFIG.motionBlur },
     reflections: { ...ARTISTIC_BASE_CONFIG.reflections },
     antiAliasing: { ...ARTISTIC_BASE_CONFIG.antiAliasing },
-    webgl2: { ...ARTISTIC_BASE_CONFIG.webgl2 },
     fog: { ...ARTISTIC_BASE_CONFIG.fog },
     environment: { ...ARTISTIC_BASE_CONFIG.environment },
     globalIllumination: {

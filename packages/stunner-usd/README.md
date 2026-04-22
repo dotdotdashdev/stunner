@@ -85,21 +85,13 @@ for the full schema-by-schema table. Highlights:
 - `UsdSkelSkeleton` + `UsdSkelBlendShape` (rest pose + per-vertex morphs).
 - Time-sampled attributes with stepped + linear interpolation.
 
-## Limitations Matrix (WebGPU vs WebGL2)
+## Limitations
 
-| Feature                    | WebGPU                       | WebGL2                                   |
-| -------------------------- | ---------------------------- | ---------------------------------------- |
-| Cylinder lights            | Native area-light shape      | Capsule of point lights (visual approx.) |
-| Sheen                      | Approximated via clearcoat   | Approximated via clearcoat               |
-| Subdivision surfaces       | Base mesh only               | Base mesh only                           |
-| Volumes / OpenVDB          | Unsupported                  | Unsupported                              |
-| Displacement               | Unsupported                  | Unsupported                              |
-| Morph targets              | GPU compute                  | CPU re-upload                            |
-| BasisCurves cubic          | Tessellated ribbons          | Tessellated ribbons                      |
-| Dome light IBL             | Full prefilter               | Simplified mip chain                     |
+Subdivision surfaces are rendered as their base mesh; volumes (OpenVDB) and
+displacement are unsupported. Morph targets run via WebGPU compute.
 
-Hard exclusions on both backends: NURBS patches, USD physics schemas, Hydra
-render delegates, MaterialX nodes outside the `UsdPreviewSurface` subset.
+Hard exclusions: NURBS patches, USD physics schemas, Hydra render delegates,
+MaterialX nodes outside the `UsdPreviewSurface` subset.
 
 ## Architecture
 

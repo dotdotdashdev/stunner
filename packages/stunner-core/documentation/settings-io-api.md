@@ -69,7 +69,6 @@ Behavior:
 - Import/merge is patch-based and deep-merges object branches.
 - Missing keys do not reset existing state.
 - `debugView` is validated against supported `DEBUG_VIEWS`; invalid values are ignored.
-- `RendererHud` additionally filters `debugView` by active backend (`WebGPU` vs `WebGL2`) and falls back to `off` when a value is unsupported for the current backend.
 
 ## Export helpers
 
@@ -122,13 +121,6 @@ const partial = exportPanelSettingsPathJson(
 - Keep partial files scoped to minimal keys to reduce accidental drift.
 - Validate imported JSON source before persisting to project defaults.
 
-## Backend-specific preset files (integration note)
+## Preset files (integration note)
 
-`SettingsIO` itself is backend-agnostic and only merges payload objects. Backend-specific preset selection is an integration concern (for example how `autoImportSettingsUrl` is built).
-
-Recommended convention for integrations that support per-backend presets:
-
-- Primary: `<example>.<backend>.json`
-- Fallback: `<example>.json`
-
-Where `<backend>` is typically `webgpu` or `webgl2`.
+`SettingsIO` only merges payload objects. The conventional integration filename is simply `<example>.json`.

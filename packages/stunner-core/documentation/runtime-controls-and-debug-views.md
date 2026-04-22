@@ -13,7 +13,7 @@ Agent target: build runtime renderer config variants from preset + debug mode + 
 
 ## Debug view values
 
-WebGPU debug views:
+Debug views:
 
 - `off`
 - `clusters`
@@ -21,23 +21,9 @@ WebGPU debug views:
 - `shadows`
 - `emissive`
 
-WebGL2 debug views:
-
-- `off`
-- `gbuffer-albedo`
-- `metallic-buffer`
-- `roughness-buffer`
-- `gbuffer-normals`
-- `gbuffer-depth`
-- `deferred-lighting`
-- `ssao-buffer`
-- `emissive-buffer`
-
 Runtime API helpers:
 
-- `WEBGPU_DEBUG_VIEWS`
-- `WEBGL2_DEBUG_VIEWS`
-- `getDebugViewsForBackend(backend)`
+- `DEBUG_VIEWS`
 
 ## Runtime feature toggles
 
@@ -57,10 +43,8 @@ Runtime API helpers:
 
 Behavior notes:
 
-- `RendererHud` uses `getDebugViewsForBackend(activeBackend)` so the debug selector always matches the active runtime backend.
-- WebGL2 debug modes map to deferred-buffer outputs and are presented from live G-buffer attachments/depth.
+- `RendererHud` uses `DEBUG_VIEWS` directly for the debug selector.
 - The `reflections` toggle never selects `reflections.mode = 'screenSpace'` — that mode is reachable only by writing the renderer config directly (see `renderer-configuration.md`).
-- For glass/transmission behavior on WebGL2, use transparent alpha + Fresnel material tuning as fallback.
 
 ## Agent guidance
 

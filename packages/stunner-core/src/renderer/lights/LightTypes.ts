@@ -24,9 +24,7 @@ export type DirectionalLight = BaseLight & {
   direction: Vec3;
 };
 /**
- * Area light shapes. `cylinder` is a USD-style line-emitter approximation; on
- * backends without a dedicated cylinder LTC integral it falls back to a
- * capsule of point lights and a per-shape doc note tracks the limitation.
+ * Area light shapes. `cylinder` is a USD-style line-emitter approximation.
  */
 export type AreaLightShape = 'rect' | 'disc' | 'cylinder';
 export type AreaLight = BaseLight & {

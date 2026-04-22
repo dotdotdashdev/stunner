@@ -19,6 +19,46 @@ export type ClusterLightAssignment = {
   offsets: Uint32Array;
   lightIndices: Uint32Array;
 };
+/**
+ * Reusable scratch buffers for {@link assignLightsToClusters}.
+ *
+ * Pass an instance to the assignment function to avoid the per-frame
+ * allocations of the per-cluster accumulator arrays and the output
+ * `Uint32Array`s. The arrays grow on demand and are never shrunk.
+ *
+ * Treat the returned `ClusterLightAssignment` views as valid only until the
+ * next call into the same scratch — callers must not retain them across
+ * frames or share them with other call sites.
+ */
+export type ClusterAssignmentScratch = {
+  /** Per-cluster lists of light indices, reused across frames. */
+  lists: number[][];
+  /** Backing storage for the returned `counts` view. Grows as needed. */
+  countsBuffer: Uint32Array;
+  /** Backing storage for the returned `offsets` view. Grows as needed. */
+  offsetsBuffer: Uint32Array;
+  /** Backing storage for the returned `lightIndices` view. Grows as needed. */
+  lightIndicesBuffer: Uint32Array;
+};
+export const createClusterAssignmentScratch = (): ClusterAssignmentScratch => {
+  return {
+    lists: [],
+    countsBuffer: new Uint32Array(0),
+    offsetsBuffer: new Uint32Array(0),
+    lightIndicesBuffer: new Uint32Array(0),
+  };
+};
+const ensureCapacity = (array: Uint32Array, capacity: number): Uint32Array => {
+  if (array.length >= capacity) {
+    return array;
+  }
+  // Grow geometrically to avoid quadratic reallocation when capacity climbs.
+  let nextCapacity = Math.max(array.length * 2, capacity);
+  if (nextCapacity < 16) {
+    nextCapacity = 16;
+  }
+  return new Uint32Array(nextCapacity);
+};
 const clamp = (value: number, min: number, max: number): number => {
   return Math.min(max, Math.max(min, value));
 };
@@ -134,8 +174,28 @@ const toTileRange = (
   };
 };
 
-export const assignLightsToClusters = (input: ClusterAssignmentInput): ClusterLightAssignment => {
-  const clusterLights: number[][] = Array.from({ length: input.grid.clusterCount }, () => []);
+export const assignLightsToClusters = (
+  input: ClusterAssignmentInput,
+  scratch?: ClusterAssignmentScratch,
+): ClusterLightAssignment => {
+  const clusterCount = input.grid.clusterCount;
+  let clusterLights: number[][];
+  if (scratch) {
+    // Reuse the per-cluster list arrays across frames. Grow the outer array
+    // as needed and clear each list in-place to avoid array allocations.
+    clusterLights = scratch.lists;
+    while (clusterLights.length < clusterCount) {
+      clusterLights.push([]);
+    }
+    for (let index = 0; index < clusterCount; index += 1) {
+      const list = clusterLights[index];
+      if (list.length !== 0) {
+        list.length = 0;
+      }
+    }
+  } else {
+    clusterLights = Array.from({ length: clusterCount }, () => []);
+  }
   const maxZ = input.grid.clustersZ - 1;
   for (let lightIndex = 0; lightIndex < input.lights.length; lightIndex += 1) {
     const light = input.lights[lightIndex];
@@ -186,22 +246,47 @@ export const assignLightsToClusters = (input: ClusterAssignmentInput): ClusterLi
       }
     }
   }
-  const counts = new Uint32Array(input.grid.clusterCount);
-  const offsets = new Uint32Array(input.grid.clusterCount);
+
   let totalLightIndices = 0;
-  for (let index = 0; index < clusterLights.length; index += 1) {
-    offsets[index] = totalLightIndices;
-    counts[index] = clusterLights[index].length;
+  for (let index = 0; index < clusterCount; index += 1) {
     totalLightIndices += clusterLights[index].length;
   }
-  const lightIndices = new Uint32Array(totalLightIndices);
-  let writeOffset = 0;
-  for (const list of clusterLights) {
-    for (const lightIndex of list) {
-      lightIndices[writeOffset] = lightIndex;
-      writeOffset += 1;
-    }
+
+  let countsBacking: Uint32Array;
+  let offsetsBacking: Uint32Array;
+  let lightIndicesBacking: Uint32Array;
+  if (scratch) {
+    scratch.countsBuffer = ensureCapacity(scratch.countsBuffer, clusterCount);
+    scratch.offsetsBuffer = ensureCapacity(scratch.offsetsBuffer, clusterCount);
+    scratch.lightIndicesBuffer = ensureCapacity(scratch.lightIndicesBuffer, totalLightIndices);
+    countsBacking = scratch.countsBuffer;
+    offsetsBacking = scratch.offsetsBuffer;
+    lightIndicesBacking = scratch.lightIndicesBuffer;
+  } else {
+    countsBacking = new Uint32Array(clusterCount);
+    offsetsBacking = new Uint32Array(clusterCount);
+    lightIndicesBacking = new Uint32Array(totalLightIndices);
   }
+
+  let writeOffset = 0;
+  for (let index = 0; index < clusterCount; index += 1) {
+    const list = clusterLights[index];
+    offsetsBacking[index] = writeOffset;
+    countsBacking[index] = list.length;
+    for (let li = 0; li < list.length; li += 1) {
+      lightIndicesBacking[writeOffset + li] = list[li];
+    }
+    writeOffset += list.length;
+  }
+
+  // When using scratch, return tightly-sized views so callers can iterate via
+  // `.length` without seeing trailing capacity.
+  const counts = scratch ? countsBacking.subarray(0, clusterCount) : countsBacking;
+  const offsets = scratch ? offsetsBacking.subarray(0, clusterCount) : offsetsBacking;
+  const lightIndices = scratch
+    ? lightIndicesBacking.subarray(0, totalLightIndices)
+    : lightIndicesBacking;
+
   return {
     counts,
     offsets,

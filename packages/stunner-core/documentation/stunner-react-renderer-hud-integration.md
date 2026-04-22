@@ -38,18 +38,13 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 
 `RendererHud` requires:
 
-- `renderBackend`: requested/preferred backend selection value (`'webgl2'` or `'webgpu'`).
-- `perfTelemetry`: `{ fps, frameIntervalMs, frameTimeMs }`.
+- `perfTelemetry`: `{ fps, frameIntervalMs, frameTimeMs, cpuUsagePercent, cpuMemoryMb, gpuUsagePercent, gpuMemoryMb, canvasWidthPx, canvasHeightPx }`.
 - `cameraTelemetry`: `{ location, forward }`.
 - `onRendererConfigChange(config)`: callback receiving live `RendererConfig` updates.
 
 Optional:
 
 - `autoImportSettingsUrl`: URL to JSON settings payload auto-loaded by the HUD.
-- `activeRenderBackend`: backend currently active at runtime after capability fallback.
-- `availableRenderBackends`: allowed options for backend picker.
-- `backendSelectionHint`: optional UX hint text for backend constraints.
-- `onRenderBackendChange(backend)`: callback when user requests a backend change.
 
 ## Minimal integration pattern
 
@@ -67,8 +62,17 @@ const App = () => {
 
   return (
     <RendererHud
-      renderBackend="webgpu"
-      perfTelemetry={{ fps: 0, frameIntervalMs: 0, frameTimeMs: 0 }}
+      perfTelemetry={{
+        fps: 0,
+        frameIntervalMs: 0,
+        frameTimeMs: 0,
+        cpuUsagePercent: null,
+        cpuMemoryMb: null,
+        gpuUsagePercent: null,
+        gpuMemoryMb: null,
+        canvasWidthPx: null,
+        canvasHeightPx: null,
+      }}
       cameraTelemetry={{ location: [0, 0, 0], forward: [0, 0, -1] }}
       onRendererConfigChange={handleRendererConfigChange}
       autoImportSettingsUrl="/settings/default.json"
@@ -82,14 +86,6 @@ const App = () => {
 - Your app owns canonical `RendererConfig` state.
 - `RendererHud` builds a custom config and emits it via `onRendererConfigChange`.
 - Your renderer host (`CanvasStage`-like component) consumes that config each frame.
-- Backend preference is user intent; active backend is runtime truth after capability fallback.
-
-## Backend notification and reload pattern
-
-- Core backend events come from `RendererEngineOptions.onBackendChanged`.
-- `CanvasStage` forwards backend updates to app state via an `onBackendReady`-style callback.
-- On backend transition after initial boot, the demo remounts stage + HUD and reapplies per-example JSON settings.
-- Reimport is forced by changing `autoImportSettingsUrl` query params when backend changes.
 
 ## Settings JSON behavior
 
@@ -101,38 +97,26 @@ const App = () => {
 - Partial import payloads merge onto current HUD state (only provided keys are patched).
 - No legacy compatibility mapping is documented for deprecated field names.
 
-### Backend-specific auto-load convention
+### Auto-load convention
 
-When using `autoImportSettingsUrl`, the demo integration supports a backend-specific filename convention:
+When using `autoImportSettingsUrl`, the demo integration loads a single per-example file:
 
-- Primary: `<example>.<backend>.json`
-  - Example: `pointLights.webgpu.json`
-  - Example: `pointLights.webgl2.json`
-- Fallback: `<example>.json`
+- `<example>.json`
+  - Example: `pointLights.json`
 
-Resolution order:
-
-1. Try backend-specific URL.
-2. If not found, retry with the backend-agnostic URL.
-
-This allows a mixed setup where only selected examples define backend-specific variants, while all others continue to use a single `<example>.json` file.
+If the file is missing, the HUD keeps default settings.
 
 ## Integration notes
 
 - The HUD imports its own CSS (`RendererHud.css`) internally.
-- Debug view options are backend-specific and switch with active backend.
-- WebGPU debug views: `off`, `clusters`, `lights`, `shadows`, `emissive`.
-- WebGL2 debug views: `off`, `gbuffer-albedo`, `metallic-buffer`, `roughness-buffer`, `gbuffer-normals`, `gbuffer-depth`, `deferred-lighting`, `ssao-buffer`, `emissive-buffer`.
+- Debug views: `off`, `clusters`, `lights`, `shadows`, `emissive`.
 - The HUD emits `createRendererConfig('custom', overrides)` output, not preset ladder switching.
 - `Global Illumination` includes nested `Key Light` controls in the HUD.
 - `Lights` is a standalone disclosure section (separate from `Clustering`).
-- `Anti-Aliasing` is a standalone top-level disclosure (separate from `WebGL2`).
-  - `Mode` controls global AA (`none`, `fxaa`, `smaa`) for both backends.
-  - The `WebGPU MSAA Samples` selector was removed when scene MSAA was fixed
-    at `1x` (see `anti-aliasing.md`).
+- `Anti-Aliasing` is a standalone top-level disclosure.
+  - `Mode` controls global AA (`none`, `fxaa`, `smaa`).
 - The HUD exposes a unified `Reflections` section with an `Enabled` checkbox that toggles between `none` and `probe` reflection paths, plus nested probe/planar controls.
-- In WebGL2 mode, emitted config is backend-clamped for light budgets (`maxPointLights`, `maxSpotLights`, `maxAreaLights`).
-- The top-level metric block shows backend, FPS, and CPU/GPU usage. Camera
+- The top-level metric block shows FPS, resolution, and CPU/GPU usage and memory. Camera
   position and forward are not shown there \u2014 they live inside the
   `Camera` disclosure as editable triplet inputs (three unlabeled
   number fields per row, one row each for `Position` and `Forward`).

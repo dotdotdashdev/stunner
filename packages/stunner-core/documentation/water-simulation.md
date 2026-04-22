@@ -189,10 +189,7 @@ Defined in `WaterTypes.ts`. All linear-space.
 
 ## Limitations
 
-- **WebGPU only.** No WebGL2 fallback. The renderer's WebGPU MSAA is
-  fixed at `1x` (see `anti-aliasing.md`); the previous 4x option was
-  removed because the multisampled depth target it required prevented
-  the water pass from sampling `scene-depth`.
+- **WebGPU only.**
 - **Opaque-only refraction source.** `scene-hdr` is sampled as the
   refraction backdrop. Transparent geometry that draws BEFORE the water
   pass shows up correctly; transparent geometry drawn AFTER water (none

@@ -12,7 +12,7 @@ Agent target: configure the procedural sky, key-light sun disk, image-based envi
 
 ## Procedural sky (`RendererConfig.environment`)
 
-`EnvironmentConfig` drives the analytic sky drawn behind opaque geometry on both backends.
+`EnvironmentConfig` drives the analytic sky drawn behind opaque geometry.
 
 - `skyEnabled: boolean` — master switch. When `false`, the cleared color shows through.
 - `horizonBlendStart: number` — view-direction Y at which the horizon band begins (negative = below the horizon line).
@@ -42,7 +42,7 @@ Per-scene overrides on `RenderScene`:
 
 Two related but distinct fields exist on `RenderScene`:
 
-- `environmentMap?: { textureId; intensity? }` — equirectangular panorama consulted by the WebGPU reflection pass when a reflected ray escapes probe / SSR coverage. Texture is resolved through `RenderScene.textureLibrary`. WebGL2 ignores this field and falls back to the procedural sky.
+- `environmentMap?: { textureId; intensity? }` — equirectangular panorama consulted by the WebGPU reflection pass when a reflected ray escapes probe / SSR coverage. Texture is resolved through `RenderScene.textureLibrary`.
 - `environment?: SceneEnvironment` (`textureId?`, `intensity?`, `rotationY?`, `tint?`) — image-based diffuse + specular IBL source. Populated by USD `UsdLuxDomeLight` and similar inputs. See `usd-package.md`.
 
 Either, both, or neither may be set. They are independent of the visible sky-sphere mesh below.

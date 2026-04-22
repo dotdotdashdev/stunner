@@ -8,7 +8,7 @@ Agent target: understand the active WebGPU render and post stack implementation.
 
 ## High-level flow
 
-1. Scene prepass writes scene targets (color/normal/material/depth) at sample count 1 (single-sample). Scene MSAA is no longer configurable.
+1. Scene prepass writes scene targets (color/normal/material/depth) as single-sample.
 2. Optional external stages execute at configured injection points.
 3. Post stack runs AO, bloom, DoF, motion blur, light shafts, and emissive accumulation stages (config-gated where applicable).
 4. Composite/color-grading pass writes to an intermediate texture, applying grading, fog/environment shaping, and debug-view routing.
