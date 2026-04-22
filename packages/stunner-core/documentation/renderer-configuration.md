@@ -44,13 +44,15 @@ Schema notes:
 
 - `lightShafts` is not a top-level `RendererConfig` group. Use `emissiveEffects.lightShafts`.
 - Reflection controls are grouped under `reflections` with nested children:
-	- `mode` (`'none' | 'probe'`)
+	- `mode` (`'none' | 'probe' | 'screenSpace'`). The `'screenSpace'` value selects the legacy SSR path; runtime defaults and the runtime feature toggle map to `'probe'` or `'none'` only (see `runtime-controls-and-debug-views.md`).
+	- `screenSpaceReflections` (`ScreenSpaceReflectionsConfig`) — legacy SSR config retained for backward-compatible settings import. The active reflection paths are `probe` and `planar`; SSR fields are honored only when `mode === 'screenSpace'`.
 	- `edgeFadeStart` (normalized border distance in `[0, 1]` where reflection contribution fade begins; `0` = border, `1` = screen center)
 	- `edgeFadeEnd` (normalized border distance in `[0, 1]` where full reflection contribution is restored)
 	- `probe`
 	- `planar`
 - `reflections.edgeFadeStart` and `reflections.edgeFadeEnd` reduce edge-seam artifacts in reflection compositing. They are used by WebGPU probe/refraction compositing and WebGL2 probe/planar reflection compositing.
 - Global key light controls all live in `globalIllumination`, including `keyLightAzimuthDeg` and `keyLightElevationDeg`.
+- `environment` controls the procedural sky and horizon blend (`skyEnabled`, `horizonBlendStart`, `horizonBlendEnd`, `horizonFogInfluence`, `groundLift`, `skyColorAboveHorizon`, `skyColorBelowHorizon`, `horizonFogColor`). See `sky-and-environment.md`.
 - `lightingTuning` is deprecated and not supported in current docs/API.
 
 ## WebGL2-specific config

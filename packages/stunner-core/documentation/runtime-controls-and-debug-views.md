@@ -39,11 +39,27 @@ Runtime API helpers:
 - `WEBGL2_DEBUG_VIEWS`
 - `getDebugViewsForBackend(backend)`
 
+## Runtime feature toggles
+
+`RuntimeFeatureToggles` (returned by `createDefaultRuntimeToggles()` and consumed by `buildRuntimeRendererConfig(...)`):
+
+| Key                | Default | Mapped config effect                                            |
+| ------------------ | ------- | --------------------------------------------------------------- |
+| `shadows`          | `true`  | Toggles directional/point/spot/area shadow generation.          |
+| `ambientOcclusion` | `true`  | `ambientOcclusion.enabled`.                                     |
+| `bloom`            | `true`  | `bloom.enabled`.                                                |
+| `depthOfField`     | `true`  | `depthOfField.enabled`.                                         |
+| `colorGrading`     | `true`  | `colorGrading.enabled`.                                         |
+| `motionBlur`       | `true`  | `motionBlur.enabled`.                                           |
+| `reflections`      | `true`  | `reflections.mode = 'probe'` when on, `'none'` when off.        |
+| `fog`              | `true`  | `fog.enabled`.                                                  |
+| `frustumCulling`   | `false` | Toggles per-frame frustum culling on the active scene.          |
+
 Behavior notes:
 
 - `RendererHud` uses `getDebugViewsForBackend(activeBackend)` so the debug selector always matches the active runtime backend.
 - WebGL2 debug modes map to deferred-buffer outputs and are presented from live G-buffer attachments/depth.
-- Runtime reflections toggles map to `reflections.mode` (`none` or `probe`) for both WebGPU and WebGL2 deferred pipelines.
+- The `reflections` toggle never selects `reflections.mode = 'screenSpace'` — that mode is reachable only by writing the renderer config directly (see `renderer-configuration.md`).
 - For glass/transmission behavior on WebGL2, use transparent alpha + Fresnel material tuning as fallback.
 
 ## Agent guidance

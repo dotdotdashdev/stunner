@@ -41,7 +41,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/depth-of-field.md`
 	- `packages/stunner-core/documentation/color-grading-tone-mapping.md`
 	- `packages/stunner-core/documentation/fog.md`
-	- `packages/stunner-core/documentation/screen-space-reflections.md`
+	- `packages/stunner-core/documentation/sky-and-environment.md`
 - Lighting and clustering:
 	- `packages/stunner-core/documentation/light-buffers.md`
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
@@ -56,6 +56,10 @@ Use this routing table before editing code:
 - glTF assets, animation, and rigging:
 	- `packages/stunner-core/documentation/gltf-animation-and-rigging.md`
 	- `packages/stunner-core/documentation/draco-addon.md`
+- Mesh authoring helpers:
+	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
+	- `packages/stunner-core/documentation/mesh-subdivision-and-displacement.md`
+	- `packages/stunner-core/documentation/sky-and-environment.md`
 - USD assets (`@stunner/usd` addon):
 	- `packages/stunner-core/documentation/usd-package.md`
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`

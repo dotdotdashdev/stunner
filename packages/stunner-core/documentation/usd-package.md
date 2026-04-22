@@ -7,8 +7,8 @@ and free of three.js or any other 3D dependency.
 
 - Source: `stunner/packages/stunner-usd/src/`
 - Public entry: `src/index.ts`
-- Demo example: `stunner-demo/src/examples/usd.ts`
-- Demo asset: `stunner-demo/public/models/world-of-metal/world_of_metal.usdz`
+- Demo examples (per-asset): `stunner-demo/src/examples/usd/porsche.ts`, `usd/train.ts`, `usd/city.ts`; shared helpers in `usd/shared.ts`
+- Demo assets: `stunner-demo/public/models/porsche/`, `train/`, `city/`, `world-of-metal/world_of_metal.usdz`, etc.
 
 ## Package Boundaries
 
@@ -67,8 +67,8 @@ URL/ArrayBuffer
 
 Internal-texture references inside a `.usdz` archive show up in
 `scene.textureLibrary` with the prefix `usd:` (e.g. `usd:0/Textures/foo.png`).
-The demo example resolves these to blob URLs before applying the scene; see
-`stunner-demo/src/examples/usd.ts:materialiseUsdTextures`.
+The demo examples resolve these to blob URLs before applying the scene; see
+`materialiseUsdTextures` in `stunner-demo/src/examples/usd/shared.ts`.
 
 ## Supported Subset
 
@@ -115,13 +115,17 @@ Hard exclusions (both backends): NURBS patches, OpenVDB volumes, Hydra render
 delegates, USD physics schemas, MaterialX nodes outside the
 `UsdPreviewSurface` graph.
 
-## Demo Pointer
+## Demo Pointers
 
-The demo's `usd` example loads any of several USDZ assets (Porsche, Train,
-three Procedural City variants, World of Metal) from `public/models/usd/`.
-Switch to it from the example dropdown HUD, then pick a model from the
-parameters HUD. Settings auto-load from
-`stunner-demo/public/settings/usd.{webgpu,webgl2}.json`.
+The USD demo is split into three sibling examples in `stunner-demo/src/examples/usd/`:
+
+- `porsche.ts` — single Porsche USDZ on a textured concrete disc; the floor is a subdivided `createCircle` displaced via `applyImageDisplacement` (see `mesh-subdivision-and-displacement.md`); the backdrop is a textured `createSkySphere` (see `sky-and-environment.md`); a single reflection probe encloses the car + floor.
+- `train.ts` — locomotive USDZ with a textured sky-sphere backdrop and per-scene reflection probe wiring.
+- `city.ts` — three procedural-city variants with sky-sphere backdrop and authored reflection probes preserved from the source scene.
+
+Shared helpers (USD-texture materialisation, scene cloning, reflection-probe utilities) live in `stunner-demo/src/examples/usd/shared.ts`.
+
+Switch examples from the example dropdown HUD. Settings auto-load from per-example files: `stunner-demo/public/settings/porsche.{webgpu,webgl2}.json`, `train.{webgpu,webgl2}.json`, `city.{webgpu,webgl2}.json`.
 
 Assets without authored `UsdLux` lights fall back to the renderer's default
 directional key so they remain visible. Production consumers should author
