@@ -19,7 +19,25 @@ type CachedGeometry = {
 
 type CachedTexture = {
   texture: WebGLTexture;
+  url: string;
+  /**
+   * Sequence number bumped each time the entry is (re)allocated. The async
+   * image loader captures the value at issue time and ignores its onload
+   * callback if the entry has since been evicted, replaced, or the pass has
+   * been disposed.
+   */
+  loadToken: number;
+  /** Frame index of the most recent draw that touched this entry. */
+  lastAccessFrame: number;
 };
+
+/**
+ * Soft cap on retained material textures. Long-lived applications that swap
+ * scenes (e.g. the demo's example switcher) used to leak textures forever;
+ * once we cross this threshold we evict least-recently-used entries that were
+ * not touched on the current frame.
+ */
+const MAX_TEXTURE_CACHE_ENTRIES = 256;
 
 type GBufferUniforms = {
   viewProjection: WebGLUniformLocation;
@@ -91,6 +109,8 @@ export class GBufferPass {
   private width = 1;
   private height = 1;
   private disposed = false;
+  private currentRenderFrame = 0;
+  private nextTextureLoadToken = 1;
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -179,6 +199,10 @@ export class GBufferPass {
     if (!scene || !this.framebuffer) {
       return;
     }
+
+    // Bump once per render so getOrCreateTexture can stamp entries with the
+    // current frame and the LRU evictor knows which entries are in active use.
+    this.currentRenderFrame += 1;
 
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
@@ -732,6 +756,7 @@ export class GBufferPass {
   private getOrCreateTexture(url: string): WebGLTexture {
     const existing = this.textureCache.get(url);
     if (existing) {
+      existing.lastAccessFrame = this.currentRenderFrame;
       return existing.texture;
     }
 
@@ -759,10 +784,28 @@ export class GBufferPass {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.bindTexture(gl.TEXTURE_2D, null);
 
-    this.textureCache.set(url, { texture });
+    const loadToken = this.nextTextureLoadToken++;
+    const entry: CachedTexture = {
+      texture,
+      url,
+      loadToken,
+      lastAccessFrame: this.currentRenderFrame,
+    };
+    this.textureCache.set(url, entry);
+
     const image = new Image();
     image.onload = () => {
-      if (this.disposed) { return; }
+      // Re-validate before touching GL: the pass may have been disposed, the
+      // entry may have been evicted by the LRU, or it may have been replaced
+      // (in which case the entry's loadToken has advanced past ours and the
+      // texture handle we captured may already be deleted).
+      if (this.disposed) {
+        return;
+      }
+      const liveEntry = this.textureCache.get(url);
+      if (!liveEntry || liveEntry.loadToken !== loadToken || liveEntry.texture !== texture) {
+        return;
+      }
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
@@ -777,7 +820,37 @@ export class GBufferPass {
     };
     image.src = url;
 
+    this.evictTextureCacheIfNeeded();
     return texture;
+  }
+
+  private evictTextureCacheIfNeeded(): void {
+    if (this.textureCache.size <= MAX_TEXTURE_CACHE_ENTRIES) {
+      return;
+    }
+    // Find the entry with the smallest lastAccessFrame that wasn't touched on
+    // the current frame. We never evict an entry from the in-progress frame
+    // because callers may still resolve and bind it before the frame ends.
+    let victimUrl: string | null = null;
+    let victimEntry: CachedTexture | null = null;
+    let victimFrame = Number.POSITIVE_INFINITY;
+    for (const [url, entry] of this.textureCache) {
+      if (entry.lastAccessFrame >= this.currentRenderFrame) {
+        continue;
+      }
+      if (entry.lastAccessFrame < victimFrame) {
+        victimFrame = entry.lastAccessFrame;
+        victimUrl = url;
+        victimEntry = entry;
+      }
+    }
+    if (victimUrl === null || victimEntry === null) {
+      return;
+    }
+    // Bump the entry's token by removing it from the cache so any in-flight
+    // image.onload for this URL fails its re-validation check.
+    this.textureCache.delete(victimUrl);
+    this.gl.deleteTexture(victimEntry.texture);
   }
 
   private getOrCreateGeometry(geometry: MeshGeometry): CachedGeometry {
