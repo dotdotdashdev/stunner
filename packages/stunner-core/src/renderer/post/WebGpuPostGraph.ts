@@ -2962,7 +2962,7 @@ export class WebGpuPostGraph {
   private shadowMapTexture: TextureHandle;
   private readonly shadowMapFallbackTexture: TextureHandle;
   private shadowMapResolution = 1024;
-  private sceneMsaaSamples: 1 | 4 = 1;
+  private sceneMsaaSamples: 1 = 1;
   private sceneMsaaHdr: TextureHandle | null = null;
   private sceneMsaaNormal: TextureHandle | null = null;
   private sceneMsaaMaterial: TextureHandle | null = null;
@@ -3373,10 +3373,12 @@ export class WebGpuPostGraph {
     this.disposed = true;
   }
 
-  private sanitizeMsaaSamples(samples: number): 1 | 4 {
-    if (samples >= 4) {
-      return 4;
-    }
+  private sanitizeMsaaSamples(_samples: number): 1 {
+    // Scene MSAA was historically `1 | 4`. The 4x path was removed because
+    // it forces a separate multisampled depth target which then prevents
+    // later passes (e.g. the water pass) from sampling `scene-depth`. The
+    // sanitizer now always clamps to 1; the legacy field is kept so existing
+    // settings JSON keeps loading without renaming.
     return 1;
   }
 
@@ -4010,6 +4012,14 @@ export class WebGpuPostGraph {
     this.stageResources.set('emissive-accum-a', emissiveAccumA);
     this.stageResources.set('emissive-accum-b', emissiveAccumB);
     this.stageResources.set('composite-color', compositeColor);
+    // Expose the renderer's per-frame camera/sky/light uniform buffer to
+    // user-injected `webGpuStages`. The struct shape is `FrameUniforms` as
+    // documented in `SCENE_UNIFORMS_WGSL` above (68 floats); stage authors
+    // must declare a matching `struct FrameUniforms { ... }` in their WGSL
+    // and bind this buffer as `var<uniform>` to compute clip-space positions
+    // (camera basis + fov + near/far + viewport) and sample the procedural
+    // sky / sun (sky*Color, keyLightDir, keyLightColor, fog*).
+    this.stageResources.set('scene-frame-uniforms', this.sceneUniformBuffer);
     const canvas = this.context.getCurrentTexture().createView();
     this.stageResources.set('canvas-view', canvas);
     const enc = this.device.createCommandEncoder();

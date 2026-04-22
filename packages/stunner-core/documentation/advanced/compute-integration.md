@@ -39,7 +39,7 @@ The stylization stage also updates resource aliases (`dof`, `motion-blur`) after
 
 ## GPU state reinit on invalidation
 
-Examples that hold GPU state (`GPUBuffer`, `GPUComputePipeline`, `GPUBindGroup`, `GPUTexture`) must handle `onRendererInvalidated` events. When `requiresSceneReinit` is `true` (device loss, context loss, MSAA sample count change), all GPU objects are invalid.
+Examples that hold GPU state (`GPUBuffer`, `GPUComputePipeline`, `GPUBindGroup`, `GPUTexture`) must handle `onRendererInvalidated` events. When `requiresSceneReinit` is `true` (device loss, context loss), all GPU objects are invalid.
 
 Recommended pattern:
 

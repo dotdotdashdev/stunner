@@ -16,7 +16,6 @@ import {
   type ShadowFilter,
   type ShadowTechnique,
   type Tonemapper,
-  type WebGpuMsaaSampleCount,
 } from '@stunner/core/renderer/config/RendererConfig';
 import {
   createDefaultPanelSettings,
@@ -52,7 +51,6 @@ const SHADOW_POINT_RESOLUTIONS: Array<ShadowConfig['pointResolution']> = [256, 5
 const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
 const ANTI_ALIASING_MODES: AntiAliasingConfig['mode'][] = ['none', 'fxaa', 'smaa'];
-const WEBGPU_MSAA_SAMPLES: WebGpuMsaaSampleCount[] = [1, 4];
 const BACKEND_OPTIONS: RenderBackend[] = ['webgpu', 'webgl2'];
 const WEBGL2_LIGHT_LIMITS = {
   maxPointLights: 256,
@@ -172,7 +170,6 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   frustumPadding: { min: 1, max: 3, step: 0.01 },
   webgl2RenderScale: { min: 0.25, max: 1, step: 0.05 },
   antiAliasingModeIndex: { min: 0, max: ANTI_ALIASING_MODES.length - 1, step: 1 },
-  antiAliasingWebGpuMsaaSamplesIndex: { min: 0, max: WEBGPU_MSAA_SAMPLES.length - 1, step: 1 },
 };
 
 const clamp = (value: number, min: number, max: number): number => {
@@ -610,10 +607,6 @@ export const RendererHud = ({
       'frustum-padding': { path: ['visibility', 'frustumCullingPadding'], value: panelSettings.visibility.frustumCullingPadding },
       'webgl2-render-scale': { path: ['webgl2', 'renderScale'], value: panelSettings.webgl2.renderScale },
       'anti-aliasing-mode': { path: ['antiAliasing', 'mode'], value: panelSettings.antiAliasing.mode },
-      'anti-aliasing-webgpu-msaa-samples': {
-        path: ['antiAliasing', 'webgpuMsaaSamples'],
-        value: panelSettings.antiAliasing.webgpuMsaaSamples,
-      },
     };
     const mapped = pathById[id];
     if (mapped) {
@@ -1318,34 +1311,6 @@ export const RendererHud = ({
               }));
             }}
           />
-          <fieldset className="capability-fieldset" disabled={isWebGl2Backend}>
-            {isWebGl2Backend ? (
-              <small className="capability-note">Set backend to WebGPU to configure MSAA sample count.</small>
-            ) : null}
-            <ExportableSelectControl
-              onExportSelect={exportSliderById}
-              id="anti-aliasing-webgpu-msaa-samples"
-              label="WebGPU MSAA Samples"
-              value={String(panelSettings.antiAliasing.webgpuMsaaSamples)}
-              options={WEBGPU_MSAA_SAMPLES.map((samples) => ({
-                value: String(samples),
-                label: `${samples}x`,
-              }))}
-              onValueChange={(value) => {
-                const nextSamples = Number(value);
-                if (!WEBGPU_MSAA_SAMPLES.includes(nextSamples as WebGpuMsaaSampleCount)) {
-                  return;
-                }
-                updatePanelSettings((current) => ({
-                  ...current,
-                  antiAliasing: {
-                    ...current.antiAliasing,
-                    webgpuMsaaSamples: nextSamples as WebGpuMsaaSampleCount,
-                  },
-                }));
-              }}
-            />
-          </fieldset>
         </div>
       </details>
 

@@ -128,6 +128,7 @@ This allows a mixed setup where only selected examples define backend-specific v
 - `Lights` is a standalone disclosure section (separate from `Clustering`).
 - `Anti-Aliasing` is a standalone top-level disclosure (separate from `WebGL2`).
   - `Mode` controls global AA (`none`, `fxaa`, `smaa`) for both backends.
-  - `WebGPU MSAA Samples` controls scene MSAA (`1x`, `4x`) when active backend is WebGPU.
+  - The `WebGPU MSAA Samples` selector was removed when scene MSAA was fixed
+    at `1x` (see `anti-aliasing.md`).
 - The HUD exposes a unified `Reflections` section with an `Enabled` checkbox that toggles between `none` and `probe` reflection paths, plus nested probe/planar controls.
 - In WebGL2 mode, emitted config is backend-clamped for light budgets (`maxPointLights`, `maxSpotLights`, `maxAreaLights`).
