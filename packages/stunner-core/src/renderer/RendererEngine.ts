@@ -20,6 +20,10 @@ export type RendererFrameHookContext = {
   timeSeconds: number;
   deltaTimeMs: number;
   config: Readonly<RendererConfig>;
+  /** World-space camera location for this frame. Useful for updating
+   *  camera-facing geometry (e.g. `SkyBillboard`) without holding a
+   *  reference to the engine's camera. */
+  cameraLocation: [number, number, number];
 };
 
 export type RendererAfterFrameHookContext = RendererFrameHookContext & {
@@ -384,6 +388,7 @@ export class RendererEngine {
     const deltaTimeMs = Math.max(0, timestamp - this.lastTimestamp);
     this.lastTimestamp = timestamp;
     const elapsedSeconds = (timestamp - this.startTime) / 1000;
+    const cameraLoc = this.camera.getLocation();
     const hookContext: RendererFrameHookContext = {
       backend: this.backend ?? 'webgl2',
       device: this.gpu?.device ?? null,
@@ -391,6 +396,7 @@ export class RendererEngine {
       timeSeconds: elapsedSeconds,
       deltaTimeMs,
       config: this.config,
+      cameraLocation: [cameraLoc[0], cameraLoc[1], cameraLoc[2]],
     };
     this.invokeBeforeFrameHook(hookContext);
     const passTimings = this.drawFrame(elapsedSeconds, deltaTimeMs);
