@@ -2,10 +2,6 @@
 
 Agent target: configure physically plausible glass-like surfaces using the existing WebGPU material pipeline.
 
-## Backend scope
-
-- WebGPU is the only backend. Probe/planar reflection-assisted refraction workflows described below run on the WebGPU post graph.
-
 ## Source of truth
 
 - `packages/stunner-core/src/renderer/mesh/MaterialTypes.ts`

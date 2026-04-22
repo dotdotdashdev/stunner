@@ -45,7 +45,7 @@ Behavior:
 
 ## Notes
 
-- WebGPU is required. There is no WebGL2 fallback path or injection-stage API.
+- WebGPU is required.
 - Reflections use probe/planar paths through the WebGPU post graph.
 - For glass-like surfaces, use transparent alpha + Fresnel refraction material tuning.
 - New GPU-advanced features should be implemented directly against the WebGPU pipeline.

@@ -1,6 +1,6 @@
 # Anti-Aliasing
 
-Agent target: understand global anti-aliasing controls, backend behavior, and where each AA stage executes.
+Agent target: understand global anti-aliasing controls and where each AA stage executes.
 
 ## Source of truth
 
@@ -32,8 +32,6 @@ Default preset behavior:
 - `'smaa'`
 
 ## Where anti-aliasing runs
-
-### WebGPU production path
 
 - Scene pass runs at sample count 1 (single-sample). The MSAA scene targets
   used by the historical `4x` path have been removed.
@@ -77,8 +75,6 @@ Important scope note:
 - This is not the full canonical SMAA 1x three-stage pipeline (edge detection, blend weights with area/search textures, neighborhood blending).
 - It is an internal single-pass approximation.
 
-WebGPU uses the same single-pass SMAA-style approximation philosophy.
-
 ## HUD integration
 
 `RendererHud` exposes anti-aliasing as a dedicated top-level disclosure:
@@ -88,10 +84,6 @@ WebGPU uses the same single-pass SMAA-style approximation philosophy.
 The `WebGPU MSAA Samples` selector was removed when the scene MSAA path was
 fixed at `1x`; post-AA mode (FXAA / SMAA) is the only AA control surfaced in
 the HUD now.
-
-Backend behavior in HUD:
-
-- Mode selector is available for both backends.
 
 ## Render target and precision behavior
 
@@ -106,12 +98,12 @@ The AA output texture is recreated on resize and tracks the internal render reso
 - Use `'none'` for max throughput or if post filtering is undesirable.
 - Use `'fxaa'` for the lowest-cost smoothing.
 - Use `'smaa'` for stronger edge cleanup at higher shader cost than FXAA.
-- WebGPU scene MSAA is fixed at `1x`; rely on post-AA (FXAA/SMAA) for edge
-  smoothing on the WebGPU path.
+- Scene MSAA is fixed at `1x`; rely on post-AA (FXAA/SMAA) for edge
+  smoothing.
 
 ## Agent guidance
 
 - Document SMAA as implemented behavior, not as full reference SMAA 1x.
 - When changing thresholds, taps, or blend weighting in `smaa.frag.glsl.ts`, update this document.
-- When changing WebGPU AA pass order, update this document and `webgpu-production-frame-pipeline.md`.
+- When changing AA pass order, update this document and `webgpu-production-frame-pipeline.md`.
 - If a future full multi-pass SMAA implementation is introduced, split docs into "current fallback" and "reference/full" behavior sections.

@@ -56,7 +56,7 @@ Schema notes:
 
 ## Anti-aliasing config
 
-`RendererConfig.antiAliasing` defines backend-agnostic AA mode and WebGPU MSAA behavior:
+`RendererConfig.antiAliasing` defines AA mode and (legacy) MSAA behavior:
 
 - `mode` (`'none' | 'fxaa' | 'smaa'`)
 - `webgpuMsaaSamples` (`1`) — legacy field. WebGPU scene-pass MSAA is fixed at

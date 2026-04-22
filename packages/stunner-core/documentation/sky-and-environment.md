@@ -12,7 +12,7 @@ Agent target: configure the procedural sky, key-light sun disk, image-based envi
 
 ## Procedural sky (`RendererConfig.environment`)
 
-`EnvironmentConfig` drives the analytic sky drawn behind opaque geometry on both backends.
+`EnvironmentConfig` drives the analytic sky drawn behind opaque geometry.
 
 - `skyEnabled: boolean` — master switch. When `false`, the cleared color shows through.
 - `horizonBlendStart: number` — view-direction Y at which the horizon band begins (negative = below the horizon line).

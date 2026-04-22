@@ -248,8 +248,8 @@ export class RendererEngine {
     const deviceGenerationAtCreate = this.deviceGeneration;
     device.lost.then((info) => {
       // Ignore stale device-lost callbacks from devices that have since been
-      // replaced (backend switch, reinit). Without this guard the closure
-      // pins `this` and emits invalidations against a stale device.
+      // replaced. Without this guard the closure pins `this` and emits 
+      // invalidations against a stale device.
       if (this.deviceGeneration !== deviceGenerationAtCreate) {
         return;
       }
