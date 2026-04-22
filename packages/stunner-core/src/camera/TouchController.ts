@@ -93,7 +93,7 @@ export class TouchController {
       const currentDistance = distance(event.touches[0], event.touches[1]);
       const deltaDistance = currentDistance - this.prevPinchDistance;
       this.prevPinchDistance = currentDistance;
-      this.applyZoom(-deltaDistance * this.zoomSpeed);
+      this.applyZoom(deltaDistance * this.zoomSpeed);
     }
   }
 
@@ -110,8 +110,8 @@ export class TouchController {
 
   private applyLookDelta(deltaX: number, deltaY: number): void {
     const rotation = this.camera.getRotationEuler();
-    const pitch = clampPitch(rotation[0] - deltaY * this.rotationSpeed);
-    const yaw = rotation[1] + deltaX * this.rotationSpeed;
+    const pitch = clampPitch(rotation[0] + deltaY * this.rotationSpeed);
+    const yaw = rotation[1] - deltaX * this.rotationSpeed;
     this.camera.setRotationEuler([pitch, yaw, rotation[2]]);
   }
 
