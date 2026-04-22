@@ -80,6 +80,8 @@ export {
   type TerrainResult,
 } from './terrain';
 
+export { Ocean, type OceanOptions } from './water';
+
 export {
   createRendererConfig,
   type RendererConfig,
