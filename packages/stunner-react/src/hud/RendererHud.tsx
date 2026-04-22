@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './RendererHud.css';
-import type { RenderBackend } from '@stunner/core/renderer/RendererEngine';
 import {
   getDebugViewsForBackend,
   type DebugView,
@@ -55,17 +54,11 @@ const SHADOW_POINT_RESOLUTIONS: Array<ShadowConfig['pointResolution']> = [256, 5
 const AO_QUALITIES: AmbientOcclusionConfig['quality'][] = ['low', 'medium', 'high'];
 const TONEMAPPERS: Tonemapper[] = ['aces', 'filmic', 'reinhard'];
 const ANTI_ALIASING_MODES: AntiAliasingConfig['mode'][] = ['none', 'fxaa', 'smaa'];
-const BACKEND_OPTIONS: RenderBackend[] = ['webgpu'];
 
 type RendererHudProps = {
-  renderBackend: RenderBackend;
-  activeRenderBackend?: RenderBackend;
-  availableRenderBackends?: RenderBackend[];
-  backendSelectionHint?: string | null;
   perfTelemetry: PerformanceTelemetry;
   cameraTelemetry: CameraTelemetry;
   onRendererConfigChange: (config: RendererConfig) => void;
-  onRenderBackendChange?: (backend: RenderBackend) => void;
   autoImportSettingsUrl?: string | null;
   /**
    * Optional accessor returning the current camera pose. When provided, the
@@ -495,27 +488,19 @@ const formatMegabytes = (value: number | null): string => {
 };
 
 export const RendererHud = ({
-  renderBackend,
-  activeRenderBackend,
-  availableRenderBackends = BACKEND_OPTIONS,
-  backendSelectionHint,
   perfTelemetry,
   cameraTelemetry,
   onRendererConfigChange,
-  onRenderBackendChange,
   autoImportSettingsUrl,
   getCurrentCamera,
   onCameraChange,
 }: RendererHudProps) => {
   const [debugView, setDebugView] = useState<DebugView>('off');
-  const [displayedActiveBackend, setDisplayedActiveBackend] = useState<RenderBackend>(
-    activeRenderBackend ?? renderBackend,
-  );
   const [panelSettings, setPanelSettings] = useState<PanelSettings>(createDefaultPanelSettings());
   const [sliderBounds, setSliderBounds] = useState<Record<string, SliderBounds>>({
     ...DEFAULT_SLIDER_BOUNDS,
   });
-  const activeDebugBackend: RuntimeDebugBackend = displayedActiveBackend;
+  const activeDebugBackend: RuntimeDebugBackend = 'webgpu';
   const availableDebugViews = useMemo(() => {
     return getDebugViewsForBackend(activeDebugBackend);
   }, [activeDebugBackend]);
@@ -1096,7 +1081,7 @@ export const RendererHud = ({
       },
       visibility: panelSettings.visibility,
     });
-  }, [debugView, displayedActiveBackend, panelSettings]);
+  }, [debugView, panelSettings]);
 
   const selectedReflectionMode = panelSettings.reflections.mode;
   const effectiveReflectionMode: ReflectionMode = selectedReflectionMode === 'screenSpace' ? 'probe' : selectedReflectionMode;
@@ -1106,10 +1091,6 @@ export const RendererHud = ({
   useEffect(() => {
     onRendererConfigChange(computedRendererConfig);
   }, [computedRendererConfig, onRendererConfigChange]);
-
-  useEffect(() => {
-    setDisplayedActiveBackend(activeRenderBackend ?? renderBackend);
-  }, [activeRenderBackend, renderBackend]);
 
   useEffect(() => {
     if (!availableDebugViews.includes(debugView)) {
@@ -1223,10 +1204,6 @@ export const RendererHud = ({
 
       <dl>
         <div>
-          <dt>Active Backend</dt>
-          <dd>{displayedActiveBackend.toUpperCase()}</dd>
-        </div>
-        <div>
           <dt>FPS</dt>
           <dd>{perfTelemetry.fps.toFixed(1)}</dd>
         </div>
@@ -1239,36 +1216,6 @@ export const RendererHud = ({
           <dd>{`${formatPercent(perfTelemetry.gpuUsagePercent)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
         </div>
       </dl>
-
-      <div className="control-group">
-        <label htmlFor="render-backend">Backend</label>
-        <select
-          id="render-backend"
-          name="render-backend"
-          value={renderBackend}
-          onChange={(event) => {
-            const nextBackend = event.target.value as RenderBackend;
-            if (!availableRenderBackends.includes(nextBackend)) {
-              return;
-            }
-            setDisplayedActiveBackend(nextBackend);
-            onRenderBackendChange?.(nextBackend);
-          }}
-        >
-          {BACKEND_OPTIONS.map((backend) => (
-            <option
-              key={backend}
-              value={backend}
-              disabled={!availableRenderBackends.includes(backend)}
-            >
-              {backend.toUpperCase()}
-            </option>
-          ))}
-        </select>
-        {backendSelectionHint ? (
-          <small>{backendSelectionHint}</small>
-        ) : null}
-      </div>
 
       <div className="control-group">
         <label htmlFor="debug-view">Debug View</label>
