@@ -69,6 +69,9 @@ export {
   createSkySphere,
   type SkySphereOptions,
   type SkyTint,
+  SkyBillboard,
+  type SkyBillboardOptions,
+  type SkyBillboardBlendMode,
 } from './sky';
 
 export {
