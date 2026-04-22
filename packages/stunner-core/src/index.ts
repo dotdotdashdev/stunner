@@ -75,12 +75,6 @@ export {
   createTerrain,
   type TerrainOptions,
   type TerrainResult,
-  createGrassBladeGeometry,
-  type GrassBladeOptions,
-  createWindField,
-  type WindField,
-  type WindFieldOptions,
-  type WindSample,
 } from './terrain';
 
 export {
