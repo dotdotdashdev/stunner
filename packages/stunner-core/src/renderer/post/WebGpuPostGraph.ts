@@ -3537,11 +3537,11 @@ export class WebGpuPostGraph {
     const timings: RenderPassTimingResult[] = [];
     this.ensureSceneMsaaState(config.antiAliasing.webgpuMsaaSamples);
     this.syncGpuSceneState();
-    const cp = this.camera.getLocation(); const cf = this.camera.forwardDir();
-    const cr = this.camera.rightDir(); const cu = this.camera.upDir();
+    const cp = this.camera.getDisplayLocation(); const cf = this.camera.displayForwardDir();
+    const cr = this.camera.displayRightDir(); const cu = this.camera.displayUpDir();
     const frustumCullingEnabled = config.visibility.frustumCullingEnabled;
     const frustumPadding = Math.max(1, config.visibility.frustumCullingPadding);
-    const tanHalfFovY = Math.tan(this.camera.getFovYRadians() * 0.5);
+    const tanHalfFovY = Math.tan(this.camera.getDisplayFovYRadians() * 0.5);
     const tanHalfFovX = tanHalfFovY * Math.max(0.0001, this.width / Math.max(1, this.height));
     const cameraNear = this.camera.getNear();
     const cameraFar = this.camera.getFar();
@@ -3744,7 +3744,7 @@ export class WebGpuPostGraph {
     pd[56] = cr[0]; pd[57] = cr[1]; pd[58] = cr[2]; pd[59] = 0;
     pd[60] = cu[0]; pd[61] = cu[1]; pd[62] = cu[2]; pd[63] = 0;
     pd[64] = cp[0]; pd[65] = cp[1]; pd[66] = cp[2]; pd[67] = 0;
-    pd[68] = this.camera.getFovYRadians(); pd[69] = this.camera.getNear(); pd[70] = this.camera.getFar(); pd[71] = environmentHorizonBlendStart;
+    pd[68] = this.camera.getDisplayFovYRadians(); pd[69] = this.camera.getNear(); pd[70] = this.camera.getFar(); pd[71] = environmentHorizonBlendStart;
     pd[72] = environmentHorizonBlendEnd; pd[73] = environmentHorizonFogInfluence; pd[74] = environmentGroundLift; pd[75] = 0;
     pd[76] = environmentSkyColorAbove[0]; pd[77] = environmentSkyColorAbove[1]; pd[78] = environmentSkyColorAbove[2]; pd[79] = 0;
     pd[80] = environmentSkyColorBelow[0]; pd[81] = environmentSkyColorBelow[1]; pd[82] = environmentSkyColorBelow[2]; pd[83] = 0;
@@ -3765,7 +3765,7 @@ export class WebGpuPostGraph {
     sd[8] = cf[0]; sd[9] = cf[1]; sd[10] = cf[2]; sd[11] = 0;
     sd[12] = cr[0]; sd[13] = cr[1]; sd[14] = cr[2]; sd[15] = 0;
     sd[16] = cu[0]; sd[17] = cu[1]; sd[18] = cu[2]; sd[19] = 0;
-    sd[20] = this.camera.getFovYRadians(); sd[21] = this.camera.getNear(); sd[22] = this.camera.getFar(); sd[23] = config.shadows.enabled ? 1 : 0;
+    sd[20] = this.camera.getDisplayFovYRadians(); sd[21] = this.camera.getNear(); sd[22] = this.camera.getFar(); sd[23] = config.shadows.enabled ? 1 : 0;
     sd[24] = config.fog.enabled ? 1 : 0; sd[25] = config.fog.density; sd[26] = config.fog.startDistance; sd[27] = config.fog.endDistance;
     sd[28] = config.fog.color[0]; sd[29] = config.fog.color[1]; sd[30] = config.fog.color[2]; sd[31] = config.fog.heightFalloff;
     sd[32] = sceneKeyLight[0]; sd[33] = sceneKeyLight[1]; sd[34] = sceneKeyLight[2]; sd[35] = directionalLightingIntensity;
@@ -6831,7 +6831,7 @@ export class WebGpuPostGraph {
       return fallbackData;
     }
 
-    const tanHalfFovY = Math.tan(this.camera.getFovYRadians() * 0.5);
+    const tanHalfFovY = Math.tan(this.camera.getDisplayFovYRadians() * 0.5);
     const tanHalfFovX = tanHalfFovY * Math.max(0.0001, this.width / Math.max(1, this.height));
     const viewMatrix = this.camera.getViewMatrix();
 

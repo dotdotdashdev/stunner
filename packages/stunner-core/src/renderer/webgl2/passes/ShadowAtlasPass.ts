@@ -347,8 +347,8 @@ export class ShadowAtlasPass {
     gl.depthMask(true);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    const cameraLocation = camera.getLocation();
-    const cameraForward = camera.forwardDir();
+    const cameraLocation = camera.getDisplayLocation();
+    const cameraForward = camera.displayForwardDir();
     this.directionalCascades = cascades.map((cascade) => {
       const radius = Math.max(3, cascade.radius * 2);
       const center = add(cameraLocation, scale(cameraForward, cascade.centerDepth));

@@ -144,3 +144,12 @@ This allows a mixed setup where only selected examples define backend-specific v
   `setCamera` block in `stunner-demo/src/components/CanvasStage.tsx`)
   for the fields to be writable; without it the inputs render but
   edits are no-ops.
+- Settings imported through `autoImportSettingsUrl` (or the file
+  picker) that include a `camera` payload emit `onCameraChange` with
+  `snap: true`. Hosts should bypass interpolation and apply the new
+  pose immediately when the flag is present \u2014 the demo's
+  `CanvasStage.setCamera` calls `Camera.snapToTarget()` after
+  applying. This prevents loading an example from animating the camera
+  in from the previous example's pose. Manual edits from the
+  `Position` / `Forward` triplet inputs do not set `snap`, so live
+  pose tweaks continue to interpolate at the configured speed.

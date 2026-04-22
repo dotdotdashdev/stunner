@@ -21,15 +21,29 @@ Agent target: use these classes to drive camera pose in `CanvasStage` and to pla
 - Target-based interpolation: every public setter writes a *target*
   pose; the displayed pose used to build view / projection matrices
   eases toward the target each frame using a frame-rate-independent
-  exponential decay (`α = 1 - (1 - speed)^(dt * 60)`). All public
-  getters return the *target* values, so controllers that read-modify-
-  write (`getLocation()` → add delta → `setLocation()`) chain naturally
-  without lag-induced drift. To bypass interpolation entirely (scene
-  reload, teleport, settings import that should snap), call
-  `snapToTarget()`. Configure with `setInterpolationSpeed(speed)` /
-  `getInterpolationSpeed()`; valid range `0.001 … 1`, where `1` snaps
-  instantly and the default `0.333` (`DEFAULT_CAMERA_INTERPOLATION_SPEED`)
-  reaches a third of the remaining gap each 1/60 s.
+  exponential decay (`α = 1 - (1 - speed)^(dt * 60)`). Read paths are
+  split:
+  - **Target getters** — `getLocation()`, `getRotationEuler()`,
+    `getFovYRadians()`, `forwardDir()`, `rightDir()`, `upDir()` —
+    return the user-authored target. Controllers, the HUD, and any
+    read-modify-write code (`getLocation()` → add delta →
+    `setLocation()`) must use these so they always operate on the
+    pose the user is steering toward, not the in-flight ease.
+  - **Display getters** — `getDisplayLocation()`,
+    `getDisplayRotationEuler()`, `getDisplayFovYRadians()`,
+    `displayForwardDir()`, `displayRightDir()`, `displayUpDir()` —
+    advance the easing first, then return the value the
+    view / projection matrices actually use this frame. Renderer
+    code (lighting, fog, clustering, reflections, frame-hook
+    contexts, etc.) must use these so the picture stays consistent
+    with the matrices.
+
+  To bypass interpolation entirely (scene reload, teleport, settings
+  import that should snap), call `snapToTarget()`. Configure with
+  `setInterpolationSpeed(speed)` / `getInterpolationSpeed()`; valid
+  range `0.001 … 1`, where `1` snaps instantly and the default
+  `0.333` (`DEFAULT_CAMERA_INTERPOLATION_SPEED`) reaches a third of
+  the remaining gap each 1/60 s.
 
 `CameraOptions` / `CameraProjection`:
 

@@ -392,7 +392,7 @@ export class WebGl2PreviewRenderer {
       directionalLight.color[1],
       directionalLight.color[2],
     );
-    const cameraLocation = this.camera.getLocation();
+    const cameraLocation = this.camera.getDisplayLocation();
     this.gl.uniform3f(
       this.uniforms.cameraPosition,
       cameraLocation[0],

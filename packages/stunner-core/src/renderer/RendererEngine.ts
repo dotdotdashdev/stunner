@@ -290,7 +290,37 @@ export class RendererEngine {
       this.lastWebGpuInitFailureReason = 'No GPU adapter was returned by navigator.gpu.requestAdapter().';
       return false;
     }
-    const device = await adapter.requestDevice();
+    // Request the highest binding/buffer limits the adapter advertises.
+    // Defaults cap storage buffer bindings at 128 MiB and storage buffers
+    // themselves at 256 MiB, which is too small for high-resolution
+    // simulations (e.g. ocean field at 2048\u00b2 needs ~134 MB per binding).
+    // Falling back silently is fine \u2014 if a limit cannot be raised the
+    // device is created with the default and the offending feature has to
+    // honour the lower ceiling.
+    const adapterLimits = adapter.limits;
+    const requiredLimits: Record<string, number> = {};
+    const maybeRaise = (key: keyof GPUSupportedLimits): void => {
+      const value = adapterLimits[key];
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        requiredLimits[key as string] = value;
+      }
+    };
+    maybeRaise('maxStorageBufferBindingSize');
+    maybeRaise('maxBufferSize');
+    maybeRaise('maxStorageBuffersPerShaderStage');
+    maybeRaise('maxComputeWorkgroupStorageSize');
+    maybeRaise('maxComputeInvocationsPerWorkgroup');
+
+    let device: GPUDevice | null = null;
+    try {
+      device = await adapter.requestDevice({ requiredLimits });
+    } catch (error: unknown) {
+      console.warn(
+        '[RendererEngine] requestDevice with raised limits failed; retrying with defaults.',
+        error,
+      );
+      device = await adapter.requestDevice();
+    }
     if (!device) {
       this.lastWebGpuInitFailureReason = 'No GPU device was returned by adapter.requestDevice().';
       return false;
@@ -388,7 +418,7 @@ export class RendererEngine {
     const deltaTimeMs = Math.max(0, timestamp - this.lastTimestamp);
     this.lastTimestamp = timestamp;
     const elapsedSeconds = (timestamp - this.startTime) / 1000;
-    const cameraLoc = this.camera.getLocation();
+    const cameraLoc = this.camera.getDisplayLocation();
     const hookContext: RendererFrameHookContext = {
       backend: this.backend ?? 'webgl2',
       device: this.gpu?.device ?? null,

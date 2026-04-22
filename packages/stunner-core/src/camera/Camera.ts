@@ -375,6 +375,52 @@ export class Camera {
     return [basis.up[0], basis.up[1], basis.up[2]];
   }
 
+  /**
+   * Display-pose getters: same shape as the target getters above, but the
+   * interpolation is advanced first so the values reflect what the view /
+   * projection matrices will use this frame. Renderer code (lighting, fog,
+   * clustering, frame-hook contexts, etc.) should read these so the picture
+   * stays consistent with the matrices; controllers and the HUD continue to
+   * read the target getters so they keep operating on the user-authored
+   * pose.
+   */
+  getDisplayLocation(): Vec3 {
+    this.tickIfNeeded();
+    return [this.displayLocation[0], this.displayLocation[1], this.displayLocation[2]];
+  }
+
+  getDisplayRotationEuler(): Vec3 {
+    this.tickIfNeeded();
+    return [
+      this.displayRotationEuler[0],
+      this.displayRotationEuler[1],
+      this.displayRotationEuler[2],
+    ];
+  }
+
+  getDisplayFovYRadians(): number {
+    this.tickIfNeeded();
+    return this.displayFovYRadians;
+  }
+
+  displayForwardDir(): Vec3 {
+    this.tickIfNeeded();
+    const basis = this.computeBasis(this.displayRotationEuler);
+    return [basis.forward[0], basis.forward[1], basis.forward[2]];
+  }
+
+  displayRightDir(): Vec3 {
+    this.tickIfNeeded();
+    const basis = this.computeBasis(this.displayRotationEuler);
+    return [basis.right[0], basis.right[1], basis.right[2]];
+  }
+
+  displayUpDir(): Vec3 {
+    this.tickIfNeeded();
+    const basis = this.computeBasis(this.displayRotationEuler);
+    return [basis.up[0], basis.up[1], basis.up[2]];
+  }
+
   getViewMatrix(): Float32Array {
     this.tickIfNeeded();
     this.updateViewMatrixIfNeeded();

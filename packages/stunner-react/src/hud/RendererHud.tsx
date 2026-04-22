@@ -920,7 +920,10 @@ export const RendererHud = ({
       });
     }
     if (parsed.camera) {
-      onCameraChange?.(parsed.camera);
+      // Imported settings should not animate the camera in from the
+      // previous pose — surface a `snap: true` flag so the host applies
+      // the new pose immediately.
+      onCameraChange?.({ ...parsed.camera, snap: true });
     }
   }, [availableDebugViews, onCameraChange, updatePanelSettings]);
 

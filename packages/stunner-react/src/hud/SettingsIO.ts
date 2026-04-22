@@ -39,6 +39,13 @@ export type CameraSettings = {
    * 1/60 s. Optional for back-compat.
    */
   interpolationSpeed?: number;
+  /**
+   * When `true`, the host should bypass camera interpolation and snap the
+   * displayed pose to the target after applying these values. Used by the
+   * HUD's settings-import path so loading an example does not animate the
+   * camera in from the previous example's pose.
+   */
+  snap?: boolean;
 };
 
 export type PanelSettings = {
