@@ -5,7 +5,7 @@
 // Subsequent phases will add scene composition and the GLTF-style scene
 // translator.
 
-export const STUNNER_USD_VERSION = '0.1.3';
+export const STUNNER_USD_VERSION = '0.2.0';
 
 export * from './model';
 export * from './usda';

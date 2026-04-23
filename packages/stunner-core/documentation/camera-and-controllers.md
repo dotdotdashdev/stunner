@@ -60,6 +60,32 @@ Agent target: use these classes to drive camera pose in `CanvasStage` and to pla
 
 USD `UsdGeomCamera` populates these fields when present so DOF and motion-blur stages can read filmic intent directly off the camera.
 
+## Screen-space projection and picking rays
+
+`Camera` now exposes two viewport-relative helpers for UI anchoring and mesh picking:
+
+- `projectWorldToViewport(point, viewportWidth, viewportHeight): [number, number]`
+  - Projects a world-space point into viewport pixel coordinates.
+  - Coordinates are relative to the **canvas/viewport** (top-left origin), not the browser window.
+  - Returns `[NaN, NaN]` when the point is behind the camera, outside the frustum, or the viewport size is invalid.
+- `rayFromViewport(viewportX, viewportY, viewportWidth, viewportHeight): { origin, direction } | null`
+  - Unprojects a viewport pixel into a world-space ray.
+  - Returns `null` for non-finite inputs or invalid viewport dimensions.
+  - Perspective mode: origin is camera location; direction points through the pixel.
+  - Orthographic mode: direction is camera forward; origin is offset across the ortho plane and starts at near-plane depth.
+
+Notes:
+
+- Always pass canvas dimensions (`canvas.width` / `canvas.height`, or your active viewport rectangle), not window dimensions.
+- `projectWorldToViewport` uses the camera's current display pose (same pose used for rendering matrices), so projected coordinates stay consistent with what is on screen.
+- `rayFromViewport` does not clip to viewport bounds; callers may pass out-of-range x/y to generate off-screen rays intentionally.
+
+Quick picking pattern:
+
+1. Convert pointer event coordinates into canvas-relative coordinates.
+2. Call `rayFromViewport(x, y, viewportWidth, viewportHeight)`.
+3. Intersect returned ray against scene bounds / BVH / mesh triangles.
+
 ## Input controllers
 
 - `KeyboardController` — movement and look shortcuts (WASD + arrows + Space).
