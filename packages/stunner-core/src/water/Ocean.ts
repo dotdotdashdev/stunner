@@ -1280,13 +1280,13 @@ export class Ocean {
       size: planeUVs.byteLength,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
-    device.queue.writeBuffer(vertexBuffer, 0, planeUVs);
+    device.queue.writeBuffer(vertexBuffer, 0, planeUVs as BufferSource);
     const indexBuffer = device.createBuffer({
       label: 'ocean-indices',
       size: planeIndices.byteLength,
       usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
     });
-    device.queue.writeBuffer(indexBuffer, 0, planeIndices);
+    device.queue.writeBuffer(indexBuffer, 0, planeIndices as BufferSource);
 
     const waterUniformBuffer = device.createBuffer({
       label: 'ocean-water-uniform',

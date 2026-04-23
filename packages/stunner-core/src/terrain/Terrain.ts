@@ -118,7 +118,6 @@ const createHeightSampler = (
 ): ((x: number, z: number) => number) => {
   const verts = geometry.vertices;
   const cols = widthSegments + 1;
-  const rows = depthSegments + 1;
   const halfW = width * 0.5;
   const halfD = depth * 0.5;
 
