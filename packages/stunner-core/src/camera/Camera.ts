@@ -1,4 +1,8 @@
 export type Vec3 = [number, number, number];
+export type Ray3 = {
+  origin: Vec3;
+  direction: Vec3;
+};
 
 /**
  * Optional physical-camera metadata. Stunner's existing image pipeline does
@@ -79,6 +83,14 @@ const cross = (a: Vec3, b: Vec3): Vec3 => {
     a[2] * b[0] - a[0] * b[2],
     a[0] * b[1] - a[1] * b[0],
   ];
+};
+
+const scale = (v: Vec3, s: number): Vec3 => {
+  return [v[0] * s, v[1] * s, v[2] * s];
+};
+
+const add = (a: Vec3, b: Vec3): Vec3 => {
+  return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 };
 
 const subtract = (a: Vec3, b: Vec3): Vec3 => {
@@ -492,6 +504,57 @@ export class Camera {
     const x = (ndcX * 0.5 + 0.5) * viewportWidth;
     const y = (1 - (ndcY * 0.5 + 0.5)) * viewportHeight;
     return [x, y];
+  }
+
+  /**
+   * Build a world-space ray from a viewport pixel coordinate.
+   *
+   * Inputs are viewport/canvas-relative pixel coordinates (top-left origin).
+   * Returns `null` for invalid non-finite inputs or invalid viewport size.
+   */
+  rayFromViewport(viewportX: number, viewportY: number, viewportWidth: number, viewportHeight: number): Ray3 | null {
+    if (
+      !Number.isFinite(viewportX) ||
+      !Number.isFinite(viewportY) ||
+      !Number.isFinite(viewportWidth) ||
+      !Number.isFinite(viewportHeight) ||
+      viewportWidth <= 0 ||
+      viewportHeight <= 0
+    ) {
+      return null;
+    }
+
+    this.tickIfNeeded();
+    const basis = this.computeBasis(this.displayRotationEuler);
+    const forward = basis.forward;
+    const right = basis.right;
+    const up = basis.up;
+
+    const ndcX = (viewportX / viewportWidth) * 2 - 1;
+    const ndcY = 1 - (viewportY / viewportHeight) * 2;
+
+    if (this.projection === 'orthographic') {
+      const halfHeight = this.orthoHeight * 0.5;
+      const halfWidth = halfHeight * this.aspectRatio;
+      const originOffset = add(scale(right, ndcX * halfWidth), scale(up, ndcY * halfHeight));
+      const nearOffset = scale(forward, this.near);
+      return {
+        origin: add(add(this.displayLocation, originOffset), nearOffset),
+        direction: [forward[0], forward[1], forward[2]],
+      };
+    }
+
+    const tanHalfFov = Math.tan(this.displayFovYRadians * 0.5);
+    const dir = normalize(
+      add(
+        add(forward, scale(right, ndcX * this.aspectRatio * tanHalfFov)),
+        scale(up, ndcY * tanHalfFov),
+      ),
+    );
+    return {
+      origin: [this.displayLocation[0], this.displayLocation[1], this.displayLocation[2]],
+      direction: dir,
+    };
   }
 
   private validateProjection(): void {
