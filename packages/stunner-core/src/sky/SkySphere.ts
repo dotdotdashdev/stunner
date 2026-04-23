@@ -132,17 +132,25 @@ const buildSkyMaterial = (
   material.roughness = 1;
   material.clearCoatFactor = 0;
   material.clearCoatRoughness = 1;
+  // Sky should never behave like refractive glass in composite/reflection.
+  material.refractionStrength = 0;
   material.twoSided = true;
-  // Non-alpha blend modes (additive/multiply) only have an effect when the
-  // pipeline runs in the transparent path, so force transparency for them
-  // regardless of `blendAmount`.
-  material.transparent = alpha < 0.999 || blendMode !== 'alpha';
+  // Sky spheres can rely on per-pixel texture alpha (for cutouts/soft edges),
+  // so always render through the transparent path. This also keeps non-alpha
+  // blend modes (additive/multiply) working regardless of blendAmount.
+  material.transparent = true;
   material.blendMode = blendMode;
   material.castsShadows = false;
   material.receivesShadows = false;
   material.emissive = [tint[0] * alpha, tint[1] * alpha, tint[2] * alpha];
   material.emissiveIntensity = intensity;
-  material.textureIds = { ...(material.textureIds ?? {}), emissive: textureId };
+  // Bind the panorama as both baseColor and emissive so baseSample.a carries
+  // per-pixel PNG transparency while color still comes from emissive.
+  material.textureIds = {
+    ...(material.textureIds ?? {}),
+    baseColor: textureId,
+    emissive: textureId,
+  };
   return material;
 };
 

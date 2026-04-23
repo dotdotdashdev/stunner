@@ -51,6 +51,8 @@
 .settings-hud dd {
   margin: 0.2rem 0 0;
   font-size: 0.95rem;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .settings-hud button {
