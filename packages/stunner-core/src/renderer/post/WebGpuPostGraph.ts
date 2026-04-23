@@ -924,7 +924,7 @@ struct SceneOut {
   o.hdr = vec4f(safeRad, alpha);
   o.normal = vec4f(N * 0.5 + vec3f(0.5), transmission);
   o.matBuf = vec4f(packedRefraction, ld, rou, met);
-  o.emissiveBuf = vec4f(safeEmissive, 1.0);
+  o.emissiveBuf = vec4f(safeEmissive * alpha, alpha);
   return o;
 }
 `;
@@ -1668,7 +1668,7 @@ struct SceneOut {
   o.hdr = vec4f(safeRad, alpha);
   o.normal = vec4f(N * 0.5 + vec3f(0.5), transmission);
   o.matBuf = vec4f(packedRefraction, ld, rou, met);
-  o.emissiveBuf = vec4f(safeEmissive, 1.0);
+  o.emissiveBuf = vec4f(safeEmissive, alpha);
   return o;
 }
 `;
@@ -6969,7 +6969,11 @@ export class WebGpuPostGraph {
             blend: transparent
               ? {
                   color: {
-                    srcFactor: 'zero',
+                    // Transparent sky/emissive surfaces should still feed the
+                    // emissive buffer even when their color pass is alpha-blended.
+                    // Weight contribution by source alpha so texture/material
+                    // alpha (e.g. sky cutouts) also gates emissive energy.
+                    srcFactor: 'src-alpha',
                     dstFactor: 'one',
                     operation: 'add',
                   },
@@ -7061,7 +7065,20 @@ export class WebGpuPostGraph {
           },
           {
             format: 'rgba16float',
-            blend: undefined,
+            blend: transparent
+              ? {
+                  color: {
+                    srcFactor: 'src-alpha',
+                    dstFactor: 'one',
+                    operation: 'add',
+                  },
+                  alpha: {
+                    srcFactor: 'zero',
+                    dstFactor: 'one',
+                    operation: 'add',
+                  },
+                }
+              : undefined,
             writeMask: GPUColorWrite.ALL,
           },
         ],
@@ -7128,7 +7145,20 @@ export class WebGpuPostGraph {
           },
           {
             format: 'rgba16float',
-            blend: undefined,
+            blend: transparent
+              ? {
+                  color: {
+                    srcFactor: 'src-alpha',
+                    dstFactor: 'one',
+                    operation: 'add',
+                  },
+                  alpha: {
+                    srcFactor: 'zero',
+                    dstFactor: 'one',
+                    operation: 'add',
+                  },
+                }
+              : undefined,
             writeMask: GPUColorWrite.ALL,
           },
           {

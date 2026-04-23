@@ -47,6 +47,12 @@ export type SkySphereOptions = {
    */
   blendMode?: 'alpha' | 'additive' | 'multiply';
   /**
+   * When true, use the sky texture's alpha channel for per-pixel transparency.
+   * Defaults to false so PNG alpha does not dim emissive sky color unless
+   * explicitly requested (e.g. cutout/soft-edge skies).
+   */
+  useTextureAlpha?: boolean;
+  /**
    * Optional material name. Defaults to `'sky-sphere'`.
    */
   materialName?: string;
@@ -124,6 +130,7 @@ const buildSkyMaterial = (
   tint: SkyTint,
   blendAmount: number,
   blendMode: 'alpha' | 'additive' | 'multiply',
+  useTextureAlpha: boolean,
 ): PbrMaterial => {
   const alpha = Math.max(0, Math.min(1, blendAmount));
   const material = createDefaultMaterial({ name });
@@ -135,20 +142,19 @@ const buildSkyMaterial = (
   // Sky should never behave like refractive glass in composite/reflection.
   material.refractionStrength = 0;
   material.twoSided = true;
-  // Sky spheres can rely on per-pixel texture alpha (for cutouts/soft edges),
-  // so always render through the transparent path. This also keeps non-alpha
-  // blend modes (additive/multiply) working regardless of blendAmount.
-  material.transparent = true;
+  // Keep non-alpha blend modes in the transparent path; for alpha mode, only
+  // force transparent when blendAmount or texture alpha requires it.
+  material.transparent = alpha < 0.999 || blendMode !== 'alpha' || useTextureAlpha;
   material.blendMode = blendMode;
   material.castsShadows = false;
   material.receivesShadows = false;
   material.emissive = [tint[0] * alpha, tint[1] * alpha, tint[2] * alpha];
   material.emissiveIntensity = intensity;
-  // Bind the panorama as both baseColor and emissive so baseSample.a carries
-  // per-pixel PNG transparency while color still comes from emissive.
+  // Emissive drives color; baseColor is only bound when texture alpha should
+  // influence transparency.
   material.textureIds = {
     ...(material.textureIds ?? {}),
-    baseColor: textureId,
+    ...(useTextureAlpha ? { baseColor: textureId } : {}),
     emissive: textureId,
   };
   return material;
@@ -170,6 +176,7 @@ export const createSkySphere = (options: SkySphereOptions): SceneMeshInstance =>
   const heightSegments = options.heightSegments ?? 32;
   const blendAmount = options.blendAmount ?? 1;
   const blendMode = options.blendMode ?? 'alpha';
+  const useTextureAlpha = options.useTextureAlpha ?? false;
   const geometry = buildSkySphereGeometry(radius, widthSegments, heightSegments);
   const material = buildSkyMaterial(
     options.materialName ?? 'sky-sphere',
@@ -178,6 +185,7 @@ export const createSkySphere = (options: SkySphereOptions): SceneMeshInstance =>
     tint,
     blendAmount,
     blendMode,
+    useTextureAlpha,
   );
   return { geometry, material };
 };
