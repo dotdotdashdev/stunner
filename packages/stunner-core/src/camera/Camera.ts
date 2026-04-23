@@ -97,6 +97,18 @@ const multiplyMat4 = (out: Float32Array, a: Float32Array, b: Float32Array): void
   }
 };
 
+const transformPointMat4 = (matrix: Float32Array, point: Vec3): [number, number, number, number] => {
+  const x = point[0];
+  const y = point[1];
+  const z = point[2];
+  return [
+    matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12],
+    matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13],
+    matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14],
+    matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15],
+  ];
+};
+
 const setPerspectiveWebGpu = (
   out: Float32Array,
   fovYRadians: number,
@@ -442,6 +454,44 @@ export class Camera {
       this.viewProjectionDirty = false;
     }
     return this.viewProjectionMatrix;
+  }
+
+  /**
+   * Project a world-space point into viewport pixel coordinates.
+   *
+   * The returned x/y are relative to the viewport/canvas origin (top-left),
+   * not the browser window. If the point is outside the camera frustum or
+   * behind the camera, returns `[NaN, NaN]`.
+   */
+  projectWorldToViewport(point: Vec3, viewportWidth: number, viewportHeight: number): [number, number] {
+    if (!Number.isFinite(viewportWidth) || !Number.isFinite(viewportHeight) || viewportWidth <= 0 || viewportHeight <= 0) {
+      return [Number.NaN, Number.NaN];
+    }
+
+    const vp = this.getViewProjectionMatrix();
+    const clip = transformPointMat4(vp, point);
+    const w = clip[3];
+    if (!Number.isFinite(w) || Math.abs(w) < EPSILON || w <= 0) {
+      return [Number.NaN, Number.NaN];
+    }
+
+    const ndcX = clip[0] / w;
+    const ndcY = clip[1] / w;
+    const ndcZ = clip[2] / w;
+    if (
+      !Number.isFinite(ndcX) ||
+      !Number.isFinite(ndcY) ||
+      !Number.isFinite(ndcZ) ||
+      ndcX < -1 || ndcX > 1 ||
+      ndcY < -1 || ndcY > 1 ||
+      ndcZ < 0 || ndcZ > 1
+    ) {
+      return [Number.NaN, Number.NaN];
+    }
+
+    const x = (ndcX * 0.5 + 0.5) * viewportWidth;
+    const y = (1 - (ndcY * 0.5 + 0.5)) * viewportHeight;
+    return [x, y];
   }
 
   private validateProjection(): void {
