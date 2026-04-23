@@ -74,11 +74,11 @@ export {
 } from './terrain';
 
 export {
-  Ocean,
-  type OceanOptions,
-  createDefaultWaterMaterial,
-  type WaterMaterial,
-} from './water';
+  FluidSurface,
+  type FluidSurfaceOptions,
+  createDefaultFluidMaterial,
+  type FluidMaterial,
+} from './fluid';
 
 export {
   createRendererConfig,
@@ -94,3 +94,4 @@ export {
   type DebugView,
   type RuntimeFeatureToggles,
 } from './renderer/debug/RuntimeControls';
+

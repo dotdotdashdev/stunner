@@ -198,7 +198,7 @@ export class RendererEngine {
     // Request the highest binding/buffer limits the adapter advertises.
     // Defaults cap storage buffer bindings at 128 MiB and storage buffers
     // themselves at 256 MiB, which is too small for high-resolution
-    // simulations (e.g. ocean field at 2048\u00b2 needs ~134 MB per binding).
+    // simulations (e.g. fluid field at 2048\u00b2 needs ~134 MB per binding).
     // Falling back silently is fine \u2014 if a limit cannot be raised the
     // device is created with the default and the offending feature has to
     // honour the lower ceiling.
@@ -390,3 +390,4 @@ export class RendererEngine {
   }
 
 }
+

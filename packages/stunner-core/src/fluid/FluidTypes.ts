@@ -1,10 +1,10 @@
-// Water material tunables. Deliberately separate from `PbrMaterial`: water is
+// Fluid material tunables. Deliberately separate from `PbrMaterial`: fluid is
 // a dynamic system (animated displacement, screen-space refraction, sky-
 // dependent reflection) whose shading model is fundamentally different from
-// the deferred-PBR path used for static models. Modellers don't author water;
+// the deferred-PBR path used for static models. Modellers don't author fluid;
 // it's procedural, so there's no shared semantics worth unifying.
 
-export type WaterMaterial = {
+export type FluidMaterial = {
   /** Display name, used for debugging. */
   name: string;
   /**
@@ -14,11 +14,11 @@ export type WaterMaterial = {
   deepColor: [number, number, number];
   /**
    * Sub-surface tint applied to the refracted scene when looking straight
-   * down (small water depth, surface normal aligned with view). Linear RGB.
+   * down (small fluid depth, surface normal aligned with view). Linear RGB.
    */
   shallowColor: [number, number, number];
   /**
-   * Schlick F0 for the air → water interface. Physically ~0.02; raise for a
+   * Schlick F0 for the air → fluid interface. Physically ~0.02; raise for a
    * stylised "shinier" surface.
    */
   fresnelF0: number;
@@ -31,11 +31,11 @@ export type WaterMaterial = {
   /**
    * Strength of screen-space UV displacement applied when sampling the scene
    * behind the surface. In pixels at 1m view distance; scaled by 1/clip.w in
-   * the shader so distant water doesn't shimmer.
+   * the shader so distant fluid doesn't shimmer.
    */
   refractionStrength: number;
   /**
-   * Tightness of the direct-sun specular highlight on the water surface.
+   * Tightness of the direct-sun specular highlight on the fluid surface.
    * Higher = smaller, sharper highlight. The blog post uses 720.
    */
   specularExponent: number;
@@ -61,13 +61,13 @@ export type WaterMaterial = {
    */
   sssColor: [number, number, number];
   /**
-   * Strength of depth-edge foam (where water meets terrain). 0 = no foam;
+   * Strength of depth-edge foam (where fluid meets terrain). 0 = no foam;
    * 1 = full white at the shoreline. Combined with `foamThickness`.
    */
   foamStrength: number;
   /**
    * Distance in metres over which the depth-edge foam fades from full
-   * white (water depth = 0) to zero. Larger = wider foam band.
+   * white (fluid depth = 0) to zero. Larger = wider foam band.
    */
   foamThickness: number;
   /**
@@ -82,12 +82,12 @@ export type WaterMaterial = {
   choppyScale: number;
 };
 
-/** Default water material. */
-export const createDefaultWaterMaterial = (
-  overrides: Partial<WaterMaterial> = {},
-): WaterMaterial => ({
-  name: 'water',
-  // Roughly matches the blog post's deep-ocean tint after gamma compensation.
+/** Default fluid material. */
+export const createDefaultFluidMaterial = (
+  overrides: Partial<FluidMaterial> = {},
+): FluidMaterial => ({
+  name: 'fluid',
+  // Roughly matches the blog post's deep-fluid tint after gamma compensation.
   deepColor: [0.012, 0.06, 0.09],
   shallowColor: [0.18, 0.36, 0.34],
   fresnelF0: 0.02,
@@ -104,3 +104,4 @@ export const createDefaultWaterMaterial = (
   choppyScale: 0.7,
   ...overrides,
 });
+

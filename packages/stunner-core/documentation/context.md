@@ -39,7 +39,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/color-grading-tone-mapping.md`
 	- `packages/stunner-core/documentation/fog.md`
 	- `packages/stunner-core/documentation/sky-and-environment.md`
-	- `packages/stunner-core/documentation/water-simulation.md`
+	- `packages/stunner-core/documentation/fluid-simulation.md`
 - Lighting and clustering:
 	- `packages/stunner-core/documentation/light-buffers.md`
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
@@ -83,3 +83,4 @@ Use this routing table before editing code:
 - Preserve additive extension patterns and default-path stability.
 - Prefer typed config and explicit APIs over ad hoc runtime state.
 - Update only the topic docs affected by a change.
+
