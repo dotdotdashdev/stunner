@@ -160,7 +160,7 @@ export type RenderScene = {
   textureArrayLibrary?: Record<string, string[]>;
   /**
    * Optional equirectangular environment map used by reflection lookups when
-   * a reflected ray escapes the on-screen reflection probe / SSR coverage.
+   * a reflected ray escapes probe / planar reflection coverage.
    * The texture is resolved through `textureLibrary`.
    */
   environmentMap?: {

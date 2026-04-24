@@ -829,11 +829,6 @@ export const RendererHud = ({
         reflections: {
           ...baseSettings.reflections,
           ...parsed.panelSettings?.reflections,
-          screenSpaceReflections: {
-            ...baseSettings.reflections.screenSpaceReflections,
-            ...(parsed.panelSettings as { screenSpaceReflections?: RendererConfig['reflections']['screenSpaceReflections'] } | undefined)?.screenSpaceReflections,
-            ...parsed.panelSettings?.reflections?.screenSpaceReflections,
-          },
           probe: {
             ...baseSettings.reflections.probe,
             ...parsed.panelSettings?.reflections?.probe,
@@ -988,11 +983,7 @@ export const RendererHud = ({
   }, [applyImportedSettings, autoImportSettingsUrl]);
 
   const computedRendererConfig = useMemo(() => {
-    const selectedReflectionMode = panelSettings.reflections.mode;
-    const effectiveReflectionMode: ReflectionMode =
-      selectedReflectionMode === 'screenSpace'
-        ? 'probe'
-        : selectedReflectionMode;
+    const effectiveReflectionMode: ReflectionMode = panelSettings.reflections.mode;
 
     return createRendererConfig('custom', {
       clustered: {
@@ -1035,12 +1026,6 @@ export const RendererHud = ({
         probe: {
           ...panelSettings.reflections.probe,
           enabled: effectiveReflectionMode === 'probe',
-        },
-        screenSpaceReflections: {
-          ...panelSettings.reflections.screenSpaceReflections,
-          enabled: false,
-          experimentalEnabled: false,
-          stage: 0,
         },
       },
       antiAliasing: {
@@ -1104,8 +1089,7 @@ export const RendererHud = ({
     });
   }, [debugView, panelSettings]);
 
-  const selectedReflectionMode = panelSettings.reflections.mode;
-  const effectiveReflectionMode: ReflectionMode = selectedReflectionMode === 'screenSpace' ? 'probe' : selectedReflectionMode;
+  const effectiveReflectionMode: ReflectionMode = panelSettings.reflections.mode;
   const probeControlsDisabled = effectiveReflectionMode !== 'probe';
   const reflectionEdgeControlsDisabled = effectiveReflectionMode === 'none';
 

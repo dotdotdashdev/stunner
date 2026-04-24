@@ -44,8 +44,7 @@ Schema notes:
 
 - `lightShafts` is not a top-level `RendererConfig` group. Use `emissiveEffects.lightShafts`.
 - Reflection controls are grouped under `reflections` with nested children:
-	- `mode` (`'none' | 'probe' | 'screenSpace'`). The `'screenSpace'` value selects the legacy SSR path; runtime defaults and the runtime feature toggle map to `'probe'` or `'none'` only (see `runtime-controls-and-debug-views.md`).
-	- `screenSpaceReflections` (`ScreenSpaceReflectionsConfig`) — legacy SSR config retained for backward-compatible settings import. The active reflection paths are `probe` and `planar`; SSR fields are honored only when `mode === 'screenSpace'`.
+	- `mode` (`'none' | 'probe'`).
 	- `edgeFadeStart` (normalized border distance in `[0, 1]` where reflection contribution fade begins; `0` = border, `1` = screen center)
 	- `edgeFadeEnd` (normalized border distance in `[0, 1]` where full reflection contribution is restored)
 	- `probe`

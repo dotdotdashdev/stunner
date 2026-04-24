@@ -44,7 +44,7 @@ Runtime API helpers:
 Behavior notes:
 
 - `RendererHud` uses `DEBUG_VIEWS` directly for the debug selector.
-- The `reflections` toggle never selects `reflections.mode = 'screenSpace'` — that mode is reachable only by writing the renderer config directly (see `renderer-configuration.md`).
+- The `reflections` toggle maps directly to `reflections.mode = 'probe'` (on) or `'none'` (off); no other modes are supported.
 
 ## Agent guidance
 

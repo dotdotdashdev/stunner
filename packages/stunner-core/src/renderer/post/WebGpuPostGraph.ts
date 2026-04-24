@@ -125,7 +125,6 @@ export type WebGpuPostGraphShaderId =
   | 'depthOfFieldPrefilter'
   | 'depthOfFieldBlurHorizontal'
   | 'depthOfFieldBlurVerticalCombine'
-  | 'screenSpaceReflections'
   | 'motionBlur'
   | 'lightShafts'
   | 'lightShaftsBlurHorizontal'
@@ -268,8 +267,8 @@ struct FrameUniforms {
   motionBlurEnabled: f32, motionBlurStrength: f32, motionBlurShutterScale: f32, motionBlurSamples: f32,
   motionDeltaRight: f32, motionDeltaUp: f32, motionDeltaForward: f32, _pad7: f32,
   clusterTileX: f32, clusterTileY: f32, shadowsEnabled: f32, colorGradingEnabled: f32,
-  ssrEnabled: f32, ssrMaxSteps: f32, ssrMaxDistance: f32, ssrThickness: f32,
-  ssrStride: f32, ssrResolve: f32, ssrRoughnessCutoff: f32, reflectionMode: f32,
+  _padReserved0: f32, _padReserved1: f32, _padReserved2: f32, _padReserved3: f32,
+  _padReserved4: f32, _padReserved5: f32, _padReserved6: f32, reflectionMode: f32,
   reflectionProbeCount: f32, planarReflectionCount: f32, probeReflectionStrength: f32, planarReflectionStrength: f32,
   reflectionEdgeFadeStart: f32, reflectionEdgeFadeEnd: f32, environmentEnabled: f32, environmentIntensity: f32,
   cameraForward: vec3f, _pad8: f32,
@@ -2282,14 +2281,13 @@ ${POST_UNIFORMS_WGSL}
 @group(0) @binding(4) var bloomTex: texture_2d<f32>;
 @group(0) @binding(5) var dofTex: texture_2d<f32>;
 @group(0) @binding(6) var motionTex: texture_2d<f32>;
-@group(0) @binding(7) var screenReflectionTex: texture_2d<f32>;
-@group(0) @binding(8) var normTex: texture_2d<f32>;
-@group(0) @binding(9) var shaftsTex: texture_2d<f32>;
-@group(0) @binding(10) var emissiveTex: texture_2d<f32>;
-@group(0) @binding(11) var emissiveEffectsTex: texture_2d<f32>;
-@group(0) @binding(12) var reflectionSceneTex: texture_2d<f32>;
-@group(0) @binding(13) var environmentTex: texture_2d<f32>;
-@group(0) @binding(14) var environmentSampler: sampler;
+@group(0) @binding(7) var normTex: texture_2d<f32>;
+@group(0) @binding(8) var shaftsTex: texture_2d<f32>;
+@group(0) @binding(9) var emissiveTex: texture_2d<f32>;
+@group(0) @binding(10) var emissiveEffectsTex: texture_2d<f32>;
+@group(0) @binding(11) var reflectionSceneTex: texture_2d<f32>;
+@group(0) @binding(12) var environmentTex: texture_2d<f32>;
+@group(0) @binding(13) var environmentSampler: sampler;
 ${FULLSCREEN_VS_WGSL}
 fn aces(x: vec3f) -> vec3f {
   return clamp((x * (2.51 * x + vec3f(0.03))) / (x * (2.43 * x + vec3f(0.59)) + vec3f(0.14)), vec3f(0), vec3f(1));
@@ -2522,32 +2520,6 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
       let reflectionResolved = reflectionAccum / reflectionWeight;
       reflectionColor = mix(motion, reflectionResolved, clamp(reflectionWeight, 0.0, 0.85));
     }
-  }
-
-  if (frame.reflectionMode > 1.5 && frame.ssrEnabled > 0.5) {
-    let screenReflectionSample = textureSample(screenReflectionTex, samp, sampleUv);
-    let roughnessCutoff = max(0.001, frame.ssrRoughnessCutoff);
-    let smoothMask = 1.0 - smoothstep(roughnessCutoff * 0.7, roughnessCutoff, roughness);
-    let dielectricGlassMask = smoothstep(0.18, 0.9, transmission) * (1.0 - metallic);
-    var metallicReflectiveMask = smoothMask * smoothstep(0.22, 0.62, metallic);
-    // When probe reflections are available, prefer them for mirror-like metals.
-    // Screen reflections still remain active for dielectric glass to preserve contact detail.
-    if (frame.reflectionProbeCount > 0.5) {
-      metallicReflectiveMask *= 0.05;
-    }
-    let reflectiveMask = clamp(max(metallicReflectiveMask, dielectricGlassMask * 0.95), 0.0, 1.0);
-    // Screen-reflection pass already bakes resolve into confidence; avoid double attenuation here.
-    let screenReflectionConfidence = clamp(screenReflectionSample.w, 0.0, 1.0);
-    let dielectricScreenReflectionFloor = dielectricGlassMask * clamp(frame.ssrResolve, 0.0, 1.0) * (1.0 - roughness * 0.5) * 0.18;
-    var screenReflectionBlend = clamp(max(screenReflectionConfidence, dielectricScreenReflectionFloor) * reflectiveMask, 0.0, 0.82);
-    let mirrorLikeMetalMask =
-      smoothstep(0.82, 0.96, metallic) *
-      (1.0 - smoothstep(0.05, 0.22, roughness)) *
-      (1.0 - smoothstep(0.08, 0.4, transmission));
-    if (frame.reflectionProbeCount > 0.5) {
-      screenReflectionBlend *= 1.0 - mirrorLikeMetalMask;
-    }
-    reflectionColor = mix(reflectionColor, screenReflectionSample.xyz, screenReflectionBlend);
   }
 
   // Refract the scene color behind transparent surfaces using a screen-space UV warp.
@@ -3378,7 +3350,6 @@ export class WebGpuPostGraph {
     const cameraNear = this.camera.getNear();
     const cameraFar = this.camera.getFar();
     const reflections = config.reflections;
-    const screenReflectionPassEnabled = false;
     const reflectionModeIndex = reflections.mode === 'none' ? 0 : 1;
 
     const activeReflectionProbes = (reflections.probe.enabled ? this.sceneReflectionProbes : [])
@@ -3568,7 +3539,7 @@ export class WebGpuPostGraph {
     pd[24] = config.motionBlur.enabled ? 1 : 0; pd[25] = config.motionBlur.intensity; pd[26] = motionShutterScale; pd[27] = config.motionBlur.sampleCount;
     pd[28] = motionDeltaRight; pd[29] = motionDeltaUp; pd[30] = motionDeltaForward; pd[31] = 0;
     pd[32] = Math.max(1, config.clustered.tileSizeX); pd[33] = Math.max(1, config.clustered.tileSizeY); pd[34] = config.shadows.enabled ? 1 : 0; pd[35] = config.colorGrading.enabled ? 1 : 0;
-    pd[36] = screenReflectionPassEnabled ? 1 : 0; pd[37] = 0; pd[38] = 0; pd[39] = 0;
+    pd[36] = 0; pd[37] = 0; pd[38] = 0; pd[39] = 0;
     pd[40] = 0; pd[41] = 0; pd[42] = 0; pd[43] = reflectionModeIndex;
     pd[44] = activeReflectionProbes.length; pd[45] = activePlanarReflections.length; pd[46] = Math.max(0, reflections.probe.strength); pd[47] = Math.max(0, reflections.planar.strength);
     pd[48] = reflectionEdgeFadeStart; pd[49] = reflectionEdgeFadeEnd; pd[50] = this.environmentMapEnabled ? 1 : 0; pd[51] = this.environmentMapIntensity;
@@ -4333,14 +4304,13 @@ export class WebGpuPostGraph {
         { binding: 4, resource: bloom.view },
         { binding: 5, resource: dof.view },
         { binding: 6, resource: motionBlur.view },
-        { binding: 7, resource: hdr.view },
-        { binding: 8, resource: norm.view },
-        { binding: 9, resource: lightShafts.view },
-        { binding: 10, resource: emissive.view },
-        { binding: 11, resource: activeEmissiveAccum.view },
-        { binding: 12, resource: hdr.view },
-        { binding: 13, resource: this.environmentMapView ?? this.whiteTexture.view },
-        { binding: 14, resource: this.environmentSampler! },
+        { binding: 7, resource: norm.view },
+        { binding: 8, resource: lightShafts.view },
+        { binding: 9, resource: emissive.view },
+        { binding: 10, resource: activeEmissiveAccum.view },
+        { binding: 11, resource: hdr.view },
+        { binding: 12, resource: this.environmentMapView ?? this.whiteTexture.view },
+        { binding: 13, resource: this.environmentSampler! },
       ],
     });
     this.fxaaBindGroup = this.device.createBindGroup({
@@ -6816,7 +6786,7 @@ export class WebGpuPostGraph {
     const shaftsTemp = this.req('light-shafts-temp');
     this.lightShaftsBlurHorizontalBindGroup = this.device.createBindGroup({ layout: this.lightShaftsBlurHorizontalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:shafts.view}] });
     this.lightShaftsBlurVerticalBindGroup = this.device.createBindGroup({ layout: this.lightShaftsBlurVerticalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:shaftsTemp.view}] });
-    this.compositeBindGroup = this.device.createBindGroup({ layout: this.compositePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:mat.view},{binding:3,resource:ao.view},{binding:4,resource:bloom.view},{binding:5,resource:dof.view},{binding:6,resource:motionBlur.view},{binding:7,resource:hdr.view},{binding:8,resource:norm.view},{binding:9,resource:shafts.view},{binding:10,resource:emissive.view},{binding:11,resource:emissiveAccumA.view},{binding:12,resource:hdr.view},{binding:13,resource:this.environmentMapView ?? this.whiteTexture.view},{binding:14,resource:this.environmentSampler!}] });
+    this.compositeBindGroup = this.device.createBindGroup({ layout: this.compositePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:mat.view},{binding:3,resource:ao.view},{binding:4,resource:bloom.view},{binding:5,resource:dof.view},{binding:6,resource:motionBlur.view},{binding:7,resource:norm.view},{binding:8,resource:shafts.view},{binding:9,resource:emissive.view},{binding:10,resource:emissiveAccumA.view},{binding:11,resource:hdr.view},{binding:12,resource:this.environmentMapView ?? this.whiteTexture.view},{binding:13,resource:this.environmentSampler!}] });
   }
 
   private createSkyPipeline(): GPURenderPipeline {

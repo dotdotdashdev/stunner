@@ -102,19 +102,7 @@ export type LightShaftsConfig = {
   sampleCount: number;
   threshold: number;
 };
-export type ScreenSpaceReflectionsConfig = {
-  enabled: boolean;
-  experimentalEnabled: boolean;
-  stage: 0 | 1 | 2;
-  quality: 'low' | 'medium' | 'high';
-  maxSteps: number;
-  maxDistance: number;
-  thickness: number;
-  stride: number;
-  resolve: number;
-  roughnessCutoff: number;
-};
-export type ReflectionMode = 'none' | 'probe' | 'screenSpace';
+export type ReflectionMode = 'none' | 'probe';
 export type AntiAliasingMode = 'none' | 'fxaa' | 'smaa';
 export type AntiAliasingConfig = {
   mode: AntiAliasingMode;
@@ -131,9 +119,6 @@ export type PlanarReflectionsConfig = {
 };
 export type ReflectionsConfig = {
   mode: ReflectionMode;
-  // Legacy SSR config retained for backward-compatible settings import.
-  // Runtime now disables SSR and uses probe/planar reflections only.
-  screenSpaceReflections: ScreenSpaceReflectionsConfig;
   probe: ProbeReflectionsConfig;
   planar: PlanarReflectionsConfig;
   edgeFadeStart: number;
@@ -307,18 +292,6 @@ const ARTISTIC_BASE_CONFIG: Pick<
   },
   reflections: {
     mode: 'probe',
-    screenSpaceReflections: {
-      enabled: false,
-      experimentalEnabled: false,
-      stage: 0,
-      quality: 'high',
-      maxSteps: 14,
-      maxDistance: 0.3,
-      thickness: 0.026,
-      stride: 1.4,
-      resolve: 0.56,
-      roughnessCutoff: 0.58,
-    },
     probe: {
       enabled: true,
       maxProbeCount: 4,
