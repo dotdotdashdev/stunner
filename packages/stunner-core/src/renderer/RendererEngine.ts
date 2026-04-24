@@ -84,6 +84,18 @@ export class RendererEngine {
   private invalidationGeneration = 0;
   private lastRenderTargetInvalidationTimeMs = -Infinity;
   private deviceGeneration = 0;
+  /**
+   * Wall time for the most recent frame whose submitted GPU work has
+   * resolved. Updated asynchronously from `queue.onSubmittedWorkDone()`,
+   * so the value attached to a given frame's metrics lags by ~1 frame.
+   * Stays `0` until the first completion arrives.
+   */
+  private lastGpuFrameTimeMs = 0;
+  /**
+   * Generation token bumped on `dispose()` so a still-pending
+   * `onSubmittedWorkDone()` resolution from an old device is ignored.
+   */
+  private gpuTimingGeneration = 0;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -179,6 +191,11 @@ export class RendererEngine {
     // Bump the device generation so any in-flight device.lost promise
     // captured against the previous device is ignored when it resolves.
     this.deviceGeneration += 1;
+    // Also invalidate any pending onSubmittedWorkDone() probes from the
+    // old device so they cannot back-write into `lastGpuFrameTimeMs` after
+    // disposal.
+    this.gpuTimingGeneration += 1;
+    this.lastGpuFrameTimeMs = 0;
     this.gpu = null;
     this.webGpuPostGraph?.dispose();
     this.webGpuPostGraph = null;
@@ -322,10 +339,34 @@ export class RendererEngine {
     this.invokeBeforeFrameHook(hookContext);
     const passTimings = this.drawFrame(elapsedSeconds, deltaTimeMs);
     const frameTimeMs = performance.now() - frameStart;
+    // Issue a GPU-completion probe for the work just submitted by drawFrame.
+    // Resolution arrives one or more frames later; we stash the latest result
+    // in `lastGpuFrameTimeMs` so subsequent frames can read it. This is the
+    // only signal that survives GPU back-pressure: when CPU returns quickly
+    // but the queued work is several vsyncs deep, `gpuFrameTimeMs` grows
+    // while `frameIntervalMs` (rAF) stays at the display refresh rate.
+    const device = this.gpu?.device;
+    if (device) {
+      const submitTime = performance.now();
+      const generationAtSubmit = this.gpuTimingGeneration;
+      device.queue.onSubmittedWorkDone().then(
+        () => {
+          if (this.gpuTimingGeneration !== generationAtSubmit) {
+            return;
+          }
+          this.lastGpuFrameTimeMs = performance.now() - submitTime;
+        },
+        () => {
+          // Swallow rejection (device lost / disposed); a fresh probe will
+          // be issued on the next frame after recovery.
+        },
+      );
+    }
     this.metrics.addFrame({
       frameIndex: this.frameIndex,
       frameIntervalMs: deltaTimeMs,
       frameTimeMs,
+      gpuFrameTimeMs: this.lastGpuFrameTimeMs,
       passTimings,
     });
     this.invokeAfterFrameHook(hookContext, passTimings, frameTimeMs);

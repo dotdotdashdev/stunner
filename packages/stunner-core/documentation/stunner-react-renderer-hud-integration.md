@@ -38,7 +38,7 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 
 `RendererHud` requires:
 
-- `perfTelemetry`: `{ fps, frameIntervalMs, frameTimeMs, cpuUsagePercent, cpuMemoryMb, gpuUsagePercent, gpuMemoryMb, canvasWidthPx, canvasHeightPx }`.
+- `perfTelemetry`: `{ fps, presentedFps, frameIntervalMs, frameTimeMs, gpuFrameTimeMs, cpuUsagePercent, cpuMemoryMb, gpuUsagePercent, gpuMemoryMb, canvasWidthPx, canvasHeightPx }`. `fps` is the rAF tick rate; `presentedFps` is the GPU-bounded effective rate (`1000 / max(frameIntervalMs, gpuFrameTimeMs)`) and is what the FPS cell renders alongside the tick rate. `gpuFrameTimeMs` is sourced from `device.queue.onSubmittedWorkDone()` and is `0` until the first probe resolves.
 - `cameraTelemetry`: `{ location, forward }`.
 - `onRendererConfigChange(config)`: callback receiving live `RendererConfig` updates.
 
@@ -64,8 +64,10 @@ const App = () => {
     <RendererHud
       perfTelemetry={{
         fps: 0,
+        presentedFps: 0,
         frameIntervalMs: 0,
         frameTimeMs: 0,
+        gpuFrameTimeMs: 0,
         cpuUsagePercent: null,
         cpuMemoryMb: null,
         gpuUsagePercent: null,

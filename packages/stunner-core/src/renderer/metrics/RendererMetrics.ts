@@ -6,6 +6,15 @@ export type FrameMetrics = {
   frameIndex: number;
   frameIntervalMs: number;
   frameTimeMs: number;
+  /**
+   * GPU-side wall time for the most recently completed frame, measured by
+   * `device.queue.onSubmittedWorkDone()` between submit and resolve. Because
+   * the promise resolves one or more frames after the work is recorded, this
+   * value lags by ~1 frame and may be `0` until the first completion has
+   * resolved. Use to detect GPU back-pressure even when rAF reports a steady
+   * cadence (the "60 fps reported, 20 fps presented" case).
+   */
+  gpuFrameTimeMs: number;
   passTimings: RenderPassTiming[];
 };
 const DEFAULT_HISTORY_SIZE = 180;

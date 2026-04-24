@@ -35,9 +35,22 @@ export type CameraTelemetry = {
 };
 
 export type PerformanceTelemetry = {
+  /**
+   * Tick rate — how often `requestAnimationFrame` fires. Tracks the
+   * display refresh rate when the renderer is keeping up.
+   */
   fps: number;
+  /**
+   * Effective presented frame rate. Derived from the larger of the rAF
+   * interval and the GPU completion time, so when the GPU falls behind
+   * (back-pressure, thermal throttling) this drops below `fps` even though
+   * rAF is still firing at the panel cadence.
+   */
+  presentedFps: number;
   frameIntervalMs: number;
   frameTimeMs: number;
+  /** GPU wall time per frame from `queue.onSubmittedWorkDone()` (ms). `0` until the first probe resolves. */
+  gpuFrameTimeMs: number;
   cpuUsagePercent: number | null;
   cpuMemoryMb: number | null;
   gpuUsagePercent: number | null;
@@ -1201,8 +1214,8 @@ export const RendererHud = ({
 
       <dl>
         <div>
-          <dt>FPS</dt>
-          <dd>{perfTelemetry.fps.toFixed(1)}</dd>
+          <dt>FPS (Present / Tick)</dt>
+          <dd>{`${perfTelemetry.presentedFps.toFixed(1)} / ${perfTelemetry.fps.toFixed(1)}`}</dd>
         </div>
         <div>
           <dt>Resolution</dt>
