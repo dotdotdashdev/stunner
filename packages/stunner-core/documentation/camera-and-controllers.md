@@ -113,7 +113,11 @@ Quick picking pattern:
     `[fovMinDegrees, fovMaxDegrees]` (defaults `30…120`). The same
     ctrl-wheel gesture is fired by trackpad pinch-zoom on most
     browsers, so pinching also changes FOV.
-- `TouchController` — drag look and pinch zoom for touch devices.
+- `TouchController` — touch input for handheld devices.
+  - One finger drag rotates the camera (look).
+  - Two fingers pinch (distance change) dollies the camera along its forward vector.
+  - Two fingers pan (centroid translation) trucks/pedestals the camera along its right and up vectors so the world appears to follow the fingers (drag-content semantics: fingers right ⇒ world right ⇒ camera left).
+  - Pinch and pan are processed simultaneously each `touchmove`; both can be tuned with `rotationSpeed`, `zoomSpeed`, and `panSpeed` options (defaults `0.004`, `0.01`, `0.01`).
 - `DollyController` — filmic orbit + dolly + truck/pedestal around a focal `target`. Always tracks a target instead of strafing; left-button orbits, right-button trucks/pedestals, wheel dollies. Wire with `attach(canvas)` and call `update(camera)` once per frame; use `syncFromCamera(camera)` to seed orbit state from the current camera pose. Options: `target`, `distance`, `orbitSensitivity`, `panSensitivity`, `dollySensitivity`, `minDistance`, `maxDistance`.
 
 ## Timeline playback
