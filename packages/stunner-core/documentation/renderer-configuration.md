@@ -38,6 +38,7 @@ Preset behavior note:
 - `environment`
 - `globalIllumination`
 - `visibility`
+- `performance`
 
 Schema notes:
 
@@ -63,6 +64,15 @@ Schema notes:
 Runtime behavior notes:
 
 - `antiAliasing.mode` controls final post AA. The scene pass always runs single-sample.
+
+## Performance config
+
+`RendererConfig.performance` controls the renderer's frame scheduler. See `performance-controls.md` for the full discussion; in brief:
+
+- `vsync` (`boolean`, default `true`) — when `true`, frames are scheduled via `requestAnimationFrame` and aligned to the display's vertical sync. When `false`, frames are scheduled via a `MessageChannel` microtask hop (no vsync alignment), useful for benchmarking.
+- `targetFps` (`number`, default `240`, range `[5, 240]`, integer step) — upper bound on rendered frames per second. Ticks that fire sooner than `1000 / targetFps` ms after the previous render are skipped; the engine accumulates the elapsed time and passes the larger `deltaTimeMs` into the next rendered frame so animation, camera interpolation, and simulation step in proportion to the rendered cadence.
+
+The defaults (`{ vsync: true, targetFps: 240 }`) are identical across every preset (`low`, `medium`, `high`, `ultra`); a 240 FPS cap is effectively transparent on the common 60/120/144/165 Hz panels.
 
 ## Shadow config notes
 

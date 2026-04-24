@@ -177,6 +177,7 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   envFogB: { min: 0, max: 1, step: 0.001 },
   frustumPadding: { min: 1, max: 3, step: 0.01 },
   antiAliasingModeIndex: { min: 0, max: ANTI_ALIASING_MODES.length - 1, step: 1 },
+  performanceTargetFps: { min: 5, max: 240, step: 1 },
 };
 
 const clamp = (value: number, min: number, max: number): number => {
@@ -709,6 +710,8 @@ export const RendererHud = ({
       'env-fog-b': { path: ['environment', 'horizonFogColor'], value: panelSettings.environment.horizonFogColor },
       'frustum-padding': { path: ['visibility', 'frustumCullingPadding'], value: panelSettings.visibility.frustumCullingPadding },
       'anti-aliasing-mode': { path: ['antiAliasing', 'mode'], value: panelSettings.antiAliasing.mode },
+      'performance-target-fps': { path: ['performance', 'targetFps'], value: panelSettings.performance.targetFps },
+      'performance-vsync': { path: ['performance', 'vsync'], value: panelSettings.performance.vsync },
     };
     const mapped = pathById[id];
     if (mapped) {
@@ -875,6 +878,10 @@ export const RendererHud = ({
         visibility: {
           ...baseSettings.visibility,
           ...parsed.panelSettings?.visibility,
+        },
+        performance: {
+          ...baseSettings.performance,
+          ...parsed.panelSettings?.performance,
         },
       };
       });
@@ -1090,6 +1097,10 @@ export const RendererHud = ({
         ],
       },
       visibility: panelSettings.visibility,
+      performance: {
+        vsync: Boolean(panelSettings.performance.vsync),
+        targetFps: clampInt(panelSettings.performance.targetFps, 5, 240),
+      },
     });
   }, [debugView, panelSettings]);
 
@@ -1188,6 +1199,9 @@ export const RendererHud = ({
         return;
       case 'Motion Blur':
         await exportPanelSettingsPath(['motionBlur'], panelSettings.motionBlur, 'motion-blur');
+        return;
+      case 'Performance':
+        await exportPanelSettingsPath(['performance'], panelSettings.performance, 'performance');
         return;
       case 'Reflections':
         await exportPanelSettingsPath(['reflections'], panelSettings.reflections, 'reflections');
@@ -1741,6 +1755,39 @@ export const RendererHud = ({
             <ExportableSliderControl onExportSlider={exportSliderById} id="motion-blur-shutter" label="Shutter Angle" value={panelSettings.motionBlur.shutterAngle} bounds={sliderBounds.motionBlurShutterAngle} onBoundsChange={(side, value) => setBoundsValue('motionBlurShutterAngle', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, shutterAngle: Math.max(0, value) } }))} />
             <ExportableSliderControl onExportSlider={exportSliderById} id="motion-blur-samples" label="Sample Count" value={panelSettings.motionBlur.sampleCount} bounds={sliderBounds.motionBlurSampleCount} onBoundsChange={(side, value) => setBoundsValue('motionBlurSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, sampleCount: Math.max(1, Math.round(value)) } }))} />
           </fieldset>
+        </div>
+      </details>
+
+      <details className="hud-disclosure">
+        <DisclosureSummary label="Performance" onExport={() => { void exportDisclosure('Performance'); }} />
+        <div className="disclosure-content">
+          <label className="checkbox-row">
+            <input
+              name="hud-toggle"
+              type="checkbox"
+              checked={panelSettings.performance.vsync}
+              onChange={(event) => updatePanelSettings((current) => ({
+                ...current,
+                performance: { ...current.performance, vsync: event.target.checked },
+              }))}
+            />
+            <span>V-Sync</span>
+          </label>
+          <ExportableSliderControl
+            onExportSlider={exportSliderById}
+            id="performance-target-fps"
+            label="Target FPS"
+            value={panelSettings.performance.targetFps}
+            bounds={sliderBounds.performanceTargetFps}
+            onBoundsChange={(side, value) => setBoundsValue('performanceTargetFps', side, value)}
+            onValueChange={(value) => updatePanelSettings((current) => ({
+              ...current,
+              performance: {
+                ...current.performance,
+                targetFps: clampInt(value, 5, 240),
+              },
+            }))}
+          />
         </div>
       </details>
 

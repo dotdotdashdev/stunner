@@ -176,6 +176,25 @@ export type VisibilityConfig = {
   frustumCullingEnabled: boolean;
   frustumCullingPadding: number;
 };
+export type PerformanceConfig = {
+  /**
+   * When `true` the renderer schedules each frame via `requestAnimationFrame`,
+   * which is intrinsically aligned to the display's vertical-sync interval.
+   * When `false` the engine schedules frames as fast as the runtime allows
+   * (using a `MessageChannel`-based microtask hop) so the only ceiling is
+   * `targetFps`. Disabling vsync increases CPU/GPU load and can introduce
+   * tearing; it is primarily useful for performance benchmarking.
+   */
+  vsync: boolean;
+  /**
+   * Upper bound on rendered frames per second. Frames that arrive sooner
+   * than `1000 / targetFps` after the previous render are skipped (the
+   * loop reschedules itself without recording the frame, so animation,
+   * camera interpolation, and simulation see the larger combined delta on
+   * the next render). Range `[5, 240]`.
+   */
+  targetFps: number;
+};
 export type RendererConfig = {
   preset: QualityPreset;
   clustered: ClusteredConfig;
@@ -193,6 +212,7 @@ export type RendererConfig = {
   environment: EnvironmentConfig;
   globalIllumination: GlobalIlluminationConfig;
   visibility: VisibilityConfig;
+  performance: PerformanceConfig;
 };
 type DeepPartial<T> = {
   [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K];
@@ -218,6 +238,17 @@ const SHADOW_TUNING_DEFAULTS: Pick<
   spotShadowSoftness: 0.7,
   areaShadowStrength: 1.0,
   areaShadowSoftness: 0.7,
+};
+
+/**
+ * Performance defaults are identical across presets: vsync on (browser
+ * standard rAF cadence) and a soft cap of 240 FPS that exceeds every
+ * common display refresh, so the cap is effectively transparent unless
+ * a user dials it down to throttle work intentionally.
+ */
+const PERFORMANCE_DEFAULTS: PerformanceConfig = {
+  vsync: true,
+  targetFps: 240,
 };
 
 const ARTISTIC_BASE_CONFIG: Pick<
@@ -390,6 +421,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       frustumCullingEnabled: false,
       frustumCullingPadding: 1.12,
     },
+    performance: { ...PERFORMANCE_DEFAULTS },
   },
   medium: {
     preset: 'medium',
@@ -456,6 +488,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       frustumCullingEnabled: false,
       frustumCullingPadding: 1.12,
     },
+    performance: { ...PERFORMANCE_DEFAULTS },
   },
   high: {
     preset: 'high',
@@ -522,6 +555,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       frustumCullingEnabled: false,
       frustumCullingPadding: 1.12,
     },
+    performance: { ...PERFORMANCE_DEFAULTS },
   },
   ultra: {
     preset: 'ultra',
@@ -588,6 +622,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       frustumCullingEnabled: false,
       frustumCullingPadding: 1.12,
     },
+    performance: { ...PERFORMANCE_DEFAULTS },
   },
 };
 const deepMerge = <T>(base: T, patch: DeepPartial<T>): T => {

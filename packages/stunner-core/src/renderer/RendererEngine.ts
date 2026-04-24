@@ -77,7 +77,7 @@ export class RendererEngine {
   private readonly metrics = new RendererMetricsStore();
   private scene: RenderScene | null = null;
   private webGpuPostGraph: WebGpuPostGraph | null = null;
-  private lastTimestamp = 0;
+  private lastRenderedTimestamp = 0;
   private readonly options: RendererEngineOptions;
   private readonly frameHooks: RendererFrameHooks;
   private lastWebGpuInitFailureReason: string | null = null;
@@ -96,6 +96,27 @@ export class RendererEngine {
    * `onSubmittedWorkDone()` resolution from an old device is ignored.
    */
   private gpuTimingGeneration = 0;
+  /**
+   * Timestamp of the most recent frame that was actually rendered (vs.
+   * a tick that was skipped to honour the `targetFps` cap). Used so the
+   * `deltaTimeMs` passed to interpolation/animation reflects the gap
+   * between displayed frames, not the gap between scheduler ticks.
+   */
+  /**
+   * `MessageChannel` port used to schedule the next frame when vsync is
+   * disabled. `postMessage` queues a microtask-adjacent callback that
+   * runs on the next event-loop turn, giving an "as fast as the runtime
+   * will allow" cadence without throttling by `requestAnimationFrame`'s
+   * vblank alignment. Created lazily on first vsync-off frame.
+   */
+  private uncappedScheduler: MessageChannel | null = null;
+  /**
+   * Token incremented on every scheduler dispatch. Each scheduled
+   * callback captures the value at the time it was queued and aborts if
+   * the token has since advanced (e.g. dispose, vsync mode change). This
+   * prevents two parallel loops when the user toggles vsync mid-flight.
+   */
+  private scheduleGeneration = 0;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -153,7 +174,7 @@ export class RendererEngine {
 
     this.running = true;
     this.startTime = performance.now();
-    this.lastTimestamp = this.startTime;
+    this.lastRenderedTimestamp = this.startTime;
     this.frameIndex = 0;
     this.observeResize();
     this.resize();
@@ -176,13 +197,23 @@ export class RendererEngine {
         this.webGpuPostGraph.setScene(this.scene);
       }
     }
-    this.animationFrameId = requestAnimationFrame(this.loop);
+    this.scheduleNextFrame();
   }
   dispose(): void {
     this.running = false;
     if (this.animationFrameId !== 0) {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = 0;
+    }
+    // Bump scheduler generation so any in-flight MessageChannel callback
+    // queued for an uncapped frame is dropped instead of running against
+    // a disposed engine.
+    this.scheduleGeneration += 1;
+    if (this.uncappedScheduler) {
+      this.uncappedScheduler.port1.onmessage = null;
+      this.uncappedScheduler.port1.close();
+      this.uncappedScheduler.port2.close();
+      this.uncappedScheduler = null;
     }
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
@@ -316,9 +347,32 @@ export class RendererEngine {
     if (!this.running) {
       return;
     }
+    // Honour the targetFps cap by skipping any tick that fires sooner
+    // than the configured frame interval. This is what makes a 30 fps
+    // cap actually run at 30 fps on a 144 Hz display: the rAF tick still
+    // arrives every ~6.94 ms, but only every 4th-5th tick crosses the
+    // 33.3 ms threshold and is allowed to record/render. Skipped ticks
+    // reschedule themselves and contribute their elapsed time to the
+    // next render's `deltaTimeMs`, so animation, camera easing, and
+    // simulation step in proportion to the rendered cadence rather than
+    // the scheduler cadence.
+    const performanceCfg = this.config.performance;
+    const targetFps = performanceCfg
+      ? Math.max(1, Math.min(240, performanceCfg.targetFps))
+      : 240;
+    // Subtract a half-millisecond tolerance so a tick that lands a hair
+    // before the budget edge is still allowed through; otherwise a 60
+    // fps cap on a 60 Hz display would drop every other frame from rAF
+    // jitter alone.
+    const targetIntervalMs = 1000 / targetFps - 0.5;
+    const sinceLastRender = timestamp - this.lastRenderedTimestamp;
+    if (sinceLastRender < targetIntervalMs) {
+      this.scheduleNextFrame();
+      return;
+    }
     const frameStart = performance.now();
-    const deltaTimeMs = Math.max(0, timestamp - this.lastTimestamp);
-    this.lastTimestamp = timestamp;
+    const deltaTimeMs = Math.max(0, sinceLastRender);
+    this.lastRenderedTimestamp = timestamp;
     const elapsedSeconds = (timestamp - this.startTime) / 1000;
     // Advance camera display\u2192target interpolation exactly once per frame
     // using the rAF-paced delta. Without this the camera would self-tick
@@ -371,8 +425,44 @@ export class RendererEngine {
     });
     this.invokeAfterFrameHook(hookContext, passTimings, frameTimeMs);
     this.frameIndex += 1;
-    this.animationFrameId = requestAnimationFrame(this.loop);
+    this.scheduleNextFrame();
   };
+
+  /**
+   * Schedule the next call to `loop`. Honours the live `vsync` config:
+   * `requestAnimationFrame` when on (frames aligned to the display's
+   * vblank), a `MessageChannel` microtask hop when off (frames as fast
+   * as the runtime will allow, capped only by `targetFps`).
+   *
+   * The scheduler picks up config changes immediately \u2014 flipping vsync
+   * on the next frame swaps the dispatch path. A generation token guards
+   * against the previous scheduler still firing into the new mode and
+   * producing two concurrent loops.
+   */
+  private scheduleNextFrame(): void {
+    if (!this.running) {
+      return;
+    }
+    this.scheduleGeneration += 1;
+    const generationAtSchedule = this.scheduleGeneration;
+    const useVsync = this.config.performance ? this.config.performance.vsync : true;
+    if (useVsync) {
+      this.animationFrameId = requestAnimationFrame((timestamp) => {
+        if (this.scheduleGeneration !== generationAtSchedule) return;
+        this.loop(timestamp);
+      });
+      return;
+    }
+    if (!this.uncappedScheduler) {
+      this.uncappedScheduler = new MessageChannel();
+    }
+    const channel = this.uncappedScheduler;
+    channel.port1.onmessage = () => {
+      if (this.scheduleGeneration !== generationAtSchedule) return;
+      this.loop(performance.now());
+    };
+    channel.port2.postMessage(null);
+  }
 
   private invokeBeforeFrameHook(context: RendererFrameHookContext): void {
     if (!this.frameHooks.beforeFrame) {

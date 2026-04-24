@@ -117,6 +117,7 @@ If the file is missing, the HUD keeps default settings.
 - `Lights` is a standalone disclosure section (separate from `Clustering`).
 - `Anti-Aliasing` is a standalone top-level disclosure.
   - `Mode` controls global AA (`none`, `fxaa`, `smaa`).
+- `Performance` is a standalone top-level disclosure (alphabetical between `Motion Blur` and `Reflections`). Contains a `V-Sync` checkbox bound to `panelSettings.performance.vsync` and a `Target FPS` slider bound to `panelSettings.performance.targetFps` (range `[5, 240]`, integer step). See `performance-controls.md`.
 - The HUD exposes a unified `Reflections` section with an `Enabled` checkbox that toggles between `none` and `probe` reflection paths, plus nested probe/planar controls.
 - The top-level metric block shows FPS, resolution, and per-processor usage/memory rows (`CPU Usage / Memory` and `GPU Usage / Memory`). Camera
   position and forward are not shown there \u2014 they live inside the

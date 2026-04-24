@@ -12,6 +12,7 @@ import {
   type GlobalIlluminationConfig,
   type LightBudgetConfig,
   type MotionBlurConfig,
+  type PerformanceConfig,
   type ReflectionsConfig,
   type ShadowConfig,
   type VisibilityConfig,
@@ -63,6 +64,7 @@ export type PanelSettings = {
   environment: EnvironmentConfig;
   globalIllumination: GlobalIlluminationConfig;
   visibility: VisibilityConfig;
+  performance: PerformanceConfig;
 };
 
 export type SettingsPayload = {
@@ -164,6 +166,9 @@ export const createDefaultPanelSettings = (): PanelSettings => {
     },
     visibility: {
       ...base.visibility,
+    },
+    performance: {
+      ...base.performance,
     },
   };
 };
