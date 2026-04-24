@@ -132,6 +132,9 @@ export class RendererEngine {
   }
   updateConfig(config: RendererConfig): void {
     this.config = config;
+    if (this.webGpuPostGraph) {
+      this.webGpuPostGraph.applyLodConfig(config.performance.lod);
+    }
   }
   setScene(scene: RenderScene): void {
     this.scene = scene;
@@ -148,6 +151,18 @@ export class RendererEngine {
   getDynamicGpuMemoryUsageBytes(): number | null {
     if (this.webGpuPostGraph) {
       return this.webGpuPostGraph.getDynamicGpuMemoryUsageBytes();
+    }
+    return null;
+  }
+  /**
+   * Compressed texture families the active GPUDevice exposes. Returns
+   * `null` until the renderer has booted (`start()` has resolved). Used
+   * by the HUD to populate the "device supports …" hint next to the
+   * texture-compression toggles.
+   */
+  getSupportedCompressedTextureFamilies(): readonly import('./config/RendererConfig').CompressedTextureFamily[] | null {
+    if (this.webGpuPostGraph) {
+      return this.webGpuPostGraph.getSupportedCompressedTextureFamilies();
     }
     return null;
   }
@@ -190,6 +205,7 @@ export class RendererEngine {
           stageFailurePolicy: this.options.webGpuStageFailurePolicy,
           stageCpuBudgetMs: this.options.webGpuStageCpuBudgetMs,
           warnOnExternalLayoutMismatch: this.options.webGpuWarnOnExternalLayoutMismatch,
+          lod: this.config.performance.lod,
         },
       );
       this.webGpuPostGraph.resize(this.canvas.width, this.canvas.height);

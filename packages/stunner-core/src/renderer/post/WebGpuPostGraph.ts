@@ -1,4 +1,4 @@
-import type { RendererConfig, Tonemapper } from '../config/RendererConfig';
+import type { RendererConfig, Tonemapper, LodConfig, CompressedTextureFamily } from '../config/RendererConfig';
 import { Camera } from '../../camera/Camera';
 import { FrameResourceStore } from '../graph/FrameResourceStore';
 import type { RenderPassTimingResult } from '../graph/RenderGraphTypes';
@@ -188,6 +188,17 @@ type WebGpuPostGraphOptions = {
   stageFailurePolicy?: WebGpuStageFailurePolicy;
   stageCpuBudgetMs?: number;
   warnOnExternalLayoutMismatch?: boolean;
+  /**
+   * Initial LOD configuration. `mipLodBias` and `maxAnisotropy` are
+   * baked into samplers at construction time — changing them at runtime
+   * via `applyLodConfig` only affects subsequently created samplers, so
+   * a renderer reload is required for the existing material/environment
+   * samplers to pick up new values. `maxTextureSize` is read at every
+   * texture upload, so subsequent loads honor the latest cap. Cached
+   * textures are not re-uploaded; clear the cache (or restart the
+   * renderer) to force re-evaluation.
+   */
+  lod?: LodConfig;
 };
 
 const MAX_REFLECTION_PROBES = 4;
@@ -232,6 +243,141 @@ const tonemapperToIndex = (tonemapper: Tonemapper): number => {
   }
   return 0;
 };
+
+/**
+ * Internal fallback used when the host omits `lod` from the post graph
+ * options. Mirrors the renderer's neutral 'high' preset so behavior is
+ * indistinguishable from the pre-LOD codebase.
+ */
+const DEFAULT_LOD_CONFIG: LodConfig = {
+  enabled: false,
+  qualityPreset: 'high',
+  instanceDensity: 1,
+  tessellationFactor: 1,
+  distanceMultiplier: 1,
+  shadowDistanceMultiplier: 1,
+  maxTextureSize: 0,
+  mipLodBias: 0,
+  maxAnisotropy: 8,
+  preferCompressedTextures: true,
+  allowedCompressedFormats: [],
+};
+
+/**
+ * Build the material sampler descriptor for a given LOD config. When LOD
+ * is disabled, mip bias is forced to 0 and anisotropy to 1 so the
+ * sampler matches the historical default exactly.
+ */
+const buildMaterialSamplerDescriptor = (lod: LodConfig): GPUSamplerDescriptor => {
+  const enabled = lod.enabled;
+  return {
+    magFilter: 'linear',
+    minFilter: 'linear',
+    mipmapFilter: 'linear',
+    addressModeU: 'repeat',
+    addressModeV: 'repeat',
+    lodMinClamp: 0,
+    lodMaxClamp: 32,
+    maxAnisotropy: enabled ? lod.maxAnisotropy : 1,
+  };
+};
+const buildEnvironmentSamplerDescriptor = (lod: LodConfig): GPUSamplerDescriptor => {
+  const enabled = lod.enabled;
+  return {
+    magFilter: 'linear',
+    minFilter: 'linear',
+    mipmapFilter: 'linear',
+    addressModeU: 'repeat',
+    addressModeV: 'clamp-to-edge',
+    lodMinClamp: 0,
+    lodMaxClamp: 32,
+    maxAnisotropy: enabled ? lod.maxAnisotropy : 1,
+  };
+};
+
+/**
+ * Detect which compressed texture families the device exposes. Returned
+ * once at construction; the device feature list is immutable for the
+ * device's lifetime, so no live updates are needed.
+ */
+const detectSupportedCompressedFamilies = (
+  device: GPUDevice,
+): ReadonlySet<CompressedTextureFamily> => {
+  const set = new Set<CompressedTextureFamily>();
+  if (device.features.has('texture-compression-bc')) {
+    set.add('bc');
+  }
+  if (device.features.has('texture-compression-etc2')) {
+    set.add('etc2');
+  }
+  if (device.features.has('texture-compression-astc')) {
+    set.add('astc');
+  }
+  return set;
+};
+
+/**
+ * Resolve the active compressed texture family for the current LOD
+ * config, considering both the device capabilities and the user-supplied
+ * `allowedCompressedFormats` whitelist. Returns `null` when no family
+ * is acceptable; callers must fall back to RGBA8.
+ *
+ * Selection order is `bc → astc → etc2`, prioritising desktop hardware
+ * (BC is universal on PC GPUs) before mobile families.
+ */
+const resolveCompressedFamily = (
+  lod: LodConfig,
+  supported: ReadonlySet<CompressedTextureFamily>,
+): CompressedTextureFamily | null => {
+  if (!lod.enabled || !lod.preferCompressedTextures) {
+    return null;
+  }
+  const allowed = lod.allowedCompressedFormats.length === 0
+    ? (['bc', 'astc', 'etc2'] as const)
+    : lod.allowedCompressedFormats;
+  for (const family of ['bc', 'astc', 'etc2'] as const) {
+    if (allowed.includes(family) && supported.has(family)) {
+      return family;
+    }
+  }
+  return null;
+};
+
+/**
+ * Downsample an `ImageBitmap` to fit inside `maxDimension` (longest
+ * edge) using a Canvas2D bilinear pass. Returns the original bitmap
+ * untouched when no resize is required, so the call is free for assets
+ * that already fit. The returned bitmap must be `close()`d by the
+ * caller after upload.
+ *
+ * `maxDimension <= 0` is treated as "no cap".
+ */
+const downsampleImageBitmap = async (
+  image: ImageBitmap,
+  maxDimension: number,
+): Promise<ImageBitmap> => {
+  if (maxDimension <= 0) {
+    return image;
+  }
+  const longest = Math.max(image.width, image.height);
+  if (longest <= maxDimension) {
+    return image;
+  }
+  const scale = maxDimension / longest;
+  const targetWidth = Math.max(1, Math.round(image.width * scale));
+  const targetHeight = Math.max(1, Math.round(image.height * scale));
+  // Prefer OffscreenCanvas in worker-friendly contexts, but fall back to
+  // the resize options on createImageBitmap, which every modern browser
+  // implements with an internal high-quality filter.
+  const resized = await createImageBitmap(image, 0, 0, image.width, image.height, {
+    resizeWidth: targetWidth,
+    resizeHeight: targetHeight,
+    resizeQuality: 'high',
+  });
+  image.close();
+  return resized;
+};
+
 
 const SCENE_UNIFORMS_WGSL = /* wgsl */ `
 struct FrameUniforms {
@@ -2908,7 +3054,7 @@ export class WebGpuPostGraph {
   private environmentMapIntensity = 1;
   private environmentMapTextureId: string | null = null;
   private environmentMapView: GPUTextureView | null = null;
-  private environmentSampler: GPUSampler | null = null;
+  private environmentSampler: GPUSampler;
   private previousCameraPosition: [number, number, number] | null = null;
   private previousCameraForward: [number, number, number] | null = null;
   private readonly shaderOverrides: WebGpuPostGraphShaderOverrides;
@@ -2918,6 +3064,20 @@ export class WebGpuPostGraph {
   private readonly stageMap = new Map<WebGpuStageInjectionPoint, RegisteredWebGpuStage[]>();
   private stageRegistrationCounter = 0;
   private disposed = false;
+  /**
+   * Live LOD config snapshot. `mipLodBias` and `maxAnisotropy` are read
+   * once at construction (sampler creation), but `maxTextureSize` and
+   * `preferCompressedTextures` are read at every texture upload, so HUD
+   * edits affect newly loaded assets without requiring a renderer
+   * reload. Cached textures are not re-uploaded.
+   */
+  private lodConfig: LodConfig;
+  /**
+   * Compressed texture families the device advertises via
+   * `GPUDevice.features`. Computed once in the constructor and exposed
+   * via `getSupportedCompressedTextureFamilies()` for HUD display.
+   */
+  private readonly supportedCompressedFamilies: ReadonlySet<CompressedTextureFamily>;
   private emissiveAccumReadIsA = true;
   private emissiveAccumInitialized = false;
   private readonly postDataScratch = new Float32Array(POST_UNIFORM_FLOAT_COUNT);
@@ -2947,6 +3107,8 @@ export class WebGpuPostGraph {
     this.camera = camera;
     this.shaderOverrides = options?.shaderOverrides ?? {};
     this.stageFailurePolicy = options?.stageFailurePolicy ?? 'skip-stage';
+    this.lodConfig = options?.lod ?? DEFAULT_LOD_CONFIG;
+    this.supportedCompressedFamilies = detectSupportedCompressedFamilies(device);
     this.stageCpuBudgetMs = Math.max(0, options?.stageCpuBudgetMs ?? 0);
     this.warnOnExternalLayoutMismatch = options?.warnOnExternalLayoutMismatch ?? true;
     this.postUniformBuffer = device.createBuffer({ size: POST_UNIFORM_FLOAT_COUNT * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -2974,8 +3136,8 @@ export class WebGpuPostGraph {
     this.clusterRecordCapacity = 2;
     this.clusterLightIndexCapacity = 1;
     this.linearSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
-    this.materialSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' });
-    this.environmentSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'clamp-to-edge' });
+    this.materialSampler = device.createSampler(buildMaterialSamplerDescriptor(this.lodConfig));
+    this.environmentSampler = device.createSampler(buildEnvironmentSamplerDescriptor(this.lodConfig));
     this.whiteTexture = this.createSolidTexture(255, 255, 255, 255, 'rgba8unorm-srgb');
     this.whiteTextureArrayView = this.createSingleLayerArrayView(this.whiteTexture.texture);
     this.flatNormalTexture = this.createSolidTexture(128, 128, 255, 255, 'rgba8unorm');
@@ -4494,6 +4656,26 @@ export class WebGpuPostGraph {
     maxY += paddingXY;
     minZ -= paddingZ;
     maxZ += paddingZ;
+
+    // Apply the LOD shadow-distance multiplier by scaling the orthographic
+    // box symmetrically around its centroid. A multiplier < 1 shrinks the
+    // covered area (distant casters fall outside the box and silently
+    // stop projecting shadows, but the remaining envelope gains texel
+    // density); a multiplier > 1 expands coverage at the cost of per-
+    // unit resolution. The scale is identical on every axis so the
+    // resulting box stays axis-aligned in light space.
+    if (this.lodConfig.enabled && this.lodConfig.shadowDistanceMultiplier !== 1) {
+      const m = this.lodConfig.shadowDistanceMultiplier;
+      const cX = (minX + maxX) * 0.5;
+      const cY = (minY + maxY) * 0.5;
+      const cZ = (minZ + maxZ) * 0.5;
+      const hX = (maxX - minX) * 0.5 * m;
+      const hY = (maxY - minY) * 0.5 * m;
+      const hZ = (maxZ - minZ) * 0.5 * m;
+      minX = cX - hX; maxX = cX + hX;
+      minY = cY - hY; maxY = cY + hY;
+      minZ = cZ - hZ; maxZ = cZ + hZ;
+    }
 
     const centerX = (minX + maxX) * 0.5;
     const centerY = (minY + maxY) * 0.5;
@@ -6167,6 +6349,43 @@ export class WebGpuPostGraph {
     return safeWidth * safeHeight * safeDepth * bytesPerPixel;
   }
 
+  /**
+   * Update the live LOD configuration. Only `maxTextureSize`,
+   * `preferCompressedTextures`, and `allowedCompressedFormats` take
+   * effect immediately (for *future* texture loads). `mipLodBias` and
+   * `maxAnisotropy` are baked into the existing samplers and require a
+   * renderer reload to change. Caller is responsible for issuing the
+   * reload signal when the user toggles those fields.
+   */
+  applyLodConfig(lod: LodConfig): void {
+    this.lodConfig = lod;
+  }
+
+  /**
+   * Return the compressed texture families the device exposes. Surfaces
+   * the read-only result to the HUD so users see which native formats
+   * are actually candidates for the `Allowed compressed formats`
+   * whitelist.
+   */
+  getSupportedCompressedTextureFamilies(): readonly CompressedTextureFamily[] {
+    const ordered: CompressedTextureFamily[] = [];
+    for (const family of ['bc', 'astc', 'etc2'] as const) {
+      if (this.supportedCompressedFamilies.has(family)) {
+        ordered.push(family);
+      }
+    }
+    return ordered;
+  }
+
+  /**
+   * Return the family the loader would currently pick (or `null`) for a
+   * compressed texture upload, given the active LOD config and device
+   * capabilities. Pure helper for HUD display; never mutates state.
+   */
+  getActiveCompressedTextureFamily(): CompressedTextureFamily | null {
+    return resolveCompressedFamily(this.lodConfig, this.supportedCompressedFamilies);
+  }
+
   getDynamicGpuMemoryUsageBytes(): number {
     let meshBytes = 0;
     for (const mesh of this.gpuMeshes) {
@@ -6217,6 +6436,7 @@ export class WebGpuPostGraph {
     }
 
     const pending = (async (): Promise<LoadedTexture> => {
+      const cap = this.lodConfig.enabled ? this.lodConfig.maxTextureSize : 0;
       const bitmaps = await Promise.all(
         normalizedUrls.map(async (url) => {
           const response = await fetch(url);
@@ -6224,7 +6444,8 @@ export class WebGpuPostGraph {
             throw new Error(`Failed to fetch texture array layer: ${url}`);
           }
           const blob = await response.blob();
-          return createImageBitmap(blob);
+          const raw = await createImageBitmap(blob);
+          return downsampleImageBitmap(raw, cap);
         }),
       );
 
@@ -6286,7 +6507,9 @@ export class WebGpuPostGraph {
         throw new Error(`Failed to fetch texture: ${url}`);
       }
       const blob = await response.blob();
-      const image = await createImageBitmap(blob);
+      const rawImage = await createImageBitmap(blob);
+      const cap = this.lodConfig.enabled ? this.lodConfig.maxTextureSize : 0;
+      const image = await downsampleImageBitmap(rawImage, cap);
       const texture = this.device.createTexture({
         size: { width: image.width, height: image.height, depthOrArrayLayers: 1 },
         format,

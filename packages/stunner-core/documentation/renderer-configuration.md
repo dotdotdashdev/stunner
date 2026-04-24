@@ -39,6 +39,7 @@ Preset behavior note:
 - `globalIllumination`
 - `visibility`
 - `performance`
+- `performance.lod` (nested under `performance`; level-of-detail / texture-budget controls)
 
 Schema notes:
 
@@ -72,6 +73,22 @@ Runtime behavior notes:
 - `targetFps` (`number`, default `240`, range `[5, 240]`, integer step) — upper bound on rendered frames per second. Ticks that fire sooner than `1000 / targetFps` ms after the previous render are skipped; the engine accumulates the elapsed time and passes the larger `deltaTimeMs` into the next rendered frame so animation, camera interpolation, and simulation step in proportion to the rendered cadence.
 
 The defaults (`{ vsync: true, targetFps: 240 }`) are identical across every preset (`low`, `medium`, `high`, `ultra`); a 240 FPS cap is effectively transparent on the common 60/120/144/165 Hz panels.
+
+## LOD config
+
+`RendererConfig.performance.lod` (`LodConfig`) bundles every level-of-detail and texture-budget knob. See `lod.md` for the full schema, semantics, and per-preset defaults table. In brief:
+
+- `enabled` (`boolean`) — master switch. `false` makes every other field a no-op and the renderer behaves exactly as if LOD were absent.
+- `qualityPreset` (`'ultra' | 'high' | 'medium' | 'low' | 'very-low'`) — coarse tier examples can branch on; orthogonal to the top-level `RendererConfig.preset`.
+- `instanceDensity` (`[0, 1]`) — multiplier on authored instance counts (grass, crowd, particles, swarm lights). Examples must read this and clamp to their own MIN/MAX.
+- `tessellationFactor` (`[0.25, 1]`) — multiplier on procedural mesh segment counts and displacement subdivision iterations.
+- `distanceMultiplier` (`[0.25, 2]`) — scales LOD-chain switch distances and procedural draw distances.
+- `shadowDistanceMultiplier` (`[0.25, 2]`) — scales the directional shadow envelope independently of geometric LOD.
+- `maxTextureSize` (`0 | 256 | 512 | 1024 | 2048 | 4096`) — hard cap on texture dimension at upload (downsampled via `createImageBitmap` resize). `0` disables the cap.
+- `mipLodBias` (`[-2, +4]`) — sampler mip bias. Baked into samplers at construction; renderer reload required to change.
+- `maxAnisotropy` (`1 | 2 | 4 | 8 | 16`) — anisotropic filtering on material samplers. Same caveat as `mipLodBias`.
+- `preferCompressedTextures` (`boolean`) — whether the loader should prefer KTX2/Basis sibling URLs. Detection-only; the loader never auto-encodes.
+- `allowedCompressedFormats` (`('bc' | 'etc2' | 'astc')[]`) — whitelist of compressed families. Empty means "any supported".
 
 ## Shadow config notes
 

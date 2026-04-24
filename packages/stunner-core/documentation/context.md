@@ -26,6 +26,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/quality-matrix.md`
 	- `packages/stunner-core/documentation/failover-policy.md`
 	- `packages/stunner-core/documentation/performance-controls.md`
+	- `packages/stunner-core/documentation/lod.md`
 - Frame pipeline and post stack:
 	- `packages/stunner-core/documentation/webgpu-production-frame-pipeline.md`
 	- `packages/stunner-core/documentation/render-graph.md`

@@ -41,6 +41,37 @@ export type SceneMeshInstance = {
    * When absent, identity is assumed.
    */
   transform?: Mat4;
+  /**
+   * Optional discrete level-of-detail chain. Entries must be sorted by
+   * ascending `distance`; the renderer picks the highest-indexed entry
+   * whose `distance` is still less than the camera-to-instance distance,
+   * scaled by `RendererConfig.performance.lod.distanceMultiplier`.
+   *
+   * When omitted, the primary `geometry` is always used. Switch distances
+   * are world units. The selection helper lives in
+   * `renderer/mesh/LodSelection.ts`.
+   */
+  lod?: LodChainEntry[];
+  /**
+   * Optional distance at which the instance begins fading toward fully
+   * transparent. Below `fadeStart` the instance renders at full opacity;
+   * between `fadeStart` and `fadeEnd` opacity decays linearly; beyond
+   * `fadeEnd` the instance is culled. Both values are world units and are
+   * scaled by `lod.distanceMultiplier`.
+   */
+  fadeStart?: number;
+  fadeEnd?: number;
+};
+
+/**
+ * Discrete LOD-chain entry. `distance` is the world-unit camera distance
+ * at which `geometry` becomes the active LOD. Pair with progressively
+ * lower-detail geometries to swap in cheaper meshes as the camera pulls
+ * back; the cheapest entry should sit at the largest distance.
+ */
+export type LodChainEntry = {
+  distance: number;
+  geometry: MeshGeometry;
 };
 
 export type SceneInstancedMesh = {
@@ -95,6 +126,25 @@ export type SceneInstancedMesh = {
    * fallback for callers that mutate instance data in place every frame.
    */
   version?: number;
+  /**
+   * Optional discrete LOD chain shared by every instance in this batch.
+   * See `SceneMeshInstance.lod` for selection semantics; for instanced
+   * meshes the renderer evaluates LOD against the batch centroid (or
+   * `worldBounds.center` when provided) rather than per-instance, so a
+   * single LOD index is selected for the whole draw.
+   *
+   * Per-instance LOD chain selection is reserved for a future revision;
+   * authoring this field today affects only the batch-wide pick.
+   */
+  lod?: LodChainEntry[];
+  /**
+   * Optional batch-wide distance fade. See `SceneMeshInstance.fadeStart`
+   * for semantics. Per-instance fade alpha through the instance buffer is
+   * reserved for a future revision; today the entire batch is culled when
+   * the centroid distance exceeds `fadeEnd`.
+   */
+  fadeStart?: number;
+  fadeEnd?: number;
 };
 
 export type SceneExternalInstanceBufferBinding = {

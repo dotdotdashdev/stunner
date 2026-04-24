@@ -30,6 +30,7 @@ export {
   type SceneInstancedMesh,
   type SceneNode,
   type SceneEnvironment,
+  type LodChainEntry,
   type Mat4,
   mat4Identity,
   mat4Translation,
@@ -37,6 +38,11 @@ export {
   mat4RotationY,
   mat4RotationX,
 } from './renderer/mesh/SceneTypes';
+export {
+  selectLod,
+  computeFadeAlpha,
+  LOD_FADE_CULL_EPSILON,
+} from './renderer/mesh/LodSelection';
 export {
   type RenderLight,
   type BaseLight,
@@ -84,6 +90,12 @@ export {
   createRendererConfig,
   type RendererConfig,
   type QualityPreset,
+  type PerformanceConfig,
+  type LodConfig,
+  type LodQualityPreset,
+  type LodMaxTextureSize,
+  type LodMaxAnisotropy,
+  type CompressedTextureFamily,
 } from './renderer/config/RendererConfig';
 
 export {

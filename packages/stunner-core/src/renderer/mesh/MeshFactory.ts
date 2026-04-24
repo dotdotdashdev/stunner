@@ -4,7 +4,23 @@ import { VERTEX_STRIDE_BYTES } from './MeshTypes';
 // ── Utility functions ─────────────────────────────────────────────────────────
 
 const F32_PER_VERTEX = VERTEX_STRIDE_BYTES / 4; // 12
-
+/**
+ * Scale an authored segment count by `RendererConfig.performance.lod
+ * .tessellationFactor`, clamped to a per-factory minimum so degenerate
+ * geometry can never be produced. Pass `factor = 1` (the default) to
+ * preserve the authored count exactly.
+ */
+export const applyTessellationFactor = (
+  segments: number,
+  factor: number | undefined,
+  minRequired: number,
+): number => {
+  const f = factor === undefined ? 1 : factor;
+  if (f >= 1) {
+    return Math.max(minRequired, segments);
+  }
+  return Math.max(minRequired, Math.round(segments * f));
+};
 /** Write one vertex into a Float32Array at the given vertex index. */
 const writeVertex = (
   out: Float32Array,
@@ -74,6 +90,12 @@ export type SphereOptions = {
   radius?: number;
   widthSegments?: number;
   heightSegments?: number;
+  /**
+   * Optional multiplier applied to `widthSegments` and `heightSegments`,
+   * typically sourced from `RendererConfig.performance.lod
+   * .tessellationFactor`. Default 1.
+   */
+  tessellationFactor?: number;
 };
 
 /**
@@ -82,8 +104,8 @@ export type SphereOptions = {
  */
 export const createSphere = (options: SphereOptions = {}): MeshGeometry => {
   const radius = options.radius ?? 1;
-  const widthSegments = Math.max(3, options.widthSegments ?? 32);
-  const heightSegments = Math.max(2, options.heightSegments ?? 16);
+  const widthSegments = applyTessellationFactor(options.widthSegments ?? 32, options.tessellationFactor, 3);
+  const heightSegments = applyTessellationFactor(options.heightSegments ?? 16, options.tessellationFactor, 2);
 
   const vertexCount = (widthSegments + 1) * (heightSegments + 1);
   const indexCount = widthSegments * heightSegments * 6;
@@ -142,6 +164,8 @@ export type BoxOptions = {
   widthSegments?: number;
   heightSegments?: number;
   depthSegments?: number;
+  /** See `SphereOptions.tessellationFactor`. */
+  tessellationFactor?: number;
 };
 
 type FaceSpec = {
@@ -158,9 +182,9 @@ export const createBox = (options: BoxOptions = {}): MeshGeometry => {
   const w = options.width ?? 1;
   const h = options.height ?? 1;
   const d = options.depth ?? 1;
-  const ws = Math.max(1, options.widthSegments ?? 1);
-  const hs = Math.max(1, options.heightSegments ?? 1);
-  const ds = Math.max(1, options.depthSegments ?? 1);
+  const ws = applyTessellationFactor(options.widthSegments ?? 1, options.tessellationFactor, 1);
+  const hs = applyTessellationFactor(options.heightSegments ?? 1, options.tessellationFactor, 1);
+  const ds = applyTessellationFactor(options.depthSegments ?? 1, options.tessellationFactor, 1);
 
   const faces: FaceSpec[] = [
     // +X
@@ -236,14 +260,16 @@ export type PlaneOptions = {
   depth?: number;
   widthSegments?: number;
   depthSegments?: number;
+  /** See `SphereOptions.tessellationFactor`. */
+  tessellationFactor?: number;
 };
 
 /** Horizontal plane (XZ) centred at origin, facing +Y. */
 export const createPlane = (options: PlaneOptions = {}): MeshGeometry => {
   const w = options.width ?? 1;
   const d = options.depth ?? 1;
-  const ws = Math.max(1, options.widthSegments ?? 1);
-  const ds = Math.max(1, options.depthSegments ?? 1);
+  const ws = applyTessellationFactor(options.widthSegments ?? 1, options.tessellationFactor, 1);
+  const ds = applyTessellationFactor(options.depthSegments ?? 1, options.tessellationFactor, 1);
 
   const vertexCount = (ws + 1) * (ds + 1);
   const indexCount = ws * ds * 6;
@@ -278,13 +304,15 @@ export type CircleOptions = {
   radius?: number;
   radialSegments?: number;
   ringSegments?: number;
+  /** See `SphereOptions.tessellationFactor`. */
+  tessellationFactor?: number;
 };
 
 /** Horizontal circle (XZ) centred at origin, facing +Y. */
 export const createCircle = (options: CircleOptions = {}): MeshGeometry => {
   const radius = options.radius ?? 1;
-  const radialSegments = Math.max(3, options.radialSegments ?? 64);
-  const ringSegments = Math.max(1, options.ringSegments ?? 32);
+  const radialSegments = applyTessellationFactor(options.radialSegments ?? 64, options.tessellationFactor, 3);
+  const ringSegments = applyTessellationFactor(options.ringSegments ?? 32, options.tessellationFactor, 1);
 
   const vertexCount = 1 + ringSegments * (radialSegments + 1);
   const indexCount = radialSegments * 3 + Math.max(0, ringSegments - 1) * radialSegments * 6;
@@ -359,6 +387,8 @@ export type CylinderOptions = {
   /** Number of segments along the height axis. */
   heightSegments?: number;
   openEnded?: boolean;
+  /** See `SphereOptions.tessellationFactor`. */
+  tessellationFactor?: number;
 };
 
 /**
@@ -370,8 +400,8 @@ export const createCylinder = (options: CylinderOptions = {}): MeshGeometry => {
   const topR = options.topRadius ?? 1;
   const botR = options.bottomRadius ?? 1;
   const height = options.height ?? 2;
-  const radSeg = Math.max(3, options.radialSegments ?? 32);
-  const hSeg = Math.max(1, options.heightSegments ?? 1);
+  const radSeg = applyTessellationFactor(options.radialSegments ?? 32, options.tessellationFactor, 3);
+  const hSeg = applyTessellationFactor(options.heightSegments ?? 1, options.tessellationFactor, 1);
   const openEnded = options.openEnded ?? false;
 
   const capTopVerts = openEnded || topR === 0 ? 0 : radSeg + 1;
