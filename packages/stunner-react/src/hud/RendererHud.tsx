@@ -86,6 +86,8 @@ type RendererHudProps = {
   getCurrentCamera?: () => CameraSettings | null;
   /** Optional callback invoked when imported settings include a camera pose. */
   onCameraChange?: (camera: CameraSettings) => void;
+  /** Optional version label rendered next to the HUD title (e.g. "0.2.1"). */
+  version?: string;
 };
 
 const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
@@ -518,6 +520,7 @@ export const RendererHud = ({
   autoImportSettingsUrl,
   getCurrentCamera,
   onCameraChange,
+  version,
 }: RendererHudProps) => {
   const [debugView, setDebugView] = useState<DebugView>('off');
   const [panelSettings, setPanelSettings] = useState<PanelSettings>(createDefaultPanelSettings());
@@ -1237,7 +1240,10 @@ export const RendererHud = ({
   return (
     <aside className="settings-hud" aria-label="Renderer settings controls">
       <div className="hud-title-row">
-        <h1>Stunner Sandbox</h1>
+        <h1>
+          Stunner
+          {version ? <span className="hud-title-version">v{version}</span> : null}
+        </h1>
         <ExportIconButton onClick={() => { void exportSettings(); }} title="Export all settings" />
       </div>
 

@@ -1,3 +1,5 @@
+export const STUNNER_VERSION = '0.2.1';
+
 export { Camera, type CameraOptions, type CameraProjection, type CameraPhysicalAperture } from './camera/Camera';
 export { KeyboardController } from './camera/KeyboardController';
 export { MouseController } from './camera/MouseController';
