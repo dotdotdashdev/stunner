@@ -303,6 +303,13 @@ export class RendererEngine {
     const deltaTimeMs = Math.max(0, timestamp - this.lastTimestamp);
     this.lastTimestamp = timestamp;
     const elapsedSeconds = (timestamp - this.startTime) / 1000;
+    // Advance camera display\u2192target interpolation exactly once per frame
+    // using the rAF-paced delta. Without this the camera would self-tick
+    // off `performance.now()` on every read, sampling wall-clock at the
+    // (variable) moment getters are called within a frame's JS work \u2014
+    // producing visibly uneven motion steps even when rAF intervals are
+    // steady (the classic "60 fps reported, looks like 20 fps" stutter).
+    this.camera.advanceInterpolation(deltaTimeMs / 1000);
     const cameraLoc = this.camera.getDisplayLocation();
     const hookContext: RendererFrameHookContext = {
       device: this.gpu?.device ?? null,
