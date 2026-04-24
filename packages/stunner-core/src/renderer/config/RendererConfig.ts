@@ -176,7 +176,7 @@ export type CompressedTextureFamily = 'bc' | 'etc2' | 'astc';
 /**
  * Maximum texture dimension cap. `0` means "unlimited" (no downsampling).
  */
-export type LodMaxTextureSize = 0 | 256 | 512 | 1024 | 2048 | 4096;
+export type LodMaxTextureSize = 0 | 256 | 512 | 1024 | 2048 | 4096 | 8192;
 export type LodMaxAnisotropy = 1 | 2 | 4 | 8 | 16;
 export type LodConfig = {
   /**

@@ -36,7 +36,7 @@ type LodConfig = {
   tessellationFactor: number;         // [0.25, 1]
   distanceMultiplier: number;         // [0.25, 2]
   shadowDistanceMultiplier: number;   // [0.25, 2]
-  maxTextureSize: 0 | 256 | 512 | 1024 | 2048 | 4096;
+  maxTextureSize: 0 | 256 | 512 | 1024 | 2048 | 4096 | 8192;
   mipLodBias: number;                 // [-2, +4]
   maxAnisotropy: 1 | 2 | 4 | 8 | 16;
   preferCompressedTextures: boolean;
@@ -139,11 +139,17 @@ view-distance horizon should multiply by this value when LOD is
 enabled.
 
 `shadowDistanceMultiplier` is wired into the directional shadow ortho
-box: when `enabled` and `!= 1`, the box is scaled symmetrically around
-its centroid in light space. Multipliers `< 1` shrink the envelope
-(distant casters silently stop projecting; the remaining envelope
-gains texel density); `> 1` expand it at the cost of per-unit
-resolution.
+box as a **caster-cull radius**. When `enabled` and `< 1`, casters
+whose distance from the camera exceeds
+`camera.far * shadowDistanceMultiplier` are excluded from the bounds
+accumulation, so the orthographic box naturally tightens around the
+viewer-relevant portion of the scene and the remaining envelope gains
+texel density. The orthographic Z range and the included casters'
+extents are never artificially shrunk, so depth comparisons remain
+correct and excluded casters do not produce clamp-to-edge smearing on
+receivers. A multiplier `>= 1` (or LOD disabled) is a no-op and
+matches the pre-LOD baseline; values `> 1` are reserved for future use
+when the shadow renderer also expands draw lists.
 
 ## Texture cap (`maxTextureSize`)
 

@@ -1824,9 +1824,10 @@ export const RendererHud = ({
                 />
                 <span>Enabled</span>
               </label>
-              <label className="select-row">
-                <span>Quality preset</span>
+              <div className="control-group">
+                <label htmlFor="lod-quality-preset">Quality preset</label>
                 <select
+                  id="lod-quality-preset"
                   value={panelSettings.performance.lod.qualityPreset}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
@@ -1842,7 +1843,7 @@ export const RendererHud = ({
                   <option value="low">Low</option>
                   <option value="very-low">Very low</option>
                 </select>
-              </label>
+              </div>
               <ExportableSliderControl
                 onExportSlider={exportSliderById}
                 id="lod-instance-density"
@@ -1903,9 +1904,10 @@ export const RendererHud = ({
                   },
                 }))}
               />
-              <label className="select-row">
-                <span>Max texture size</span>
+              <div className="control-group">
+                <label htmlFor="lod-max-texture-size">Max texture size</label>
                 <select
+                  id="lod-max-texture-size"
                   value={String(panelSettings.performance.lod.maxTextureSize)}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
@@ -1923,9 +1925,10 @@ export const RendererHud = ({
                   <option value="1024">1024</option>
                   <option value="2048">2048</option>
                   <option value="4096">4096</option>
+                  <option value="8192">8192</option>
                   <option value="0">Unlimited</option>
                 </select>
-              </label>
+              </div>
               <ExportableSliderControl
                 onExportSlider={exportSliderById}
                 id="lod-mip-lod-bias"
@@ -1941,9 +1944,10 @@ export const RendererHud = ({
                   },
                 }))}
               />
-              <label className="select-row">
-                <span>Max anisotropy</span>
+              <div className="control-group">
+                <label htmlFor="lod-max-anisotropy">Max anisotropy</label>
                 <select
+                  id="lod-max-anisotropy"
                   value={String(panelSettings.performance.lod.maxAnisotropy)}
                   onChange={(event) => updatePanelSettings((current) => ({
                     ...current,
@@ -1962,7 +1966,7 @@ export const RendererHud = ({
                   <option value="8">8</option>
                   <option value="16">16</option>
                 </select>
-              </label>
+              </div>
 
               <details className="hud-disclosure hud-sub-disclosure">
                 <DisclosureSummary label="Texture Compression" onExport={() => { void exportDisclosure('Texture Compression'); }} />

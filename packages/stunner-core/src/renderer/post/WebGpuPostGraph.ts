@@ -3722,7 +3722,7 @@ export class WebGpuPostGraph {
 
     const shadowMapTechniqueEnabled = config.shadows.directionalTechnique === 'shadow-map';
     this.ensureShadowMapResolution(config.shadows.directionalResolution);
-    this.updateShadowMapUniformData(sceneKeyLight, config, shadowMapTechniqueEnabled);
+    this.updateShadowMapUniformData(sceneKeyLight, config, shadowMapTechniqueEnabled, cp);
 
     const sd = this.sceneUniformScratch;
     sd[0] = timeSeconds; sd[1] = this.width; sd[2] = this.height; sd[3] = 0;
@@ -4570,6 +4570,7 @@ export class WebGpuPostGraph {
     keyLightDirection: readonly [number, number, number],
     config: RendererConfig,
     shadowMapTechniqueEnabled: boolean,
+    cameraPositionWorld: readonly [number, number, number],
   ): void {
     const normalize = (value: [number, number, number]): [number, number, number] => {
       const length = Math.hypot(value[0], value[1], value[2]);
@@ -4598,6 +4599,23 @@ export class WebGpuPostGraph {
     const lightRight = normalize(cross(provisionalUp, lightForward));
     const lightUp = normalize(cross(lightForward, lightRight));
 
+    // Resolve the LOD shadow-distance cull radius. The multiplier is
+    // interpreted as a fraction of the camera's far plane: casters whose
+    // world-space distance from the camera exceeds this radius are
+    // excluded from the directional shadow ortho box. With multiplier
+    // >= 1 (or LOD disabled) no culling occurs and behavior matches the
+    // pre-LOD baseline. We never shrink the orthographic Z range or
+    // clamp XY around the casters' centroid -- both produced visible
+    // smearing on mobile where distant casters fell outside the box and
+    // received clamp-to-edge shadow texels.
+    const lodActive = this.lodConfig.enabled && this.lodConfig.shadowDistanceMultiplier < 1;
+    const cullRadius = lodActive
+      ? this.camera.getFar() * this.lodConfig.shadowDistanceMultiplier
+      : Number.POSITIVE_INFINITY;
+    const cameraX = cameraPositionWorld[0];
+    const cameraY = cameraPositionWorld[1];
+    const cameraZ = cameraPositionWorld[2];
+
     let minX = Number.POSITIVE_INFINITY;
     let minY = Number.POSITIVE_INFINITY;
     let minZ = Number.POSITIVE_INFINITY;
@@ -4613,6 +4631,15 @@ export class WebGpuPostGraph {
       const scaleY = Math.hypot(mesh.worldTransform[4], mesh.worldTransform[5], mesh.worldTransform[6]);
       const scaleZ = Math.hypot(mesh.worldTransform[8], mesh.worldTransform[9], mesh.worldTransform[10]);
       const worldRadius = mesh.boundsRadius * Math.max(scaleX, scaleY, scaleZ);
+      if (lodActive) {
+        const dx = worldCenter[0] - cameraX;
+        const dy = worldCenter[1] - cameraY;
+        const dz = worldCenter[2] - cameraZ;
+        const reach = cullRadius + worldRadius;
+        if (dx * dx + dy * dy + dz * dz > reach * reach) {
+          continue;
+        }
+      }
       const lx = dot(worldCenter, lightRight);
       const ly = dot(worldCenter, lightUp);
       const lz = dot(worldCenter, lightForward);
@@ -4629,6 +4656,15 @@ export class WebGpuPostGraph {
       }
       const worldCenter = mesh.worldBoundsCenter;
       const worldRadius = mesh.worldBoundsRadius;
+      if (lodActive) {
+        const dx = worldCenter[0] - cameraX;
+        const dy = worldCenter[1] - cameraY;
+        const dz = worldCenter[2] - cameraZ;
+        const reach = cullRadius + worldRadius;
+        if (dx * dx + dy * dy + dz * dz > reach * reach) {
+          continue;
+        }
+      }
       const lx = dot(worldCenter, lightRight);
       const ly = dot(worldCenter, lightUp);
       const lz = dot(worldCenter, lightForward);
@@ -4656,26 +4692,6 @@ export class WebGpuPostGraph {
     maxY += paddingXY;
     minZ -= paddingZ;
     maxZ += paddingZ;
-
-    // Apply the LOD shadow-distance multiplier by scaling the orthographic
-    // box symmetrically around its centroid. A multiplier < 1 shrinks the
-    // covered area (distant casters fall outside the box and silently
-    // stop projecting shadows, but the remaining envelope gains texel
-    // density); a multiplier > 1 expands coverage at the cost of per-
-    // unit resolution. The scale is identical on every axis so the
-    // resulting box stays axis-aligned in light space.
-    if (this.lodConfig.enabled && this.lodConfig.shadowDistanceMultiplier !== 1) {
-      const m = this.lodConfig.shadowDistanceMultiplier;
-      const cX = (minX + maxX) * 0.5;
-      const cY = (minY + maxY) * 0.5;
-      const cZ = (minZ + maxZ) * 0.5;
-      const hX = (maxX - minX) * 0.5 * m;
-      const hY = (maxY - minY) * 0.5 * m;
-      const hZ = (maxZ - minZ) * 0.5 * m;
-      minX = cX - hX; maxX = cX + hX;
-      minY = cY - hY; maxY = cY + hY;
-      minZ = cZ - hZ; maxZ = cZ + hZ;
-    }
 
     const centerX = (minX + maxX) * 0.5;
     const centerY = (minY + maxY) * 0.5;

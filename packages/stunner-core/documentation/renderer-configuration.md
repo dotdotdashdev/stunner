@@ -84,7 +84,7 @@ The defaults (`{ vsync: true, targetFps: 240 }`) are identical across every pres
 - `tessellationFactor` (`[0.25, 1]`) — multiplier on procedural mesh segment counts and displacement subdivision iterations.
 - `distanceMultiplier` (`[0.25, 2]`) — scales LOD-chain switch distances and procedural draw distances.
 - `shadowDistanceMultiplier` (`[0.25, 2]`) — scales the directional shadow envelope independently of geometric LOD.
-- `maxTextureSize` (`0 | 256 | 512 | 1024 | 2048 | 4096`) — hard cap on texture dimension at upload (downsampled via `createImageBitmap` resize). `0` disables the cap.
+- `maxTextureSize` (`0 | 256 | 512 | 1024 | 2048 | 4096 | 8192`) — hard cap on texture dimension at upload (downsampled via `createImageBitmap` resize). `0` disables the cap.
 - `mipLodBias` (`[-2, +4]`) — sampler mip bias. Baked into samplers at construction; renderer reload required to change.
 - `maxAnisotropy` (`1 | 2 | 4 | 8 | 16`) — anisotropic filtering on material samplers. Same caveat as `mipLodBias`.
 - `preferCompressedTextures` (`boolean`) — whether the loader should prefer KTX2/Basis sibling URLs. Detection-only; the loader never auto-encodes.
