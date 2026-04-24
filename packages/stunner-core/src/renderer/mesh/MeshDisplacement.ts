@@ -26,7 +26,7 @@ const F32_PER_VERTEX = VERTEX_STRIDE_BYTES / 4; // 12
  * accordingly.
  *
  * `tessellationFactor` (default `1`) is multiplied into `iterations` before
- * flooring; pass `RendererConfig.performance.lod.tessellationFactor` to let
+ * flooring; pass `RendererConfig.performance.tessellationFactor` to let
  * the LOD system scale displacement detail. The effective iteration count
  * is `floor(iterations * tessellationFactor)` and is clamped to `>= 0`, so
  * a factor of `0.5` halves subdivision (which itself quarters triangle

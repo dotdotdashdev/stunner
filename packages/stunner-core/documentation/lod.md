@@ -6,7 +6,7 @@ struct without touching scene authoring, materials, or pipeline code.
 ## Source of truth
 
 - `packages/stunner-core/src/renderer/config/RendererConfig.ts`
-  (`LodConfig`, `LodQualityPreset`, `LodMaxTextureSize`,
+  (`PerformanceConfig`, `LodQualityPreset`, `LodMaxTextureSize`,
   `LodMaxAnisotropy`, `CompressedTextureFamily`)
 - `packages/stunner-core/src/renderer/mesh/LodSelection.ts`
   (`selectLod`, `computeFadeAlpha`, `LOD_FADE_CULL_EPSILON`)
@@ -23,14 +23,21 @@ struct without touching scene authoring, materials, or pipeline code.
   detection, `applyLodConfig`, `getSupportedCompressedTextureFamilies`,
   `getActiveCompressedTextureFamily`)
 - `packages/stunner-core/src/renderer/RendererEngine.ts`
-  (`updateConfig` propagates `lod` to the post graph;
-  `getSupportedCompressedTextureFamilies` re-exports the device list)
+  (`updateConfig` propagates the LOD-related `performance` fields to
+  the post graph; `getSupportedCompressedTextureFamilies` re-exports
+  the device list)
 
 ## Schema
 
+LOD knobs live directly on `PerformanceConfig` (alongside `vsync`,
+`targetFps`, and `renderScale`):
+
 ```ts
-type LodConfig = {
-  enabled: boolean;
+type PerformanceConfig = {
+  vsync: boolean;
+  targetFps: number;
+  renderScale: number;
+
   qualityPreset: 'ultra' | 'high' | 'medium' | 'low' | 'very-low';
   instanceDensity: number;            // [0, 1]
   tessellationFactor: number;         // [0.25, 1]
@@ -43,19 +50,13 @@ type LodConfig = {
 };
 ```
 
-`lod` lives at `RendererConfig.performance.lod`. The container is
-`PerformanceConfig` because every LOD knob trades visual fidelity for
-frame budget.
-
-## Master switch (`enabled`)
-
-`enabled: false` is wire-equivalent to "no LOD subsystem". Samplers
-default their bias and anisotropy to historical values, texture uploads
-honor source dimensions, instance counts pass through unmodified, and
-shadow envelopes are computed with scene-tight bounds plus the original
-padding. The HUD and JSON layer always carry the full `LodConfig`
-struct so toggling `enabled` produces immediate changes without
-re-applying any other field.
+There is no separate `LodConfig` struct and no master `enabled` flag:
+every knob has a natural off-state (`instanceDensity: 1`,
+`tessellationFactor: 1`, `shadowDistanceMultiplier: 1`,
+`maxTextureSize: 0`, `mipLodBias: 0`, `maxAnisotropy: 1`,
+`preferCompressedTextures: false`) which together reproduce the
+pre-LOD visual byte-for-byte. The HUD's `Quality preset` dropdown
+cascades a row of these values in one click.
 
 ## Distance-based selection (types only today)
 
@@ -101,9 +102,7 @@ before invoking the renderer. The current monorepo implements this in
 `stunner-demo/src/App.tsx`:
 
 ```ts
-const density = config.performance.lod.enabled
-  ? config.performance.lod.instanceDensity
-  : 1;
+const density = config.performance.instanceDensity;
 const scaled = Math.max(MIN, Math.min(MAX, Math.round(authored * density)));
 ```
 
@@ -125,23 +124,23 @@ follow the same pattern.
    count growth).
 
 Authoring code should plumb the factor through their own option types
-or read `RendererConfig.performance.lod.tessellationFactor` directly
+or read `RendererConfig.performance.tessellationFactor` directly
 when constructing geometry.
 
 ## Shadow distance multiplier
 
 `shadowDistanceMultiplier` is wired into the directional shadow ortho
-box as a **caster-cull radius**. When `enabled` and `< 1`, casters
-whose distance from the camera exceeds
-`camera.far * shadowDistanceMultiplier` are excluded from the bounds
-accumulation, so the orthographic box naturally tightens around the
-viewer-relevant portion of the scene and the remaining envelope gains
-texel density. The orthographic Z range and the included casters'
-extents are never artificially shrunk, so depth comparisons remain
-correct and excluded casters do not produce clamp-to-edge smearing on
-receivers. A multiplier `>= 1` (or LOD disabled) is a no-op and
-matches the pre-LOD baseline; values `> 1` are reserved for future use
-when the shadow renderer also expands draw lists.
+box as a **caster-cull radius**. When `< 1`, casters whose distance
+from the camera exceeds `camera.far * shadowDistanceMultiplier` are
+excluded from the bounds accumulation, so the orthographic box
+naturally tightens around the viewer-relevant portion of the scene
+and the remaining envelope gains texel density. The orthographic Z
+range and the included casters' extents are never artificially
+shrunk, so depth comparisons remain correct and excluded casters do
+not produce clamp-to-edge smearing on receivers. A multiplier `>= 1`
+is a no-op and matches the pre-LOD baseline; values `> 1` are
+reserved for future use when the shadow renderer also expands draw
+lists.
 
 ## Texture cap (`maxTextureSize`)
 
@@ -164,14 +163,14 @@ next scene swap" semantics.
 ## Sampler bias and anisotropy
 
 `materialSampler` and `environmentSampler` are constructed from
-`buildMaterialSamplerDescriptor(lod)` and
-`buildEnvironmentSamplerDescriptor(lod)`. `mipLodBias` and
+`buildMaterialSamplerDescriptor(performance)` and
+`buildEnvironmentSamplerDescriptor(performance)`. `mipLodBias` and
 `maxAnisotropy` are baked into these samplers at construction time, but
-`applyLodConfig` detects changes to these fields (or the master
-`enabled` flag) and recreates both samplers in place; every cached
-per-mesh and per-instanced-mesh bind group that referenced the old
-material sampler is rebuilt against the new one in the same call, so
-the changes are visible on the next frame without a renderer reload.
+`applyLodConfig` detects changes to either field and recreates both
+samplers in place; every cached per-mesh and per-instanced-mesh bind
+group that referenced the old material sampler is rebuilt against the
+new one in the same call, so the changes are visible on the next
+frame without a renderer reload.
 Bind groups that the post graph creates lazily each frame (transparent
 non-default blend modes, `gpuExternal` pipelines, the composite pass)
 pick up the new sampler automatically.
@@ -187,11 +186,10 @@ prioritising desktop GPUs (BC is universal on PC) before mobile
 families. `getSupportedCompressedTextureFamilies()` mirrors the device
 feature list for HUD display.
 
-When `enabled` is `false` or `preferCompressedTextures` is `false`,
-every upload uses RGBA8 unconditionally. The framework does not yet
-ship a KTX2 transcoder; integration plug-ins are expected to provide
-the transcode path and emit RGBA8 falls-backs when no acceptable
-family resolves.
+When `preferCompressedTextures` is `false`, every upload uses RGBA8
+unconditionally. The framework does not yet ship a KTX2 transcoder;
+integration plug-ins are expected to provide the transcode path and
+emit RGBA8 fall-backs when no acceptable family resolves.
 
 ## HUD integration
 
@@ -210,27 +208,26 @@ JSON round-trip preserves the full struct.
     "performance": {
       "vsync": true,
       "targetFps": 60,
-      "lod": {
-        "enabled": true,
-        "qualityPreset": "low",
-        "instanceDensity": 0.25,
-        "tessellationFactor": 0.5,
-        "shadowDistanceMultiplier": 0.5,
-        "maxTextureSize": 1024,
-        "mipLodBias": 0.5,
-        "maxAnisotropy": 2,
-        "preferCompressedTextures": true,
-        "allowedCompressedFormats": []
-      }
+      "renderScale": 0.5,
+      "qualityPreset": "low",
+      "instanceDensity": 0.25,
+      "tessellationFactor": 0.5,
+      "shadowDistanceMultiplier": 0.5,
+      "maxTextureSize": 1024,
+      "mipLodBias": 0.5,
+      "maxAnisotropy": 2,
+      "preferCompressedTextures": true,
+      "allowedCompressedFormats": []
     }
   }
 }
 ```
 
-The mobile JSONs ship with the aggressive profile above; the desktop
-JSONs ship with `enabled: false` and otherwise-neutral values so the
-desktop visual remains byte-identical to the pre-LOD code path until
-the user opts in.
+The mobile JSONs ship with the `low` preset above; the desktop JSONs
+ship with the `high` preset (`renderScale: 1`, `instanceDensity: 1`,
+`tessellationFactor: 1`, `maxTextureSize: 4096`, `maxAnisotropy: 8`)
+so the desktop visual remains byte-identical to the pre-LOD code path
+until the user opts into a different preset.
 
 ## Per-preset defaults
 
@@ -238,8 +235,10 @@ See the matrix in `quality-matrix.md`.
 
 ## Agent guidance
 
-- Treat LOD as a passive system: keep all changes additive and never
-  let a knob change the visual when `enabled` is `false`.
+- Treat LOD as a passive system: keep all changes additive. The
+  per-preset defaults for `high` and `ultra` use neutral values
+  (`instanceDensity: 1`, `tessellationFactor: 1`, etc.) so the
+  default visual matches the pre-LOD code path.
 - When wiring a new instanced example, read `instanceDensity` and
   clamp; never silently ignore it.
 - When authoring procedural geometry, accept `tessellationFactor` as

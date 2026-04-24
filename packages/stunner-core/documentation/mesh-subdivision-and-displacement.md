@@ -34,7 +34,7 @@ Uniformly subdivide every triangle by inserting midpoints on each edge (1 → 4 
 
 Each iteration multiplies vertex/index count by ~4. Budget accordingly.
 
-`tessellationFactor` (default `1`) is multiplied into `iterations` before flooring; pass `RendererConfig.performance.lod.tessellationFactor` to let the LOD system scale displacement detail. Effective iteration count is `floor(iterations * tessellationFactor)` and is clamped to `>= 0`. See `lod.md`.
+`tessellationFactor` (default `1`) is multiplied into `iterations` before flooring; pass `RendererConfig.performance.tessellationFactor` to let the LOD system scale displacement detail. Effective iteration count is `floor(iterations * tessellationFactor)` and is clamped to `>= 0`. See `lod.md`.
 
 ### `applyImageDisplacement(geometry, image, options) -> MeshGeometry`
 

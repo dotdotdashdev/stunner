@@ -39,7 +39,7 @@ Preset behavior note:
 - `globalIllumination`
 - `visibility`
 - `performance`
-- `performance.lod` (nested under `performance`; level-of-detail / texture-budget controls)
+- `performance` (vsync, targetFps, renderScale, plus the LOD / texture-budget controls inlined: `qualityPreset`, `instanceDensity`, `tessellationFactor`, `shadowDistanceMultiplier`, `maxTextureSize`, `mipLodBias`, `maxAnisotropy`, `preferCompressedTextures`, `allowedCompressedFormats`)
 
 Schema notes:
 
@@ -76,7 +76,7 @@ The defaults (`{ vsync: true, targetFps: 240 }`) are identical across every pres
 
 ## LOD config
 
-`RendererConfig.performance.lod` (`LodConfig`) bundles every level-of-detail and texture-budget knob. See `lod.md` for the full schema, semantics, and per-preset defaults table. In brief:
+`RendererConfig.performance` (`PerformanceConfig`) bundles the runtime cadence knobs (`vsync`, `targetFps`, `renderScale`) together with every level-of-detail and texture-budget knob. There is no nested `lod` sub-object; LOD fields live directly on `performance`. See `lod.md` for the full schema, semantics, and per-preset defaults table. In brief:
 
 - `enabled` (`boolean`) — master switch. `false` makes every other field a no-op and the renderer behaves exactly as if LOD were absent.
 - `qualityPreset` (`'ultra' | 'high' | 'medium' | 'low' | 'very-low'`) — coarse tier examples can branch on; orthogonal to the top-level `RendererConfig.preset`.

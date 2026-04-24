@@ -1,4 +1,4 @@
-export const STUNNER_VERSION = '0.2.1';
+export const STUNNER_VERSION = '0.2.2';
 
 export { Camera, type CameraOptions, type CameraProjection, type CameraPhysicalAperture } from './camera/Camera';
 export { KeyboardController } from './camera/KeyboardController';
@@ -91,10 +91,10 @@ export {
 export {
   createRendererConfig,
   resolveLodPresetProfile,
+  resolveRenderScaleForLodPreset,
   type RendererConfig,
   type QualityPreset,
   type PerformanceConfig,
-  type LodConfig,
   type LodPresetProfile,
   type LodQualityPreset,
   type LodMaxTextureSize,

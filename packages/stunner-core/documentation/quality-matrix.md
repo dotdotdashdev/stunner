@@ -24,7 +24,7 @@ Agent target: use this for preset capability summaries, not for runtime renderin
 
 ## LOD defaults per preset
 
-`RendererConfig.performance.lod` carries its own per-preset defaults
+`RendererConfig.performance` carries its own per-preset defaults (LOD knobs are inlined alongside `vsync`, `targetFps`, and `renderScale`)
 (see `lod.md`). They are summarized here for parity with the rest of
 this matrix:
 

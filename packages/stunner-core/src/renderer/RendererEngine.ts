@@ -133,7 +133,7 @@ export class RendererEngine {
   updateConfig(config: RendererConfig): void {
     this.config = config;
     if (this.webGpuPostGraph) {
-      this.webGpuPostGraph.applyLodConfig(config.performance.lod);
+      this.webGpuPostGraph.applyLodConfig(config.performance);
     }
   }
   setScene(scene: RenderScene): void {
@@ -205,7 +205,7 @@ export class RendererEngine {
           stageFailurePolicy: this.options.webGpuStageFailurePolicy,
           stageCpuBudgetMs: this.options.webGpuStageCpuBudgetMs,
           warnOnExternalLayoutMismatch: this.options.webGpuWarnOnExternalLayoutMismatch,
-          lod: this.config.performance.lod,
+          lod: this.config.performance,
         },
       );
       this.webGpuPostGraph.resize(this.canvas.width, this.canvas.height);

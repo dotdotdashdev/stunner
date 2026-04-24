@@ -1,4 +1,4 @@
-import type { RendererConfig, Tonemapper, LodConfig, CompressedTextureFamily } from '../config/RendererConfig';
+import type { RendererConfig, Tonemapper, PerformanceConfig, CompressedTextureFamily } from '../config/RendererConfig';
 import { Camera } from '../../camera/Camera';
 import { FrameResourceStore } from '../graph/FrameResourceStore';
 import type { RenderPassTimingResult } from '../graph/RenderGraphTypes';
@@ -132,7 +132,8 @@ export type WebGpuPostGraphShaderId =
   | 'composite'
   | 'fxaa'
   | 'smaa'
-  | 'present';
+  | 'present'
+  | 'upscale';
 
 export type WebGpuPostGraphShaderOverrides = Partial<Record<WebGpuPostGraphShaderId, string>>;
 
@@ -198,7 +199,7 @@ type WebGpuPostGraphOptions = {
    * textures are not re-uploaded; clear the cache (or restart the
    * renderer) to force re-evaluation.
    */
-  lod?: LodConfig;
+  lod?: PerformanceConfig;
 };
 
 const MAX_REFLECTION_PROBES = 4;
@@ -249,8 +250,10 @@ const tonemapperToIndex = (tonemapper: Tonemapper): number => {
  * options. Mirrors the renderer's neutral 'high' preset so behavior is
  * indistinguishable from the pre-LOD codebase.
  */
-const DEFAULT_LOD_CONFIG: LodConfig = {
-  enabled: false,
+const DEFAULT_LOD_CONFIG: PerformanceConfig = {
+  vsync: true,
+  targetFps: 240,
+  renderScale: 1,
   qualityPreset: 'high',
   instanceDensity: 1,
   tessellationFactor: 1,
@@ -263,12 +266,9 @@ const DEFAULT_LOD_CONFIG: LodConfig = {
 };
 
 /**
- * Build the material sampler descriptor for a given LOD config. When LOD
- * is disabled, mip bias is forced to 0 and anisotropy to 1 so the
- * sampler matches the historical default exactly.
+ * Build the material sampler descriptor for a given LOD config.
  */
-const buildMaterialSamplerDescriptor = (lod: LodConfig): GPUSamplerDescriptor => {
-  const enabled = lod.enabled;
+const buildMaterialSamplerDescriptor = (lod: PerformanceConfig): GPUSamplerDescriptor => {
   return {
     magFilter: 'linear',
     minFilter: 'linear',
@@ -277,11 +277,10 @@ const buildMaterialSamplerDescriptor = (lod: LodConfig): GPUSamplerDescriptor =>
     addressModeV: 'repeat',
     lodMinClamp: 0,
     lodMaxClamp: 32,
-    maxAnisotropy: enabled ? lod.maxAnisotropy : 1,
+    maxAnisotropy: lod.maxAnisotropy,
   };
 };
-const buildEnvironmentSamplerDescriptor = (lod: LodConfig): GPUSamplerDescriptor => {
-  const enabled = lod.enabled;
+const buildEnvironmentSamplerDescriptor = (lod: PerformanceConfig): GPUSamplerDescriptor => {
   return {
     magFilter: 'linear',
     minFilter: 'linear',
@@ -290,7 +289,7 @@ const buildEnvironmentSamplerDescriptor = (lod: LodConfig): GPUSamplerDescriptor
     addressModeV: 'clamp-to-edge',
     lodMinClamp: 0,
     lodMaxClamp: 32,
-    maxAnisotropy: enabled ? lod.maxAnisotropy : 1,
+    maxAnisotropy: lod.maxAnisotropy,
   };
 };
 
@@ -325,10 +324,10 @@ const detectSupportedCompressedFamilies = (
  * (BC is universal on PC GPUs) before mobile families.
  */
 const resolveCompressedFamily = (
-  lod: LodConfig,
+  lod: PerformanceConfig,
   supported: ReadonlySet<CompressedTextureFamily>,
 ): CompressedTextureFamily | null => {
-  if (!lod.enabled || !lod.preferCompressedTextures) {
+  if (!lod.preferCompressedTextures) {
     return null;
   }
   const allowed = lod.allowedCompressedFormats.length === 0
@@ -2418,6 +2417,78 @@ ${FULLSCREEN_VS_WGSL}
 }
 `;
 
+// Anime4K-inspired single-pass upscaler: a 9-tap Catmull-Rom bicubic
+// reconstruction (Krzysztof Narkowicz's optimized form) followed by a
+// CAS-style local-contrast adaptive sharpen. The bicubic restores edges
+// the bilinear hardware sampler would have smeared; the sharpen tightens
+// them again without ringing on smooth gradients (the adaptation factor
+// vanishes where local variance is low). The pass is a no-op semantically
+// when the source matches the destination resolution, so callers should
+// skip it entirely at `renderScale === 1` to avoid the extra fillrate.
+const UPSCALE_SHADER = /* wgsl */ `
+struct UpscaleUniforms {
+  srcWidth: f32,
+  srcHeight: f32,
+  pad0: f32,
+  pad1: f32,
+};
+@group(0) @binding(0) var<uniform> upscaleFrame: UpscaleUniforms;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var srcTex: texture_2d<f32>;
+${FULLSCREEN_VS_WGSL}
+fn sampleCatmullRom(uv: vec2f, texSize: vec2f, invTexSize: vec2f) -> vec3f {
+  let samplePos = uv * texSize;
+  let texPos1 = floor(samplePos - vec2f(0.5)) + vec2f(0.5);
+  let f = samplePos - texPos1;
+  let f2 = f * f;
+  let f3 = f * f2;
+  let w0 = f2 - 0.5 * (f3 + f);
+  let w1 = 1.5 * f3 - 2.5 * f2 + vec2f(1.0);
+  let w3 = 0.5 * (f3 - f2);
+  let w2 = vec2f(1.0) - w0 - w1 - w3;
+  let w12 = w1 + w2;
+  let offset12 = w2 / max(w12, vec2f(0.0001));
+  let texPos0 = texPos1 - vec2f(1.0);
+  let texPos3 = texPos1 + vec2f(2.0);
+  let texPos12 = texPos1 + offset12;
+  let uv0 = texPos0 * invTexSize;
+  let uv3 = texPos3 * invTexSize;
+  let uv12 = texPos12 * invTexSize;
+  var result = vec3f(0.0);
+  result += textureSampleLevel(srcTex, samp, vec2f(uv0.x,  uv0.y),  0.0).rgb * (w0.x  * w0.y);
+  result += textureSampleLevel(srcTex, samp, vec2f(uv12.x, uv0.y),  0.0).rgb * (w12.x * w0.y);
+  result += textureSampleLevel(srcTex, samp, vec2f(uv3.x,  uv0.y),  0.0).rgb * (w3.x  * w0.y);
+  result += textureSampleLevel(srcTex, samp, vec2f(uv0.x,  uv12.y), 0.0).rgb * (w0.x  * w12.y);
+  result += textureSampleLevel(srcTex, samp, vec2f(uv12.x, uv12.y), 0.0).rgb * (w12.x * w12.y);
+  result += textureSampleLevel(srcTex, samp, vec2f(uv3.x,  uv12.y), 0.0).rgb * (w3.x  * w12.y);
+  result += textureSampleLevel(srcTex, samp, vec2f(uv0.x,  uv3.y),  0.0).rgb * (w0.x  * w3.y);
+  result += textureSampleLevel(srcTex, samp, vec2f(uv12.x, uv3.y),  0.0).rgb * (w12.x * w3.y);
+  result += textureSampleLevel(srcTex, samp, vec2f(uv3.x,  uv3.y),  0.0).rgb * (w3.x  * w3.y);
+  return max(result, vec3f(0.0));
+}
+@fragment fn fsMain(in: VsOut) -> @location(0) vec4f {
+  let uv = vec2f(in.uv.x, 1.0 - in.uv.y);
+  let texSize = vec2f(max(1.0, upscaleFrame.srcWidth), max(1.0, upscaleFrame.srcHeight));
+  let invTexSize = vec2f(1.0) / texSize;
+  let upsampled = sampleCatmullRom(uv, texSize, invTexSize);
+  // CAS-style adaptive sharpen on the source's 4-neighbour cross. The
+  // amplitude term collapses to zero where local min/max are far from
+  // the [0,1] range tails, so high-luminance bloom and dark areas
+  // pick up no extra contrast.
+  let n = textureSampleLevel(srcTex, samp, uv + vec2f(0.0,        -invTexSize.y), 0.0).rgb;
+  let s = textureSampleLevel(srcTex, samp, uv + vec2f(0.0,         invTexSize.y), 0.0).rgb;
+  let e = textureSampleLevel(srcTex, samp, uv + vec2f( invTexSize.x, 0.0), 0.0).rgb;
+  let w = textureSampleLevel(srcTex, samp, uv + vec2f(-invTexSize.x, 0.0), 0.0).rgb;
+  let mn = min(min(n, s), min(e, w));
+  let mx = max(max(n, s), max(e, w));
+  let amp = clamp(min(mn, vec3f(1.0) - mx) / max(mx, vec3f(0.001)), vec3f(0.0), vec3f(1.0));
+  let strength = sqrt(amp) * 0.4;
+  let highpass = upsampled * 4.0 - (n + s + e + w);
+  let sharpened = upsampled + highpass * strength * 0.25;
+  return vec4f(max(sharpened, vec3f(0.0)), 1.0);
+}
+`;
+
 const COMPOSITE_SHADER = /* wgsl */ `
 ${POST_UNIFORMS_WGSL}
 @group(0) @binding(1) var samp: sampler;
@@ -2939,6 +3010,23 @@ export class WebGpuPostGraph {
   private readonly stageResources = new FrameResourceStore();
   private width = 0;
   private height = 0;
+  /**
+   * Internal render-target dimensions = canvas dims * `renderScale`. All
+   * scene, lighting, post, and AA passes write at this resolution; the
+   * upscale pass blits to the swapchain at `width`/`height`. Equal to
+   * `width`/`height` when `renderScale === 1`, in which case the upscale
+   * pass is skipped entirely.
+   */
+  private renderWidth = 0;
+  private renderHeight = 0;
+  /** Cached `performance.renderScale` so we only re-allocate intermediates on change. */
+  private renderScale = 1;
+  /**
+   * Uniform buffer holding the source dimensions for the upscale shader.
+   * Distinct from `postUniformBuffer` so the upscaler stays decoupled
+   * from the per-frame post uniform layout.
+   */
+  private readonly upscaleUniformBuffer: GPUBuffer;
   private readonly postUniformBuffer: GPUBuffer;
   private readonly sceneUniformBuffer: GPUBuffer;
   private readonly shadowCasterBuffer: GPUBuffer;
@@ -2992,6 +3080,10 @@ export class WebGpuPostGraph {
   private readonly fxaaPipeline: GPURenderPipeline;
   private readonly smaaPipeline: GPURenderPipeline;
   private readonly presentPipeline: GPURenderPipeline;
+  private readonly fxaaPipelineHdr: GPURenderPipeline;
+  private readonly smaaPipelineHdr: GPURenderPipeline;
+  private readonly presentPipelineHdr: GPURenderPipeline;
+  private readonly upscalePipeline: GPURenderPipeline;
   private skyBindGroup: GPUBindGroup | null = null;
   private aoBindGroup: GPUBindGroup | null = null;
   private bloomPrefilterBindGroup: GPUBindGroup | null = null;
@@ -3009,6 +3101,10 @@ export class WebGpuPostGraph {
   private fxaaBindGroup: GPUBindGroup | null = null;
   private smaaBindGroup: GPUBindGroup | null = null;
   private presentBindGroup: GPUBindGroup | null = null;
+  private fxaaBindGroupHdr: GPUBindGroup | null = null;
+  private smaaBindGroupHdr: GPUBindGroup | null = null;
+  private presentBindGroupHdr: GPUBindGroup | null = null;
+  private upscaleBindGroup: GPUBindGroup | null = null;
   private shadowMapFrameGroupMesh: GPUBindGroup | null = null;
   private shadowMapFrameGroupInstanced: GPUBindGroup | null = null;
   private shadowMapFrameGroupInstancedExternal: GPUBindGroup | null = null;
@@ -3070,7 +3166,7 @@ export class WebGpuPostGraph {
    * edits affect newly loaded assets without requiring a renderer
    * reload. Cached textures are not re-uploaded.
    */
-  private lodConfig: LodConfig;
+  private lodConfig: PerformanceConfig;
   /**
    * Compressed texture families the device advertises via
    * `GPUDevice.features`. Computed once in the constructor and exposed
@@ -3111,6 +3207,7 @@ export class WebGpuPostGraph {
     this.stageCpuBudgetMs = Math.max(0, options?.stageCpuBudgetMs ?? 0);
     this.warnOnExternalLayoutMismatch = options?.warnOnExternalLayoutMismatch ?? true;
     this.postUniformBuffer = device.createBuffer({ size: POST_UNIFORM_FLOAT_COUNT * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.upscaleUniformBuffer = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.sceneUniformBuffer = device.createBuffer({ size: SCENE_UNIFORM_FLOAT_COUNT * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.shadowCasterBuffer = device.createBuffer({ size: SHADOW_CASTER_FLOAT_COUNT * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.pointLightBuffer = device.createBuffer({ size: POINT_LIGHT_FLOAT_COUNT * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -3171,6 +3268,14 @@ export class WebGpuPostGraph {
     this.fxaaPipeline = this.createPostPipeline(this.resolveShaderCode('fxaa', FXAA_SHADER), this.format);
     this.smaaPipeline = this.createPostPipeline(this.resolveShaderCode('smaa', SMAA_SHADER), this.format);
     this.presentPipeline = this.createPostPipeline(this.resolveShaderCode('present', PRESENT_TEXTURE_SHADER), this.format);
+    // HDR-format twins of the AA / present pipelines used when the AA pass
+    // writes into the rgba16float `aa-output` intermediate ahead of the
+    // upscale blit. WebGPU requires the pipeline's color target format to
+    // exactly match the render-pass attachment format, so we keep both.
+    this.fxaaPipelineHdr = this.createPostPipeline(this.resolveShaderCode('fxaa', FXAA_SHADER), 'rgba16float');
+    this.smaaPipelineHdr = this.createPostPipeline(this.resolveShaderCode('smaa', SMAA_SHADER), 'rgba16float');
+    this.presentPipelineHdr = this.createPostPipeline(this.resolveShaderCode('present', PRESENT_TEXTURE_SHADER), 'rgba16float');
+    this.upscalePipeline = this.createPostPipeline(this.resolveShaderCode('upscale', UPSCALE_SHADER), this.format);
     this.stageMap.set('pre-scene', []);
     this.stageMap.set('pre-post', []);
     this.stageMap.set('pre-composite', []);
@@ -3390,9 +3495,23 @@ export class WebGpuPostGraph {
     const w = Math.max(1, width); const h = Math.max(1, height);
     if (this.width === w && this.height === h) { return; }
     this.width = w; this.height = h;
-    const bloomW = Math.max(1, Math.floor(w / 4));
-    const bloomH = Math.max(1, Math.floor(h / 4));
-    for (const name of ['scene-hdr', 'scene-normal', 'scene-material', 'scene-emissive', 'ao', 'bloom-prefilter', 'bloom-temp', 'bloom', 'dof-prefilter', 'dof-temp', 'dof', 'motion-blur', 'light-shafts', 'light-shafts-temp', 'emissive-accum-a', 'emissive-accum-b', 'composite-color'] as const) {
+    this.reallocateRenderTargets();
+  }
+
+  /**
+   * Recompute render-scale dimensions from the current canvas size +
+   * `this.renderScale` and re-create every intermediate render target at
+   * the new dimensions. Idempotent — bails out when nothing changed.
+   * The swapchain itself stays at canvas size; only the internal HDR/AA
+   * targets shrink or grow with the render scale.
+   */
+  private reallocateRenderTargets(): void {
+    const rw = Math.max(1, Math.floor(this.width * this.renderScale));
+    const rh = Math.max(1, Math.floor(this.height * this.renderScale));
+    this.renderWidth = rw; this.renderHeight = rh;
+    const bloomW = Math.max(1, Math.floor(rw / 4));
+    const bloomH = Math.max(1, Math.floor(rh / 4));
+    for (const name of ['scene-hdr', 'scene-normal', 'scene-material', 'scene-emissive', 'ao', 'bloom-prefilter', 'bloom-temp', 'bloom', 'dof-prefilter', 'dof-temp', 'dof', 'motion-blur', 'light-shafts', 'light-shafts-temp', 'emissive-accum-a', 'emissive-accum-b', 'composite-color', 'aa-output'] as const) {
       const fmt = name === 'ao' ? 'r8unorm' : 'rgba16float';
       // Bloom buffers run at quarter resolution to give the separable Gaussian
       // a much wider effective kernel without paying for huge per-tap radii.
@@ -3400,13 +3519,28 @@ export class WebGpuPostGraph {
       if (isBloom) {
         this.allocTexture(name, fmt, bloomW, bloomH);
       } else {
-        this.allocTexture(name, fmt);
+        this.allocTexture(name, fmt, rw, rh);
       }
     }
-    this.allocTexture('scene-depth', 'depth24plus');
+    this.allocTexture('scene-depth', 'depth24plus', rw, rh);
     this.emissiveAccumReadIsA = true;
     this.emissiveAccumInitialized = false;
     this.rebuildBindGroups();
+  }
+
+  /**
+   * React to a `performance.renderScale` change. No-op when the scale is
+   * unchanged. When it changes, the internal targets are reallocated at
+   * the new render dimensions and bind groups are rebuilt; the upscale
+   * pass becomes (a) inactive when the new scale is exactly 1 or (b)
+   * active otherwise.
+   */
+  applyRenderScale(scale: number): void {
+    const clamped = Math.max(0.1, Math.min(4, Number.isFinite(scale) ? scale : 1));
+    if (this.renderScale === clamped) { return; }
+    this.renderScale = clamped;
+    if (this.width === 0 || this.height === 0) { return; }
+    this.reallocateRenderTargets();
   }
 
   dispose(): void {
@@ -3430,7 +3564,7 @@ export class WebGpuPostGraph {
       'dof-prefilter', 'dof-temp', 'dof',
       'motion-blur', 'light-shafts', 'light-shafts-temp',
       'emissive-accum-a', 'emissive-accum-b',
-      'composite-color', 'scene-depth',
+      'composite-color', 'aa-output', 'scene-depth',
     ]) {
       const handle = this.resources.get<TextureHandle>(name);
       if (handle) {
@@ -3464,6 +3598,7 @@ export class WebGpuPostGraph {
 
     // Destroy GPU buffers.
     this.postUniformBuffer.destroy();
+    this.upscaleUniformBuffer.destroy();
     this.sceneUniformBuffer.destroy();
     this.shadowCasterBuffer.destroy();
     this.pointLightBuffer.destroy();
@@ -3491,6 +3626,10 @@ export class WebGpuPostGraph {
     this.fxaaBindGroup = null;
     this.smaaBindGroup = null;
     this.presentBindGroup = null;
+    this.fxaaBindGroupHdr = null;
+    this.smaaBindGroupHdr = null;
+    this.presentBindGroupHdr = null;
+    this.upscaleBindGroup = null;
     this.disposed = true;
   }
 
@@ -3501,6 +3640,10 @@ export class WebGpuPostGraph {
     frameIndex: number,
   ): RenderPassTimingResult[] {
     const timings: RenderPassTimingResult[] = [];
+    // Apply the live render-scale before any per-frame uniform write so
+    // that downstream `this.renderWidth` / `this.renderHeight` reflect
+    // the requested resolution. No-op when the value is unchanged.
+    this.applyRenderScale(config.performance.renderScale);
     this.syncGpuSceneState();
     const cp = this.camera.getDisplayLocation(); const cf = this.camera.displayForwardDir();
     const cr = this.camera.displayRightDir(); const cu = this.camera.displayUpDir();
@@ -3688,7 +3831,7 @@ export class WebGpuPostGraph {
     );
 
     const pd = this.postDataScratch;
-    pd[0] = timeSeconds; pd[1] = this.width; pd[2] = this.height; pd[3] = config.bloom.intensity;
+    pd[0] = timeSeconds; pd[1] = this.renderWidth; pd[2] = this.renderHeight; pd[3] = config.bloom.intensity;
     pd[4] = config.bloom.threshold; pd[5] = config.bloom.knee; pd[6] = config.depthOfField.focusDistance; pd[7] = config.depthOfField.focusRange;
     pd[8] = config.depthOfField.aperture; pd[9] = config.depthOfField.maxCoC; pd[10] = tonemapperToIndex(config.colorGrading.tonemapper); pd[11] = config.colorGrading.exposure;
     pd[12] = config.colorGrading.contrast; pd[13] = config.colorGrading.saturation; pd[14] = config.colorGrading.temperature; pd[15] = config.colorGrading.tint;
@@ -3724,7 +3867,7 @@ export class WebGpuPostGraph {
     this.updateShadowMapUniformData(sceneKeyLight, config, shadowMapTechniqueEnabled, cp);
 
     const sd = this.sceneUniformScratch;
-    sd[0] = timeSeconds; sd[1] = this.width; sd[2] = this.height; sd[3] = 0;
+    sd[0] = timeSeconds; sd[1] = this.renderWidth; sd[2] = this.renderHeight; sd[3] = 0;
     sd[4] = cp[0]; sd[5] = cp[1]; sd[6] = cp[2]; sd[7] = 0;
     sd[8] = cf[0]; sd[9] = cf[1]; sd[10] = cf[2]; sd[11] = 0;
     sd[12] = cr[0]; sd[13] = cr[1]; sd[14] = cr[2]; sd[15] = 0;
@@ -3946,8 +4089,8 @@ export class WebGpuPostGraph {
     this.stageResources.set('frame-index', frameIndex);
     this.stageResources.set('frame-time-seconds', timeSeconds);
     this.stageResources.set('frame-delta-ms', deltaTimeMs);
-    this.stageResources.set('viewport-width', this.width);
-    this.stageResources.set('viewport-height', this.height);
+    this.stageResources.set('viewport-width', this.renderWidth);
+    this.stageResources.set('viewport-height', this.renderHeight);
 
     const hdr = this.req('scene-hdr'); const norm = this.req('scene-normal'); const mat = this.req('scene-material'); const emissive = this.req('scene-emissive');
     const depth = this.req('scene-depth'); const ao = this.req('ao'); const bloomPrefilter = this.req('bloom-prefilter');
@@ -3998,8 +4141,8 @@ export class WebGpuPostGraph {
         frameIndex,
         timeSeconds,
         deltaTimeMs,
-        width: this.width,
-        height: this.height,
+        width: this.renderWidth,
+        height: this.renderHeight,
         resources: this.stageResources,
       },
     );
@@ -4302,8 +4445,8 @@ export class WebGpuPostGraph {
         frameIndex,
         timeSeconds,
         deltaTimeMs,
-        width: this.width,
-        height: this.height,
+        width: this.renderWidth,
+        height: this.renderHeight,
         resources: this.stageResources,
       },
     );
@@ -4497,6 +4640,29 @@ export class WebGpuPostGraph {
         { binding: 2, resource: compositeColor.view },
       ],
     });
+    this.fxaaBindGroupHdr = this.device.createBindGroup({
+      layout: this.fxaaPipelineHdr.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.postUniformBuffer } },
+        { binding: 1, resource: this.linearSampler },
+        { binding: 2, resource: compositeColor.view },
+      ],
+    });
+    this.smaaBindGroupHdr = this.device.createBindGroup({
+      layout: this.smaaPipelineHdr.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: this.postUniformBuffer } },
+        { binding: 1, resource: this.linearSampler },
+        { binding: 2, resource: compositeColor.view },
+      ],
+    });
+    this.presentBindGroupHdr = this.device.createBindGroup({
+      layout: this.presentPipelineHdr.getBindGroupLayout(0),
+      entries: [
+        { binding: 1, resource: this.linearSampler },
+        { binding: 2, resource: compositeColor.view },
+      ],
+    });
 
     this.executeStages(
       'pre-composite',
@@ -4508,8 +4674,8 @@ export class WebGpuPostGraph {
         frameIndex,
         timeSeconds,
         deltaTimeMs,
-        width: this.width,
-        height: this.height,
+        width: this.renderWidth,
+        height: this.renderHeight,
         resources: this.stageResources,
       },
     );
@@ -4520,23 +4686,75 @@ export class WebGpuPostGraph {
       pass.end();
     });
 
-    this.tp(timings, config.antiAliasing.mode === 'smaa' ? 'webgpu-smaa' : config.antiAliasing.mode === 'fxaa' ? 'webgpu-fxaa' : 'webgpu-present', () => {
-      const pass = enc.beginRenderPass({ colorAttachments: [{view:canvas, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
-      if (config.antiAliasing.mode === 'smaa' && this.smaaBindGroup) {
-        pass.setPipeline(this.smaaPipeline);
-        pass.setBindGroup(0, this.smaaBindGroup);
-        pass.draw(3);
-      } else if (config.antiAliasing.mode === 'fxaa' && this.fxaaBindGroup) {
-        pass.setPipeline(this.fxaaPipeline);
-        pass.setBindGroup(0, this.fxaaBindGroup);
-        pass.draw(3);
-      } else if (this.presentBindGroup) {
-        pass.setPipeline(this.presentPipeline);
-        pass.setBindGroup(0, this.presentBindGroup);
-        pass.draw(3);
-      }
-      pass.end();
-    });
+    // When the internal render scale matches the canvas (renderScale === 1)
+    // the AA / present pass writes directly to the swapchain just as it
+    // historically did. When they differ, AA writes to the render-scale
+    // `aa-output` intermediate so the upscale pass can reconstruct edges
+    // and CAS-sharpen on its way to the swapchain. AA mode `none` skips
+    // its own pass entirely while upscaling — the upscale shader can
+    // sample `composite-color` directly with no perceptual difference
+    // from a passthrough copy.
+    const aaOutput = this.req('aa-output');
+    const upscaleNeeded = this.renderWidth !== this.width || this.renderHeight !== this.height;
+    const aaMode = config.antiAliasing.mode;
+    const skipAaPass = upscaleNeeded && aaMode === 'none';
+    const aaTargetView = upscaleNeeded ? aaOutput.view : canvas;
+
+    if (!skipAaPass) {
+      // Pick the AA / present pipeline whose color-target format matches
+      // the attachment we're about to bind: swapchain (this.format) when
+      // rendering at native resolution, rgba16float when feeding the
+      // upscale pass via the `aa-output` intermediate.
+      const smaaPipe = upscaleNeeded ? this.smaaPipelineHdr : this.smaaPipeline;
+      const fxaaPipe = upscaleNeeded ? this.fxaaPipelineHdr : this.fxaaPipeline;
+      const presentPipe = upscaleNeeded ? this.presentPipelineHdr : this.presentPipeline;
+      const smaaBg = upscaleNeeded ? this.smaaBindGroupHdr : this.smaaBindGroup;
+      const fxaaBg = upscaleNeeded ? this.fxaaBindGroupHdr : this.fxaaBindGroup;
+      const presentBg = upscaleNeeded ? this.presentBindGroupHdr : this.presentBindGroup;
+      this.tp(timings, aaMode === 'smaa' ? 'webgpu-smaa' : aaMode === 'fxaa' ? 'webgpu-fxaa' : 'webgpu-present', () => {
+        const pass = enc.beginRenderPass({ colorAttachments: [{view:aaTargetView, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
+        if (aaMode === 'smaa' && smaaBg) {
+          pass.setPipeline(smaaPipe);
+          pass.setBindGroup(0, smaaBg);
+          pass.draw(3);
+        } else if (aaMode === 'fxaa' && fxaaBg) {
+          pass.setPipeline(fxaaPipe);
+          pass.setBindGroup(0, fxaaBg);
+          pass.draw(3);
+        } else if (presentBg) {
+          pass.setPipeline(presentPipe);
+          pass.setBindGroup(0, presentBg);
+          pass.draw(3);
+        }
+        pass.end();
+      });
+    }
+
+    if (upscaleNeeded) {
+      // Source for the upscaler: AA output when AA actually ran, raw
+      // composite color when AA was skipped. Both are at render scale,
+      // both rgba16float — same shader path either way.
+      const upscaleSourceView = aaMode === 'none' ? compositeColor.view : aaOutput.view;
+      const upscaleData = new Float32Array([this.renderWidth, this.renderHeight, 0, 0]);
+      this.device.queue.writeBuffer(this.upscaleUniformBuffer, 0, upscaleData);
+      this.upscaleBindGroup = this.device.createBindGroup({
+        layout: this.upscalePipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.upscaleUniformBuffer } },
+          { binding: 1, resource: this.linearSampler },
+          { binding: 2, resource: upscaleSourceView },
+        ],
+      });
+      this.tp(timings, 'webgpu-upscale', () => {
+        const pass = enc.beginRenderPass({ colorAttachments: [{view:canvas, loadOp:'clear', storeOp:'store', clearValue:{r:0,g:0,b:0,a:1}}] });
+        if (this.upscaleBindGroup) {
+          pass.setPipeline(this.upscalePipeline);
+          pass.setBindGroup(0, this.upscaleBindGroup);
+          pass.draw(3);
+        }
+        pass.end();
+      });
+    }
 
     this.device.queue.submit([enc.finish()]);
 
@@ -4607,7 +4825,7 @@ export class WebGpuPostGraph {
     // clamp XY around the casters' centroid -- both produced visible
     // smearing on mobile where distant casters fell outside the box and
     // received clamp-to-edge shadow texels.
-    const lodActive = this.lodConfig.enabled && this.lodConfig.shadowDistanceMultiplier < 1;
+    const lodActive = this.lodConfig.shadowDistanceMultiplier !== 1;
     const cullRadius = lodActive
       ? this.camera.getFar() * this.lodConfig.shadowDistanceMultiplier
       : Number.POSITIVE_INFINITY;
@@ -6376,11 +6594,10 @@ export class WebGpuPostGraph {
    * renderer reload. `tessellationFactor` still requires re-creating
    * geometry (host responsibility).
    */
-  applyLodConfig(lod: LodConfig): void {
+  applyLodConfig(lod: PerformanceConfig): void {
     const previous = this.lodConfig;
     this.lodConfig = lod;
     const samplerChanged =
-      previous.enabled !== lod.enabled ||
       previous.mipLodBias !== lod.mipLodBias ||
       previous.maxAnisotropy !== lod.maxAnisotropy;
     if (samplerChanged) {
@@ -6541,7 +6758,7 @@ export class WebGpuPostGraph {
     }
 
     const pending = (async (): Promise<LoadedTexture> => {
-      const cap = this.lodConfig.enabled ? this.lodConfig.maxTextureSize : 0;
+      const cap = this.lodConfig.maxTextureSize;
       const bitmaps = await Promise.all(
         normalizedUrls.map(async (url) => {
           const response = await fetch(url);
@@ -6613,7 +6830,7 @@ export class WebGpuPostGraph {
       }
       const blob = await response.blob();
       const rawImage = await createImageBitmap(blob);
-      const cap = this.lodConfig.enabled ? this.lodConfig.maxTextureSize : 0;
+      const cap = this.lodConfig.maxTextureSize;
       const image = await downsampleImageBitmap(rawImage, cap);
       const texture = this.device.createTexture({
         size: { width: image.width, height: image.height, depthOrArrayLayers: 1 },

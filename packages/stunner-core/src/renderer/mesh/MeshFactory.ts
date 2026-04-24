@@ -5,10 +5,10 @@ import { VERTEX_STRIDE_BYTES } from './MeshTypes';
 
 const F32_PER_VERTEX = VERTEX_STRIDE_BYTES / 4; // 12
 /**
- * Scale an authored segment count by `RendererConfig.performance.lod
- * .tessellationFactor`, clamped to a per-factory minimum so degenerate
- * geometry can never be produced. Pass `factor = 1` (the default) to
- * preserve the authored count exactly.
+ * Scale an authored segment count by `RendererConfig.performance.tessellationFactor`,
+ * clamped to a per-factory minimum so degenerate geometry can never be
+ * produced. Pass `factor = 1` (the default) to preserve the authored
+ * count exactly.
  */
 export const applyTessellationFactor = (
   segments: number,
@@ -92,8 +92,7 @@ export type SphereOptions = {
   heightSegments?: number;
   /**
    * Optional multiplier applied to `widthSegments` and `heightSegments`,
-   * typically sourced from `RendererConfig.performance.lod
-   * .tessellationFactor`. Default 1.
+   * typically sourced from `RendererConfig.performance.tessellationFactor`. Default 1.
    */
   tessellationFactor?: number;
 };

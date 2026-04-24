@@ -63,7 +63,7 @@ Every factory option type accepts an optional `tessellationFactor`
 (defaults to `1`). The factor is multiplied into each segment count
 before the per-shape minimum clamp via the shared
 `applyTessellationFactor` helper, so passing
-`RendererConfig.performance.lod.tessellationFactor` (e.g. `0.5`) halves
+`RendererConfig.performance.tessellationFactor` (e.g. `0.5`) halves
 authored detail without dropping below the safe minimum. See
 `lod.md`.
 

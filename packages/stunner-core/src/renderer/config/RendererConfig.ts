@@ -178,18 +178,39 @@ export type CompressedTextureFamily = 'bc' | 'etc2' | 'astc';
  */
 export type LodMaxTextureSize = 0 | 256 | 512 | 1024 | 2048 | 4096 | 8192;
 export type LodMaxAnisotropy = 1 | 2 | 4 | 8 | 16;
-export type LodConfig = {
+export type PerformanceConfig = {
   /**
-   * Master switch for the LOD subsystem. When `false`, every other field
-   * is ignored and the renderer behaves exactly as if no LOD config were
-   * present (full-resolution textures, default samplers, full instance
-   * counts, no fade or distance scaling).
+   * When `true` the renderer schedules each frame via `requestAnimationFrame`,
+   * which is intrinsically aligned to the display's vertical-sync interval.
+   * When `false` the engine schedules frames as fast as the runtime allows
+   * (using a `MessageChannel`-based microtask hop) so the only ceiling is
+   * `targetFps`. Disabling vsync increases CPU/GPU load and can introduce
+   * tearing; it is primarily useful for performance benchmarking.
    */
-  enabled: boolean;
+  vsync: boolean;
+  /**
+   * Upper bound on rendered frames per second. Frames that arrive sooner
+   * than `1000 / targetFps` after the previous render are skipped (the
+   * loop reschedules itself without recording the frame, so animation,
+   * camera interpolation, and simulation see the larger combined delta on
+   * the next render). Range `[5, 240]`.
+   */
+  targetFps: number;
+  /**
+   * Multiplier applied to the canvas dimensions to determine the
+   * internal render resolution. The scene, lighting, post-processing,
+   * and AA stages all run at `canvas * renderScale`; a final upscale
+   * stage (Anime4K-inspired Catmull-Rom + adaptive sharpen) blits to
+   * the swapchain at the canvas resolution. A value of exactly `1`
+   * skips the upscale pass entirely (zero overhead). Values below `1`
+   * trade visual sharpness for fillrate; values above `1` super-sample
+   * for higher quality at higher cost. Range `[0.25, 1.5]`.
+   */
+  renderScale: number;
   /**
    * Coarse quality tier. Examples and authored content can branch on this
    * to pick LOD chains, shader complexity, or material variants. The HUD
-   * surfaces it as a single dropdown that remaps the other knobs.
+   * surfaces it as a single dropdown that remaps the other LOD knobs.
    */
   qualityPreset: LodQualityPreset;
   /**
@@ -245,31 +266,6 @@ export type LodConfig = {
    */
   allowedCompressedFormats: CompressedTextureFamily[];
 };
-export type PerformanceConfig = {
-  /**
-   * When `true` the renderer schedules each frame via `requestAnimationFrame`,
-   * which is intrinsically aligned to the display's vertical-sync interval.
-   * When `false` the engine schedules frames as fast as the runtime allows
-   * (using a `MessageChannel`-based microtask hop) so the only ceiling is
-   * `targetFps`. Disabling vsync increases CPU/GPU load and can introduce
-   * tearing; it is primarily useful for performance benchmarking.
-   */
-  vsync: boolean;
-  /**
-   * Upper bound on rendered frames per second. Frames that arrive sooner
-   * than `1000 / targetFps` after the previous render are skipped (the
-   * loop reschedules itself without recording the frame, so animation,
-   * camera interpolation, and simulation see the larger combined delta on
-   * the next render). Range `[5, 240]`.
-   */
-  targetFps: number;
-  /**
-   * Level-of-detail subsystem. See `LodConfig` for per-field semantics.
-   * Embedded inside `performance` because every LOD knob ultimately
-   * trades visual fidelity for frame budget.
-   */
-  lod: LodConfig;
-};
 export type RendererConfig = {
   preset: QualityPreset;
   clustered: ClusteredConfig;
@@ -320,10 +316,13 @@ const SHADOW_TUNING_DEFAULTS: Pick<
  * with a more aggressive profile via the settings JSON; desktop builds
  * inherit the preset row unchanged. The matrix mirrors the table in
  * `documentation/lod.md`.
+ *
+ * Holds only the LOD-related sub-fields; `vsync`, `targetFps`, and
+ * `renderScale` are filled in by `makePerformanceDefaults`.
  */
-const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig> = {
+type LodDefaultsRow = Omit<PerformanceConfig, 'vsync' | 'targetFps' | 'renderScale'>;
+const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodDefaultsRow> = {
   low: {
-    enabled: true,
     qualityPreset: 'very-low',
     instanceDensity: 0.25,
     tessellationFactor: 0.5,
@@ -335,7 +334,6 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     allowedCompressedFormats: [],
   },
   medium: {
-    enabled: true,
     qualityPreset: 'medium',
     instanceDensity: 0.5,
     tessellationFactor: 0.75,
@@ -347,7 +345,6 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     allowedCompressedFormats: [],
   },
   high: {
-    enabled: false,
     qualityPreset: 'high',
     instanceDensity: 1.0,
     tessellationFactor: 1.0,
@@ -359,7 +356,6 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     allowedCompressedFormats: [],
   },
   ultra: {
-    enabled: false,
     qualityPreset: 'ultra',
     instanceDensity: 1.0,
     tessellationFactor: 1.0,
@@ -371,10 +367,18 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     allowedCompressedFormats: [],
   },
 };
+const RENDER_SCALE_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, number> = {
+  low: 0.75,
+  medium: 1.0,
+  high: 1.0,
+  ultra: 1.0,
+};
 const makePerformanceDefaults = (preset: Exclude<QualityPreset, 'custom'>): PerformanceConfig => ({
   vsync: true,
   targetFps: 240,
-  lod: { ...LOD_DEFAULTS_BY_PRESET[preset], allowedCompressedFormats: [] },
+  renderScale: RENDER_SCALE_BY_PRESET[preset],
+  ...LOD_DEFAULTS_BY_PRESET[preset],
+  allowedCompressedFormats: [],
 });
 /**
  * Default `PerformanceConfig` exported for the React HUD package's
@@ -386,15 +390,15 @@ export const PERFORMANCE_DEFAULTS: PerformanceConfig = makePerformanceDefaults('
 /**
  * The cascaded sub-fields a `LodQualityPreset` choice should populate
  * when the user picks a preset in the HUD. Excludes meta-fields the
- * user controls independently of the preset (`enabled`, `qualityPreset`
- * itself, and the compression whitelist).
+ * user controls independently of the preset (`qualityPreset` itself
+ * and the compression whitelist).
  */
 export type LodPresetProfile = Omit<
-  LodConfig,
-  'enabled' | 'qualityPreset' | 'allowedCompressedFormats'
+  LodDefaultsRow,
+  'qualityPreset' | 'allowedCompressedFormats'
 >;
 
-const stripMeta = (lod: LodConfig): LodPresetProfile => ({
+const stripMeta = (lod: LodDefaultsRow): LodPresetProfile => ({
   instanceDensity: lod.instanceDensity,
   tessellationFactor: lod.tessellationFactor,
   shadowDistanceMultiplier: lod.shadowDistanceMultiplier,
@@ -437,6 +441,27 @@ const LOD_PRESET_PROFILES: Record<LodQualityPreset, LodPresetProfile> = {
  */
 export const resolveLodPresetProfile = (preset: LodQualityPreset): LodPresetProfile => {
   return { ...LOD_PRESET_PROFILES[preset] };
+};
+
+/**
+ * Suggested `performance.renderScale` for each LOD quality preset. The
+ * HUD applies this when the user picks a new LOD preset so the render
+ * scale tracks the preset's intent (very-low → 50% internal resolution
+ * with upscale, low → 75%, others → native). Independent of the LOD
+ * cascade itself because `renderScale` lives on `PerformanceConfig`,
+ * not `LodConfig` (which no longer exists; LOD knobs are inlined on
+ * `PerformanceConfig`).
+ */
+const LOD_PRESET_RENDER_SCALE: Record<LodQualityPreset, number> = {
+  ultra: 1.0,
+  high: 0.75,
+  medium: 0.6,
+  low: 0.5,
+  'very-low': 0.4,
+};
+
+export const resolveRenderScaleForLodPreset = (preset: LodQualityPreset): number => {
+  return LOD_PRESET_RENDER_SCALE[preset];
 };
 
 const ARTISTIC_BASE_CONFIG: Pick<

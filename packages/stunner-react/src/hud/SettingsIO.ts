@@ -169,10 +169,7 @@ export const createDefaultPanelSettings = (): PanelSettings => {
     },
     performance: {
       ...base.performance,
-      lod: {
-        ...base.performance.lod,
-        allowedCompressedFormats: [...base.performance.lod.allowedCompressedFormats],
-      },
+      allowedCompressedFormats: [...base.performance.allowedCompressedFormats],
     },
   };
 };
