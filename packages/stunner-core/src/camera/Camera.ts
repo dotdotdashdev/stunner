@@ -187,6 +187,14 @@ export class Camera {
 
   private interpolationSpeed: number;
   private lastAdvanceMs: number | null = null;
+  // When true, interpolation is being advanced by an external driver
+  // (typically the renderer at the top of each frame using the rAF
+  // timestamp). In that mode the implicit `tickIfNeeded` performed on
+  // every read becomes a no-op so reads can't double-step the easing
+  // and so the per-frame dt matches the display vblank cadence rather
+  // than wall-clock time sampled at unpredictable points within a
+  // frame's JS work.
+  private externallyDriven = false;
 
   private aspectRatio: number;
   private near: number;
@@ -326,6 +334,25 @@ export class Camera {
    */
   snapToTarget(): void {
     this.snapDisplayToTarget();
+  }
+
+  /**
+   * Advance the display→target easing by an externally-supplied frame
+   * delta. The renderer should call this once per frame at the top of
+   * its `requestAnimationFrame` callback, passing the rAF-paced delta
+   * (`(timestamp - lastTimestamp) / 1000`). Once any caller has used
+   * this entrypoint the camera switches to externally-driven mode and
+   * stops sampling `performance.now()` on read — motion is then paced
+   * exactly to the renderer's vblank cadence instead of to the
+   * wall-clock moment each getter happened to be invoked, which is
+   * what produces apparent stutter (uneven step sizes) at otherwise
+   * steady frame rates.
+   */
+  advanceInterpolation(deltaSeconds: number): void {
+    this.externallyDriven = true;
+    this.lastAdvanceMs = null;
+    if (!Number.isFinite(deltaSeconds) || deltaSeconds <= 0) return;
+    this.applyInterpolationStep(deltaSeconds);
   }
 
   getLocation(): Vec3 {
@@ -587,6 +614,14 @@ export class Camera {
   }
 
   private tickIfNeeded(): void {
+    // When an external driver (renderer's rAF loop) is feeding
+    // `advanceInterpolation`, do not also tick on read. Reads happen
+    // multiple times per frame (matrix builds, frame-hook contexts,
+    // post stages); allowing each one to sample `performance.now()`
+    // would split a single frame's easing into uneven sub-steps and
+    // visibly stutter motion even though rAF pacing is steady.
+    if (this.externallyDriven) return;
+
     // No-op when display already equals target — no clock work, no
     // matrix dirtying. Keeps idle frames cheap.
     const settled =
@@ -610,7 +645,10 @@ export class Camera {
     const dt = Math.max(0, (now - this.lastAdvanceMs) / 1000);
     this.lastAdvanceMs = now;
     if (dt <= 0) return;
+    this.applyInterpolationStep(dt);
+  }
 
+  private applyInterpolationStep(dt: number): void {
     // Frame-rate-independent exponential easing: at the reference 60 Hz
     // each frame moves `interpolationSpeed` of the remaining gap; longer
     // dt naturally accumulates more easing through the power.
@@ -619,27 +657,32 @@ export class Camera {
         ? 1
         : 1 - Math.pow(1 - this.interpolationSpeed, dt * REFERENCE_FRAME_HZ);
 
+    let changed = false;
     for (let i = 0; i < 3; i += 1) {
+      if (this.displayLocation[i] === this.location[i]) continue;
       const next = this.displayLocation[i] + (this.location[i] - this.displayLocation[i]) * alpha;
-      this.displayLocation[i] =
-        Math.abs(this.location[i] - next) < SETTLE_EPSILON ? this.location[i] : next;
+      const settled = Math.abs(this.location[i] - next) < SETTLE_EPSILON;
+      this.displayLocation[i] = settled ? this.location[i] : next;
+      changed = true;
     }
     for (let i = 0; i < 3; i += 1) {
+      if (this.displayRotationEuler[i] === this.rotationEuler[i]) continue;
       const next =
         this.displayRotationEuler[i] +
         (this.rotationEuler[i] - this.displayRotationEuler[i]) * alpha;
-      this.displayRotationEuler[i] =
-        Math.abs(this.rotationEuler[i] - next) < SETTLE_EPSILON
-          ? this.rotationEuler[i]
-          : next;
+      const settled = Math.abs(this.rotationEuler[i] - next) < SETTLE_EPSILON;
+      this.displayRotationEuler[i] = settled ? this.rotationEuler[i] : next;
+      changed = true;
     }
-    {
+    if (this.displayFovYRadians !== this.fovYRadians) {
       const next =
         this.displayFovYRadians + (this.fovYRadians - this.displayFovYRadians) * alpha;
-      this.displayFovYRadians =
-        Math.abs(this.fovYRadians - next) < SETTLE_EPSILON ? this.fovYRadians : next;
+      const settled = Math.abs(this.fovYRadians - next) < SETTLE_EPSILON;
+      this.displayFovYRadians = settled ? this.fovYRadians : next;
+      changed = true;
     }
 
+    if (!changed) return;
     this.viewDirty = true;
     this.projectionDirty = true;
     this.viewProjectionDirty = true;

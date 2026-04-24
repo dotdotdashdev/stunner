@@ -18,7 +18,7 @@ If you are a coding agent, read `packages/stunner-core/documentation/context.md`
 Install the packages from this private repository using a Git URL and workspace-aware package manager behavior in your consumer setup.
 
 ```
-npm install github:dotdotdashdev/stunner#semver:^0.2.0
+npm install github:dotdotdashdev/stunner#semver:^0.2.1
 ```
 
 ## Notes
@@ -26,3 +26,16 @@ npm install github:dotdotdashdev/stunner#semver:^0.2.0
 - `@stunner/react` depends on `@stunner/core`.
 - `@stunner/draco` and `@stunner/usd` are optional addons; `@stunner/core` does not import them.
 - Documentation for engine architecture and workflows is shipped in `packages/stunner-core/documentation`.
+
+## Secure Context Requirement (HTTPS)
+
+Stunner is built on WebGPU, which the browser only exposes in a [secure context](https://developer.mozilla.org/docs/Web/Security/Secure_Contexts). `http://localhost` and `http://127.0.0.1` are treated as secure, so a plain `vite`/`webpack-dev-server` on your own machine works out of the box. Any other origin — including a LAN IP like `http://192.168.1.42:5173` that you load on a phone, tablet, or another laptop — must be served over **HTTPS**, otherwise `navigator.gpu` is `undefined` and the renderer fails to initialize.
+
+To test on other devices on your local network, run your dev script with TLS enabled. For Vite that means either passing `--https` (with a self-signed cert) or wiring in `@vitejs/plugin-basic-ssl`:
+
+```
+npm run dev -- --host 0.0.0.0 --https
+```
+
+Because the certificate is self-signed, the browser on the remote device will block the page on first load with a privacy warning ("Your connection is not private", "NET::ERR_CERT_AUTHORITY_INVALID", or similar). To proceed, tap the warning's **Advanced** option and then **Proceed** / **Continue to site** / **Visit this website** (the exact label varies by browser — Chrome and Edge use "Advanced → Proceed", Safari uses "Show Details → visit this website", Firefox uses "Advanced → Accept the Risk and Continue"). After accepting once, the device will remember the exception for the session and WebGPU will be available.
+

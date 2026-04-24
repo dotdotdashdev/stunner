@@ -112,7 +112,7 @@ The USD demo is split into three sibling examples in `stunner-demo/src/examples/
 
 Shared helpers (USD-texture materialisation, scene cloning, reflection-probe utilities) live in `stunner-demo/src/examples/usd/shared.ts`.
 
-Switch examples from the example dropdown HUD. Settings auto-load from per-example files: `stunner-demo/public/settings/porsche.json`, `train.json`, `city.json`.
+Switch examples from the example dropdown HUD. Settings auto-load from per-example, per-platform files: `stunner-demo/public/settings/porsche.desktop.json` (or `porsche.mobile.json` on actual mobile platforms), and likewise for `train.*.json` and `city.*.json`. Mobile variants reduce `targetFps` to 30, disable depth of field and motion blur, and shrink shadow atlas / directional resolution to 2048.
 
 Assets without authored `UsdLux` lights fall back to the renderer's default
 directional key so they remain visible. Production consumers should author

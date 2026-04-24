@@ -46,6 +46,7 @@ Schema notes:
 - Global illumination fields are under `panelSettings.globalIllumination`.
 - Key light azimuth/elevation are under `panelSettings.globalIllumination.keyLightAzimuthDeg` and `panelSettings.globalIllumination.keyLightElevationDeg`.
 - Light shafts are nested under `panelSettings.emissiveEffects.lightShafts`.
+- Performance scheduler controls are under `panelSettings.performance` (`vsync: boolean`, `targetFps: number` in `[5, 240]`). See `performance-controls.md`.
 - Deprecated aliases (for example `lightingTuning`) are not part of this API.
 - `RendererHud` import path supports legacy files that still place key light azimuth/elevation under `panelSettings.shadows`.
 

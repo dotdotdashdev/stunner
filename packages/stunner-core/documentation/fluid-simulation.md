@@ -1,40 +1,40 @@
-# Water Simulation
+# Fluid Simulation
 
-Agent target: understand the GPU water-simulation system (`stunner-core`'s
-`Ocean` class and `WaterMaterial` type), what stages it injects, what
+Agent target: understand the GPU fluid-simulation system (`stunner-core`'s
+`FluidSurface` class and `FluidMaterial` type), what stages it injects, what
 renderer resources it depends on, and what knobs exist for tuning.
 
 ## Source of truth
 
-- `packages/stunner-core/src/water/Ocean.ts`
-- `packages/stunner-core/src/water/WaterTypes.ts`
-- `packages/stunner-core/src/water/index.ts`
+- `packages/stunner-core/src/fluid/FluidSurface.ts`
+- `packages/stunner-core/src/fluid/FluidTypes.ts`
+- `packages/stunner-core/src/fluid/index.ts`
 - `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts`
   (specifically `SCENE_UNIFORMS_WGSL` and the `stageResources` map)
 
 ## What it is, and what it isn't
 
-Water is a **dynamic system**, not a model. It's deliberately separate
+Fluid is a **dynamic system**, not a model. It's deliberately separate
 from `PbrMaterial` and the deferred-PBR draw path:
 
-- A modeller can't author water the way they author a mesh. Water is
-  procedural — animated by a Tessendorf-style ocean spectrum on the GPU.
+- A modeller can't author fluid the way they author a mesh. Fluid is
+  procedural — animated by a Tessendorf-style fluid spectrum on the GPU.
 - Its shading model (Fresnel-mixed sky reflection + screen-space scene-
   color refraction + sun specular + foam + SSS) is fundamentally
   different from the engine's deferred PBR path.
 - It draws itself from its own `pre-post` stage AFTER all opaque +
   transparent scene geometry has settled into `scene-hdr`. Do NOT add
-  anything from `Ocean` to `scene.meshes`.
+  anything from `FluidSurface` to `scene.meshes`.
 
 ## Public surface
 
 ```ts
-import { Ocean, createDefaultWaterMaterial } from '@stunner/core';
+import { FluidSurface, createDefaultFluidMaterial } from '@stunner/core';
 
-const ocean = new Ocean({
+const fluid = new FluidSurface({
   size: 160,                         // tile size in world units (XZ)
   gridResolution: 256,               // FFT N (must be power of two)
-  height: 0,                         // calm-water Y
+  height: 0,                         // calm-fluid Y
   windDirectionDegrees: 35,
   windSpeed: 9,
   amplitude: 1.5,                    // post-FFT linear gain
@@ -42,35 +42,35 @@ const ocean = new Ocean({
   // `windDirectionOffsetDegrees` adds to the global wind direction so
   // the chop and ripple bands cross the swell instead of marching in
   // lock-step — the visual difference between a single directional
-  // spectrum and a real ocean.
+  // spectrum and a real fluid.
   cascades: [
     { tileRepeats: 4,  weight: 1.0,  windDirectionOffsetDegrees: 0   },
     { tileRepeats: 20, weight: 0.5,  windDirectionOffsetDegrees: 30  },
     { tileRepeats: 80, weight: 0.25, windDirectionOffsetDegrees: -45 },
   ],
-  material: createDefaultWaterMaterial(),
+  material: createDefaultFluidMaterial(),
 });
 
 engineOptions.webGpuStages = [
   ...otherStages,
-  ...ocean.stages,           // injects: 'ocean-fft' (pre-scene),
-                             //          'ocean-shading' (pre-post)
+  ...fluid.stages,           // injects: 'fluid-fft' (pre-scene),
+                             //          'fluid-shading' (pre-post)
 ];
 
 // Cheap mutation — does not require re-baking the spectrum unless wind
 // changes; amplitude is a post-FFT gain, foam/SSS live in the material.
-ocean.setOptions({ amplitude: 0.6, windSpeed: 12 });
-ocean.setOptions({ material: { foamStrength: 0.5 } });
+fluid.setOptions({ amplitude: 0.6, windSpeed: 12 });
+fluid.setOptions({ material: { foamStrength: 0.5 } });
 
 // Tear down on dispose.
-ocean.dispose();
+fluid.dispose();
 ```
 
 ## Architecture (compute pipeline)
 
-`Ocean` injects two `WebGpuStage`s:
+`FluidSurface` injects two `WebGpuStage`s:
 
-1. **`ocean-fft`** at `pre-scene`. Per cascade:
+1. **`fluid-fft`** at `pre-scene`. Per cascade:
    - `bake` (one-shot per spectrum change): writes Phillips-spectrum
      `h0(k)` and `h0(-k)*` into per-cascade storage buffers. Uses
      hashed Gaussian noise so the CPU never uploads random numbers.
@@ -78,7 +78,7 @@ ocean.dispose();
      `windDirectionDegrees + cascade.windDirectionOffsetDegrees`, so
      each cascade can target a different swell heading.
    - `time-step` (per frame): evolves the height spectrum to
-     `h(k,t) = h0·e^{iωt} + h0*·e^{-iωt}` with deep-water dispersion
+     `h(k,t) = h0·e^{iωt} + h0*·e^{-iωt}` with deep-fluid dispersion
      `ω = √(g·|k|)`, and ALSO writes the two Tessendorf horizontal-
      displacement spectra `Dx(k) = -i·(kx/|k|)·h(k)` and
      `Dz(k) = -i·(kz/|k|)·h(k)` into separate buffers.
@@ -92,7 +92,7 @@ ocean.dispose();
      domain `Dx` / `Dz` displacement directly, scales them by the
      `material.choppyScale` knob, applies the per-cascade weight, and
      writes everything into the cascade's field buffer.
-2. **`ocean-shading`** at `pre-post`. Reads `scene-hdr` (refraction
+2. **`fluid-shading`** at `pre-post`. Reads `scene-hdr` (refraction
    source), `scene-depth` (foam mask), and `scene-frame-uniforms`
    (FrameUniforms struct). Copies `scene-hdr → sceneCopy`, then draws a
    tessellated XZ plane that bilinear-samples each cascade's field and
@@ -116,9 +116,9 @@ than any single cascade. Each cascade tiles its field by `tileRepeats`
 across the visible mesh; the seams tile cleanly because each spectrum is
 periodic by construction.
 
-`CASCADE_COUNT` is hardcoded to 3 in `Ocean.ts` so the WGSL bind group
+`CASCADE_COUNT` is hardcoded to 3 in `FluidSurface.ts` so the WGSL bind group
 layout for the render stage stays stable. Changing the count requires
-updating the render shader's binding list and `WaterUniforms`.
+updating the render shader's binding list and `FluidUniforms`.
 
 ### Per-frame dispatch budget
 
@@ -138,12 +138,12 @@ rounded crests instead of the pointed ones the spectrum implies.
 
 ## Render stage bindings
 
-The `ocean-shading` stage owns this bind group layout:
+The `fluid-shading` stage owns this bind group layout:
 
 | Binding | Resource                | Visibility           | Notes |
 |---------|-------------------------|----------------------|-------|
 | 0       | `FrameUniforms` buffer  | Vertex + Fragment    | from `stageResources['scene-frame-uniforms']` |
-| 1       | `WaterUniforms` buffer  | Vertex + Fragment    | owned by Ocean |
+| 1       | `FluidUniforms` buffer  | Vertex + Fragment    | owned by FluidSurface |
 | 2       | cascade 0 field         | Vertex (storage)     | dispX/Y/Z + dHdX/dHdZ per cell |
 | 3       | cascade 1 field         | Vertex (storage)     |       |
 | 4       | cascade 2 field         | Vertex (storage)     |       |
@@ -154,27 +154,27 @@ The `ocean-shading` stage owns this bind group layout:
 ## Renderer resources consumed
 
 - **`scene-hdr`** (texture handle): the post-scene HDR target. Copied
-  into the Ocean-owned `sceneCopy` texture each frame so the fragment
-  shader can sample colour BEHIND the water (WebGPU forbids reading from
+  into the FluidSurface-owned `sceneCopy` texture each frame so the fragment
+  shader can sample colour BEHIND the fluid (WebGPU forbids reading from
   an attachment in the same pass).
 - **`scene-depth`** (texture handle): the post-scene depth target. Used
-  as a `texture_depth_2d` for the depth-edge foam pass. The Ocean stage
+  as a `texture_depth_2d` for the depth-edge foam pass. The FluidSurface stage
   attaches it as `depthReadOnly: true` in its render pass so other
   stages can still depth-test.
 - **`scene-frame-uniforms`** (GPUBuffer): the engine's `FrameUniforms`
-  buffer. Ocean's WGSL has a struct that mirrors `SCENE_UNIFORMS_WGSL`
+  buffer. FluidSurface's WGSL has a struct that mirrors `SCENE_UNIFORMS_WGSL`
   in `WebGpuPostGraph.ts`; **stage authors must keep these in sync** if
   the engine struct changes.
 
-## `WaterMaterial` tunables
+## `FluidMaterial` tunables
 
-Defined in `WaterTypes.ts`. All linear-space.
+Defined in `FluidTypes.ts`. All linear-space.
 
 | Field                | Default       | Effect |
 |----------------------|---------------|--------|
 | `deepColor`          | `[0.012, 0.06, 0.09]` | Sub-surface tint at grazing / deep view |
 | `shallowColor`       | `[0.18, 0.36, 0.34]`  | Sub-surface tint when looking straight down |
-| `fresnelF0`          | `0.02`        | Schlick F0 for air→water (physically ~0.02) |
+| `fresnelF0`          | `0.02`        | Schlick F0 for air→fluid (physically ~0.02) |
 | `reflectionStrength` | `1`           | Multiplier on Fresnel-mixed reflection |
 | `refractionStrength` | `18`          | Screen-space UV displacement amplitude |
 | `specularExponent`   | `720`         | Sun specular tightness (higher = sharper) |
@@ -182,7 +182,7 @@ Defined in `WaterTypes.ts`. All linear-space.
 | `reflectionTint`     | `[1, 1, 1]`   | Multiplier on procedural-sky reflection |
 | `sssStrength`        | `0.5`         | Subsurface-scattering wrap-light strength |
 | `sssColor`           | `[0.05, 0.45, 0.35]` | SSS tint (typically green) |
-| `foamStrength`       | `0.35`        | Depth-edge foam intensity (water meets terrain) |
+| `foamStrength`       | `0.35`        | Depth-edge foam intensity (fluid meets terrain) |
 | `foamThickness`      | `1.5`         | Width of the foam band, metres |
 | `foamColor`          | `[1, 1, 1]`   | Foam tint (currently overridden to white in shader) |
 | `choppyScale`        | `0.7`         | Multiplier on the real Tessendorf horizontal-displacement IFFTs (`Dx`/`Dz`). 0 = round bumps; 0.5–1.3 = realistic pointed crests; >2 starts to fold/loop. |
@@ -191,8 +191,8 @@ Defined in `WaterTypes.ts`. All linear-space.
 
 - **WebGPU only.**
 - **Opaque-only refraction source.** `scene-hdr` is sampled as the
-  refraction backdrop. Transparent geometry that draws BEFORE the water
-  pass shows up correctly; transparent geometry drawn AFTER water (none
+  refraction backdrop. Transparent geometry that draws BEFORE the fluid
+  pass shows up correctly; transparent geometry drawn AFTER fluid (none
   exists today) would not.
 - **Single 3-cascade configuration.** Cascade count is hardcoded to 3.
 - **`amplitude` is a post-FFT linear gain.** Re-tuning amplitude is
@@ -202,17 +202,18 @@ Defined in `WaterTypes.ts`. All linear-space.
 
 ## Agent guidance
 
-- When extending `WaterMaterial`, also extend the WGSL `WaterUniforms`
+- When extending `FluidMaterial`, also extend the WGSL `FluidUniforms`
   struct in `OCEAN_RENDER_SHADER`, the JS upload in
-  `Ocean.uploadWaterUniforms`, and `WATER_UNIFORM_FLOAT_COUNT`.
+  `FluidSurface.uploadFluidUniforms`, and `FLUID_UNIFORM_FLOAT_COUNT`.
 - When changing the `FrameUniforms` layout in `WebGpuPostGraph.ts`,
   update the mirror struct at the top of `OCEAN_RENDER_SHADER`.
 - When adding a new render-stage texture binding, mirror entries in
   `renderBindGroupLayout`, the bind-group entries in the render stage's
   `execute()`, and the WGSL `@group(0) @binding(N)` declarations.
-- Do not register Ocean meshes in `scene.meshes`. Ocean owns its own
+- Do not register FluidSurface meshes in `scene.meshes`. FluidSurface owns its own
   draw via `pre-post` injection.
 - Preserve the rule: **no backticks inside WGSL string templates**, even
   in comments — the host JS string is itself a template literal and a
   stray backtick will close it. Failures from the `skip-stage` policy
   are silent (`console.warn` only) so they're easy to miss.
+

@@ -25,6 +25,8 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/runtime-controls-and-debug-views.md`
 	- `packages/stunner-core/documentation/quality-matrix.md`
 	- `packages/stunner-core/documentation/failover-policy.md`
+	- `packages/stunner-core/documentation/performance-controls.md`
+	- `packages/stunner-core/documentation/lod.md`
 - Frame pipeline and post stack:
 	- `packages/stunner-core/documentation/webgpu-production-frame-pipeline.md`
 	- `packages/stunner-core/documentation/render-graph.md`
@@ -39,7 +41,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/color-grading-tone-mapping.md`
 	- `packages/stunner-core/documentation/fog.md`
 	- `packages/stunner-core/documentation/sky-and-environment.md`
-	- `packages/stunner-core/documentation/water-simulation.md`
+	- `packages/stunner-core/documentation/fluid-simulation.md`
 - Lighting and clustering:
 	- `packages/stunner-core/documentation/light-buffers.md`
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
@@ -68,6 +70,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/camera-and-controllers.md`
 - React integration:
 	- `packages/stunner-core/documentation/stunner-react-renderer-hud-integration.md`
+	- `packages/stunner-core/documentation/react-canvas-lifecycle.md`
 	- `packages/stunner-core/documentation/settings-io-api.md`
 - Advanced external compute integration:
 	- `packages/stunner-core/documentation/advanced/frame-hooks.md`
@@ -83,3 +86,4 @@ Use this routing table before editing code:
 - Preserve additive extension patterns and default-path stability.
 - Prefer typed config and explicit APIs over ad hoc runtime state.
 - Update only the topic docs affected by a change.
+

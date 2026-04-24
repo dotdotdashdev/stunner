@@ -30,6 +30,7 @@ export {
   type SceneInstancedMesh,
   type SceneNode,
   type SceneEnvironment,
+  type LodChainEntry,
   type Mat4,
   mat4Identity,
   mat4Translation,
@@ -37,6 +38,11 @@ export {
   mat4RotationY,
   mat4RotationX,
 } from './renderer/mesh/SceneTypes';
+export {
+  selectLod,
+  computeFadeAlpha,
+  LOD_FADE_CULL_EPSILON,
+} from './renderer/mesh/LodSelection';
 export {
   type RenderLight,
   type BaseLight,
@@ -74,16 +80,24 @@ export {
 } from './terrain';
 
 export {
-  Ocean,
-  type OceanOptions,
-  createDefaultWaterMaterial,
-  type WaterMaterial,
-} from './water';
+  FluidSurface,
+  type FluidSurfaceOptions,
+  createDefaultFluidMaterial,
+  type FluidMaterial,
+} from './fluid';
 
 export {
   createRendererConfig,
+  resolveLodPresetProfile,
   type RendererConfig,
   type QualityPreset,
+  type PerformanceConfig,
+  type LodConfig,
+  type LodPresetProfile,
+  type LodQualityPreset,
+  type LodMaxTextureSize,
+  type LodMaxAnisotropy,
+  type CompressedTextureFamily,
 } from './renderer/config/RendererConfig';
 
 export {
@@ -94,3 +108,4 @@ export {
   type DebugView,
   type RuntimeFeatureToggles,
 } from './renderer/debug/RuntimeControls';
+

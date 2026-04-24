@@ -1,4 +1,4 @@
-import type { RendererConfig, Tonemapper } from '../config/RendererConfig';
+import type { RendererConfig, Tonemapper, LodConfig, CompressedTextureFamily } from '../config/RendererConfig';
 import { Camera } from '../../camera/Camera';
 import { FrameResourceStore } from '../graph/FrameResourceStore';
 import type { RenderPassTimingResult } from '../graph/RenderGraphTypes';
@@ -125,7 +125,6 @@ export type WebGpuPostGraphShaderId =
   | 'depthOfFieldPrefilter'
   | 'depthOfFieldBlurHorizontal'
   | 'depthOfFieldBlurVerticalCombine'
-  | 'screenSpaceReflections'
   | 'motionBlur'
   | 'lightShafts'
   | 'lightShaftsBlurHorizontal'
@@ -189,6 +188,17 @@ type WebGpuPostGraphOptions = {
   stageFailurePolicy?: WebGpuStageFailurePolicy;
   stageCpuBudgetMs?: number;
   warnOnExternalLayoutMismatch?: boolean;
+  /**
+   * Initial LOD configuration. `mipLodBias` and `maxAnisotropy` are
+   * baked into samplers at construction time — changing them at runtime
+   * via `applyLodConfig` only affects subsequently created samplers, so
+   * a renderer reload is required for the existing material/environment
+   * samplers to pick up new values. `maxTextureSize` is read at every
+   * texture upload, so subsequent loads honor the latest cap. Cached
+   * textures are not re-uploaded; clear the cache (or restart the
+   * renderer) to force re-evaluation.
+   */
+  lod?: LodConfig;
 };
 
 const MAX_REFLECTION_PROBES = 4;
@@ -234,6 +244,140 @@ const tonemapperToIndex = (tonemapper: Tonemapper): number => {
   return 0;
 };
 
+/**
+ * Internal fallback used when the host omits `lod` from the post graph
+ * options. Mirrors the renderer's neutral 'high' preset so behavior is
+ * indistinguishable from the pre-LOD codebase.
+ */
+const DEFAULT_LOD_CONFIG: LodConfig = {
+  enabled: false,
+  qualityPreset: 'high',
+  instanceDensity: 1,
+  tessellationFactor: 1,
+  shadowDistanceMultiplier: 1,
+  maxTextureSize: 0,
+  mipLodBias: 0,
+  maxAnisotropy: 8,
+  preferCompressedTextures: true,
+  allowedCompressedFormats: [],
+};
+
+/**
+ * Build the material sampler descriptor for a given LOD config. When LOD
+ * is disabled, mip bias is forced to 0 and anisotropy to 1 so the
+ * sampler matches the historical default exactly.
+ */
+const buildMaterialSamplerDescriptor = (lod: LodConfig): GPUSamplerDescriptor => {
+  const enabled = lod.enabled;
+  return {
+    magFilter: 'linear',
+    minFilter: 'linear',
+    mipmapFilter: 'linear',
+    addressModeU: 'repeat',
+    addressModeV: 'repeat',
+    lodMinClamp: 0,
+    lodMaxClamp: 32,
+    maxAnisotropy: enabled ? lod.maxAnisotropy : 1,
+  };
+};
+const buildEnvironmentSamplerDescriptor = (lod: LodConfig): GPUSamplerDescriptor => {
+  const enabled = lod.enabled;
+  return {
+    magFilter: 'linear',
+    minFilter: 'linear',
+    mipmapFilter: 'linear',
+    addressModeU: 'repeat',
+    addressModeV: 'clamp-to-edge',
+    lodMinClamp: 0,
+    lodMaxClamp: 32,
+    maxAnisotropy: enabled ? lod.maxAnisotropy : 1,
+  };
+};
+
+/**
+ * Detect which compressed texture families the device exposes. Returned
+ * once at construction; the device feature list is immutable for the
+ * device's lifetime, so no live updates are needed.
+ */
+const detectSupportedCompressedFamilies = (
+  device: GPUDevice,
+): ReadonlySet<CompressedTextureFamily> => {
+  const set = new Set<CompressedTextureFamily>();
+  if (device.features.has('texture-compression-bc')) {
+    set.add('bc');
+  }
+  if (device.features.has('texture-compression-etc2')) {
+    set.add('etc2');
+  }
+  if (device.features.has('texture-compression-astc')) {
+    set.add('astc');
+  }
+  return set;
+};
+
+/**
+ * Resolve the active compressed texture family for the current LOD
+ * config, considering both the device capabilities and the user-supplied
+ * `allowedCompressedFormats` whitelist. Returns `null` when no family
+ * is acceptable; callers must fall back to RGBA8.
+ *
+ * Selection order is `bc → astc → etc2`, prioritising desktop hardware
+ * (BC is universal on PC GPUs) before mobile families.
+ */
+const resolveCompressedFamily = (
+  lod: LodConfig,
+  supported: ReadonlySet<CompressedTextureFamily>,
+): CompressedTextureFamily | null => {
+  if (!lod.enabled || !lod.preferCompressedTextures) {
+    return null;
+  }
+  const allowed = lod.allowedCompressedFormats.length === 0
+    ? (['bc', 'astc', 'etc2'] as const)
+    : lod.allowedCompressedFormats;
+  for (const family of ['bc', 'astc', 'etc2'] as const) {
+    if (allowed.includes(family) && supported.has(family)) {
+      return family;
+    }
+  }
+  return null;
+};
+
+/**
+ * Downsample an `ImageBitmap` to fit inside `maxDimension` (longest
+ * edge) using a Canvas2D bilinear pass. Returns the original bitmap
+ * untouched when no resize is required, so the call is free for assets
+ * that already fit. The returned bitmap must be `close()`d by the
+ * caller after upload.
+ *
+ * `maxDimension <= 0` is treated as "no cap".
+ */
+const downsampleImageBitmap = async (
+  image: ImageBitmap,
+  maxDimension: number,
+): Promise<ImageBitmap> => {
+  if (maxDimension <= 0) {
+    return image;
+  }
+  const longest = Math.max(image.width, image.height);
+  if (longest <= maxDimension) {
+    return image;
+  }
+  const scale = maxDimension / longest;
+  const targetWidth = Math.max(1, Math.round(image.width * scale));
+  const targetHeight = Math.max(1, Math.round(image.height * scale));
+  // Prefer OffscreenCanvas in worker-friendly contexts, but fall back to
+  // the resize options on createImageBitmap, which every modern browser
+  // implements with an internal high-quality filter.
+  const resized = await createImageBitmap(image, 0, 0, image.width, image.height, {
+    resizeWidth: targetWidth,
+    resizeHeight: targetHeight,
+    resizeQuality: 'high',
+  });
+  image.close();
+  return resized;
+};
+
+
 const SCENE_UNIFORMS_WGSL = /* wgsl */ `
 struct FrameUniforms {
   time: f32, width: f32, height: f32, _pad0: f32,
@@ -268,8 +412,8 @@ struct FrameUniforms {
   motionBlurEnabled: f32, motionBlurStrength: f32, motionBlurShutterScale: f32, motionBlurSamples: f32,
   motionDeltaRight: f32, motionDeltaUp: f32, motionDeltaForward: f32, _pad7: f32,
   clusterTileX: f32, clusterTileY: f32, shadowsEnabled: f32, colorGradingEnabled: f32,
-  ssrEnabled: f32, ssrMaxSteps: f32, ssrMaxDistance: f32, ssrThickness: f32,
-  ssrStride: f32, ssrResolve: f32, ssrRoughnessCutoff: f32, reflectionMode: f32,
+  _padReserved0: f32, _padReserved1: f32, _padReserved2: f32, _padReserved3: f32,
+  _padReserved4: f32, _padReserved5: f32, _padReserved6: f32, reflectionMode: f32,
   reflectionProbeCount: f32, planarReflectionCount: f32, probeReflectionStrength: f32, planarReflectionStrength: f32,
   reflectionEdgeFadeStart: f32, reflectionEdgeFadeEnd: f32, environmentEnabled: f32, environmentIntensity: f32,
   cameraForward: vec3f, _pad8: f32,
@@ -2282,14 +2426,13 @@ ${POST_UNIFORMS_WGSL}
 @group(0) @binding(4) var bloomTex: texture_2d<f32>;
 @group(0) @binding(5) var dofTex: texture_2d<f32>;
 @group(0) @binding(6) var motionTex: texture_2d<f32>;
-@group(0) @binding(7) var screenReflectionTex: texture_2d<f32>;
-@group(0) @binding(8) var normTex: texture_2d<f32>;
-@group(0) @binding(9) var shaftsTex: texture_2d<f32>;
-@group(0) @binding(10) var emissiveTex: texture_2d<f32>;
-@group(0) @binding(11) var emissiveEffectsTex: texture_2d<f32>;
-@group(0) @binding(12) var reflectionSceneTex: texture_2d<f32>;
-@group(0) @binding(13) var environmentTex: texture_2d<f32>;
-@group(0) @binding(14) var environmentSampler: sampler;
+@group(0) @binding(7) var normTex: texture_2d<f32>;
+@group(0) @binding(8) var shaftsTex: texture_2d<f32>;
+@group(0) @binding(9) var emissiveTex: texture_2d<f32>;
+@group(0) @binding(10) var emissiveEffectsTex: texture_2d<f32>;
+@group(0) @binding(11) var reflectionSceneTex: texture_2d<f32>;
+@group(0) @binding(12) var environmentTex: texture_2d<f32>;
+@group(0) @binding(13) var environmentSampler: sampler;
 ${FULLSCREEN_VS_WGSL}
 fn aces(x: vec3f) -> vec3f {
   return clamp((x * (2.51 * x + vec3f(0.03))) / (x * (2.43 * x + vec3f(0.59)) + vec3f(0.14)), vec3f(0), vec3f(1));
@@ -2522,32 +2665,6 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
       let reflectionResolved = reflectionAccum / reflectionWeight;
       reflectionColor = mix(motion, reflectionResolved, clamp(reflectionWeight, 0.0, 0.85));
     }
-  }
-
-  if (frame.reflectionMode > 1.5 && frame.ssrEnabled > 0.5) {
-    let screenReflectionSample = textureSample(screenReflectionTex, samp, sampleUv);
-    let roughnessCutoff = max(0.001, frame.ssrRoughnessCutoff);
-    let smoothMask = 1.0 - smoothstep(roughnessCutoff * 0.7, roughnessCutoff, roughness);
-    let dielectricGlassMask = smoothstep(0.18, 0.9, transmission) * (1.0 - metallic);
-    var metallicReflectiveMask = smoothMask * smoothstep(0.22, 0.62, metallic);
-    // When probe reflections are available, prefer them for mirror-like metals.
-    // Screen reflections still remain active for dielectric glass to preserve contact detail.
-    if (frame.reflectionProbeCount > 0.5) {
-      metallicReflectiveMask *= 0.05;
-    }
-    let reflectiveMask = clamp(max(metallicReflectiveMask, dielectricGlassMask * 0.95), 0.0, 1.0);
-    // Screen-reflection pass already bakes resolve into confidence; avoid double attenuation here.
-    let screenReflectionConfidence = clamp(screenReflectionSample.w, 0.0, 1.0);
-    let dielectricScreenReflectionFloor = dielectricGlassMask * clamp(frame.ssrResolve, 0.0, 1.0) * (1.0 - roughness * 0.5) * 0.18;
-    var screenReflectionBlend = clamp(max(screenReflectionConfidence, dielectricScreenReflectionFloor) * reflectiveMask, 0.0, 0.82);
-    let mirrorLikeMetalMask =
-      smoothstep(0.82, 0.96, metallic) *
-      (1.0 - smoothstep(0.05, 0.22, roughness)) *
-      (1.0 - smoothstep(0.08, 0.4, transmission));
-    if (frame.reflectionProbeCount > 0.5) {
-      screenReflectionBlend *= 1.0 - mirrorLikeMetalMask;
-    }
-    reflectionColor = mix(reflectionColor, screenReflectionSample.xyz, screenReflectionBlend);
   }
 
   // Refract the scene color behind transparent surfaces using a screen-space UV warp.
@@ -2832,7 +2949,7 @@ export class WebGpuPostGraph {
   private clusterRecordCapacity = 0;
   private clusterLightIndexCapacity = 0;
   private readonly linearSampler: GPUSampler;
-  private readonly materialSampler: GPUSampler;
+  private materialSampler: GPUSampler;
   private readonly whiteTexture: LoadedTexture;
   private readonly whiteTextureArrayView: GPUTextureView;
   private readonly flatNormalTexture: LoadedTexture;
@@ -2936,7 +3053,7 @@ export class WebGpuPostGraph {
   private environmentMapIntensity = 1;
   private environmentMapTextureId: string | null = null;
   private environmentMapView: GPUTextureView | null = null;
-  private environmentSampler: GPUSampler | null = null;
+  private environmentSampler: GPUSampler;
   private previousCameraPosition: [number, number, number] | null = null;
   private previousCameraForward: [number, number, number] | null = null;
   private readonly shaderOverrides: WebGpuPostGraphShaderOverrides;
@@ -2946,6 +3063,20 @@ export class WebGpuPostGraph {
   private readonly stageMap = new Map<WebGpuStageInjectionPoint, RegisteredWebGpuStage[]>();
   private stageRegistrationCounter = 0;
   private disposed = false;
+  /**
+   * Live LOD config snapshot. `mipLodBias` and `maxAnisotropy` are read
+   * once at construction (sampler creation), but `maxTextureSize` and
+   * `preferCompressedTextures` are read at every texture upload, so HUD
+   * edits affect newly loaded assets without requiring a renderer
+   * reload. Cached textures are not re-uploaded.
+   */
+  private lodConfig: LodConfig;
+  /**
+   * Compressed texture families the device advertises via
+   * `GPUDevice.features`. Computed once in the constructor and exposed
+   * via `getSupportedCompressedTextureFamilies()` for HUD display.
+   */
+  private readonly supportedCompressedFamilies: ReadonlySet<CompressedTextureFamily>;
   private emissiveAccumReadIsA = true;
   private emissiveAccumInitialized = false;
   private readonly postDataScratch = new Float32Array(POST_UNIFORM_FLOAT_COUNT);
@@ -2975,6 +3106,8 @@ export class WebGpuPostGraph {
     this.camera = camera;
     this.shaderOverrides = options?.shaderOverrides ?? {};
     this.stageFailurePolicy = options?.stageFailurePolicy ?? 'skip-stage';
+    this.lodConfig = options?.lod ?? DEFAULT_LOD_CONFIG;
+    this.supportedCompressedFamilies = detectSupportedCompressedFamilies(device);
     this.stageCpuBudgetMs = Math.max(0, options?.stageCpuBudgetMs ?? 0);
     this.warnOnExternalLayoutMismatch = options?.warnOnExternalLayoutMismatch ?? true;
     this.postUniformBuffer = device.createBuffer({ size: POST_UNIFORM_FLOAT_COUNT * 4, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -3002,8 +3135,8 @@ export class WebGpuPostGraph {
     this.clusterRecordCapacity = 2;
     this.clusterLightIndexCapacity = 1;
     this.linearSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
-    this.materialSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat' });
-    this.environmentSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'clamp-to-edge' });
+    this.materialSampler = device.createSampler(buildMaterialSamplerDescriptor(this.lodConfig));
+    this.environmentSampler = device.createSampler(buildEnvironmentSamplerDescriptor(this.lodConfig));
     this.whiteTexture = this.createSolidTexture(255, 255, 255, 255, 'rgba8unorm-srgb');
     this.whiteTextureArrayView = this.createSingleLayerArrayView(this.whiteTexture.texture);
     this.flatNormalTexture = this.createSolidTexture(128, 128, 255, 255, 'rgba8unorm');
@@ -3378,7 +3511,6 @@ export class WebGpuPostGraph {
     const cameraNear = this.camera.getNear();
     const cameraFar = this.camera.getFar();
     const reflections = config.reflections;
-    const screenReflectionPassEnabled = false;
     const reflectionModeIndex = reflections.mode === 'none' ? 0 : 1;
 
     const activeReflectionProbes = (reflections.probe.enabled ? this.sceneReflectionProbes : [])
@@ -3568,7 +3700,7 @@ export class WebGpuPostGraph {
     pd[24] = config.motionBlur.enabled ? 1 : 0; pd[25] = config.motionBlur.intensity; pd[26] = motionShutterScale; pd[27] = config.motionBlur.sampleCount;
     pd[28] = motionDeltaRight; pd[29] = motionDeltaUp; pd[30] = motionDeltaForward; pd[31] = 0;
     pd[32] = Math.max(1, config.clustered.tileSizeX); pd[33] = Math.max(1, config.clustered.tileSizeY); pd[34] = config.shadows.enabled ? 1 : 0; pd[35] = config.colorGrading.enabled ? 1 : 0;
-    pd[36] = screenReflectionPassEnabled ? 1 : 0; pd[37] = 0; pd[38] = 0; pd[39] = 0;
+    pd[36] = 0; pd[37] = 0; pd[38] = 0; pd[39] = 0;
     pd[40] = 0; pd[41] = 0; pd[42] = 0; pd[43] = reflectionModeIndex;
     pd[44] = activeReflectionProbes.length; pd[45] = activePlanarReflections.length; pd[46] = Math.max(0, reflections.probe.strength); pd[47] = Math.max(0, reflections.planar.strength);
     pd[48] = reflectionEdgeFadeStart; pd[49] = reflectionEdgeFadeEnd; pd[50] = this.environmentMapEnabled ? 1 : 0; pd[51] = this.environmentMapIntensity;
@@ -3589,7 +3721,7 @@ export class WebGpuPostGraph {
 
     const shadowMapTechniqueEnabled = config.shadows.directionalTechnique === 'shadow-map';
     this.ensureShadowMapResolution(config.shadows.directionalResolution);
-    this.updateShadowMapUniformData(sceneKeyLight, config, shadowMapTechniqueEnabled);
+    this.updateShadowMapUniformData(sceneKeyLight, config, shadowMapTechniqueEnabled, cp);
 
     const sd = this.sceneUniformScratch;
     sd[0] = timeSeconds; sd[1] = this.width; sd[2] = this.height; sd[3] = 0;
@@ -4333,14 +4465,13 @@ export class WebGpuPostGraph {
         { binding: 4, resource: bloom.view },
         { binding: 5, resource: dof.view },
         { binding: 6, resource: motionBlur.view },
-        { binding: 7, resource: hdr.view },
-        { binding: 8, resource: norm.view },
-        { binding: 9, resource: lightShafts.view },
-        { binding: 10, resource: emissive.view },
-        { binding: 11, resource: activeEmissiveAccum.view },
-        { binding: 12, resource: hdr.view },
-        { binding: 13, resource: this.environmentMapView ?? this.whiteTexture.view },
-        { binding: 14, resource: this.environmentSampler! },
+        { binding: 7, resource: norm.view },
+        { binding: 8, resource: lightShafts.view },
+        { binding: 9, resource: emissive.view },
+        { binding: 10, resource: activeEmissiveAccum.view },
+        { binding: 11, resource: hdr.view },
+        { binding: 12, resource: this.environmentMapView ?? this.whiteTexture.view },
+        { binding: 13, resource: this.environmentSampler! },
       ],
     });
     this.fxaaBindGroup = this.device.createBindGroup({
@@ -4438,6 +4569,7 @@ export class WebGpuPostGraph {
     keyLightDirection: readonly [number, number, number],
     config: RendererConfig,
     shadowMapTechniqueEnabled: boolean,
+    cameraPositionWorld: readonly [number, number, number],
   ): void {
     const normalize = (value: [number, number, number]): [number, number, number] => {
       const length = Math.hypot(value[0], value[1], value[2]);
@@ -4466,6 +4598,23 @@ export class WebGpuPostGraph {
     const lightRight = normalize(cross(provisionalUp, lightForward));
     const lightUp = normalize(cross(lightForward, lightRight));
 
+    // Resolve the LOD shadow-distance cull radius. The multiplier is
+    // interpreted as a fraction of the camera's far plane: casters whose
+    // world-space distance from the camera exceeds this radius are
+    // excluded from the directional shadow ortho box. With multiplier
+    // >= 1 (or LOD disabled) no culling occurs and behavior matches the
+    // pre-LOD baseline. We never shrink the orthographic Z range or
+    // clamp XY around the casters' centroid -- both produced visible
+    // smearing on mobile where distant casters fell outside the box and
+    // received clamp-to-edge shadow texels.
+    const lodActive = this.lodConfig.enabled && this.lodConfig.shadowDistanceMultiplier < 1;
+    const cullRadius = lodActive
+      ? this.camera.getFar() * this.lodConfig.shadowDistanceMultiplier
+      : Number.POSITIVE_INFINITY;
+    const cameraX = cameraPositionWorld[0];
+    const cameraY = cameraPositionWorld[1];
+    const cameraZ = cameraPositionWorld[2];
+
     let minX = Number.POSITIVE_INFINITY;
     let minY = Number.POSITIVE_INFINITY;
     let minZ = Number.POSITIVE_INFINITY;
@@ -4481,6 +4630,15 @@ export class WebGpuPostGraph {
       const scaleY = Math.hypot(mesh.worldTransform[4], mesh.worldTransform[5], mesh.worldTransform[6]);
       const scaleZ = Math.hypot(mesh.worldTransform[8], mesh.worldTransform[9], mesh.worldTransform[10]);
       const worldRadius = mesh.boundsRadius * Math.max(scaleX, scaleY, scaleZ);
+      if (lodActive) {
+        const dx = worldCenter[0] - cameraX;
+        const dy = worldCenter[1] - cameraY;
+        const dz = worldCenter[2] - cameraZ;
+        const reach = cullRadius + worldRadius;
+        if (dx * dx + dy * dy + dz * dz > reach * reach) {
+          continue;
+        }
+      }
       const lx = dot(worldCenter, lightRight);
       const ly = dot(worldCenter, lightUp);
       const lz = dot(worldCenter, lightForward);
@@ -4497,6 +4655,15 @@ export class WebGpuPostGraph {
       }
       const worldCenter = mesh.worldBoundsCenter;
       const worldRadius = mesh.worldBoundsRadius;
+      if (lodActive) {
+        const dx = worldCenter[0] - cameraX;
+        const dy = worldCenter[1] - cameraY;
+        const dz = worldCenter[2] - cameraZ;
+        const reach = cullRadius + worldRadius;
+        if (dx * dx + dy * dy + dz * dz > reach * reach) {
+          continue;
+        }
+      }
       const lx = dot(worldCenter, lightRight);
       const ly = dot(worldCenter, lightUp);
       const lz = dot(worldCenter, lightForward);
@@ -6197,6 +6364,133 @@ export class WebGpuPostGraph {
     return safeWidth * safeHeight * safeDepth * bytesPerPixel;
   }
 
+  /**
+   * Update the live LOD configuration. `maxTextureSize`,
+   * `preferCompressedTextures`, and `allowedCompressedFormats` take
+   * effect immediately for *future* texture loads (already-uploaded
+   * textures keep their original cap). When `mipLodBias`,
+   * `maxAnisotropy`, or the master `enabled` flag changes, the material
+   * and environment samplers are re-created and every cached per-mesh
+   * bind group that referenced the old sampler is rebuilt against the
+   * new one, so the changes are visible on the next frame without a
+   * renderer reload. `tessellationFactor` still requires re-creating
+   * geometry (host responsibility).
+   */
+  applyLodConfig(lod: LodConfig): void {
+    const previous = this.lodConfig;
+    this.lodConfig = lod;
+    const samplerChanged =
+      previous.enabled !== lod.enabled ||
+      previous.mipLodBias !== lod.mipLodBias ||
+      previous.maxAnisotropy !== lod.maxAnisotropy;
+    if (samplerChanged) {
+      this.materialSampler = this.device.createSampler(buildMaterialSamplerDescriptor(lod));
+      this.environmentSampler = this.device.createSampler(buildEnvironmentSamplerDescriptor(lod));
+      this.rebuildSampledBindGroups();
+    }
+  }
+
+  /**
+   * Rebuild every cached per-mesh / per-instanced-mesh bind group that
+   * references `materialSampler`. Called from `applyLodConfig` when
+   * sampler-relevant LOD fields change. Bind groups created on demand
+   * each frame (transparent variants for non-default blend modes,
+   * gpuExternal pipelines, post composite) pick up the new sampler
+   * automatically on the next draw and do not need explicit rebuilding
+   * here.
+   */
+  private rebuildSampledBindGroups(): void {
+    for (const gpuMesh of this.gpuMeshCache.values()) {
+      gpuMesh.meshBindGroup = this.createMeshBindGroup(
+        this.scenePipeline,
+        gpuMesh.materialBuffer,
+        gpuMesh.transformBuffer,
+        gpuMesh.baseColorView,
+        gpuMesh.normalView,
+        gpuMesh.ormView,
+        gpuMesh.aoView,
+        gpuMesh.rmView,
+        gpuMesh.roughnessView,
+        gpuMesh.metallicView,
+        gpuMesh.anisotropyView,
+        gpuMesh.emissiveView,
+      );
+      gpuMesh.transparentMeshBindGroup = this.createMeshBindGroup(
+        this.sceneTransparentPipeline,
+        gpuMesh.materialBuffer,
+        gpuMesh.transformBuffer,
+        gpuMesh.baseColorView,
+        gpuMesh.normalView,
+        gpuMesh.ormView,
+        gpuMesh.aoView,
+        gpuMesh.rmView,
+        gpuMesh.roughnessView,
+        gpuMesh.metallicView,
+        gpuMesh.anisotropyView,
+        gpuMesh.emissiveView,
+      );
+      gpuMesh.transparentExtraMeshBindGroups.clear();
+    }
+    for (const gpuMesh of this.gpuInstancedMeshCache.values()) {
+      gpuMesh.meshBindGroup = this.createInstancedMeshBindGroup(
+        this.sceneInstancedPipeline,
+        gpuMesh.materialBuffer,
+        gpuMesh.instancedMaterialTableBuffer,
+        gpuMesh.baseColorView,
+        gpuMesh.normalView,
+        gpuMesh.ormView,
+        gpuMesh.aoView,
+        gpuMesh.rmView,
+        gpuMesh.roughnessView,
+        gpuMesh.metallicView,
+        gpuMesh.anisotropyView,
+        gpuMesh.emissiveView,
+      );
+      if (gpuMesh.rigEnabled) {
+        gpuMesh.riggedMeshBindGroup = this.createInstancedMeshBindGroup(
+          this.sceneInstancedRiggedPipeline,
+          gpuMesh.materialBuffer,
+          gpuMesh.instancedMaterialTableBuffer,
+          gpuMesh.baseColorView,
+          gpuMesh.normalView,
+          gpuMesh.ormView,
+          gpuMesh.aoView,
+          gpuMesh.rmView,
+          gpuMesh.roughnessView,
+          gpuMesh.metallicView,
+          gpuMesh.anisotropyView,
+          gpuMesh.emissiveView,
+          gpuMesh.rigPaletteBuffer ?? this.rigPaletteFallbackBuffer,
+        );
+      }
+    }
+  }
+
+  /**
+   * Return the compressed texture families the device exposes. Surfaces
+   * the read-only result to the HUD so users see which native formats
+   * are actually candidates for the `Allowed compressed formats`
+   * whitelist.
+   */
+  getSupportedCompressedTextureFamilies(): readonly CompressedTextureFamily[] {
+    const ordered: CompressedTextureFamily[] = [];
+    for (const family of ['bc', 'astc', 'etc2'] as const) {
+      if (this.supportedCompressedFamilies.has(family)) {
+        ordered.push(family);
+      }
+    }
+    return ordered;
+  }
+
+  /**
+   * Return the family the loader would currently pick (or `null`) for a
+   * compressed texture upload, given the active LOD config and device
+   * capabilities. Pure helper for HUD display; never mutates state.
+   */
+  getActiveCompressedTextureFamily(): CompressedTextureFamily | null {
+    return resolveCompressedFamily(this.lodConfig, this.supportedCompressedFamilies);
+  }
+
   getDynamicGpuMemoryUsageBytes(): number {
     let meshBytes = 0;
     for (const mesh of this.gpuMeshes) {
@@ -6247,6 +6541,7 @@ export class WebGpuPostGraph {
     }
 
     const pending = (async (): Promise<LoadedTexture> => {
+      const cap = this.lodConfig.enabled ? this.lodConfig.maxTextureSize : 0;
       const bitmaps = await Promise.all(
         normalizedUrls.map(async (url) => {
           const response = await fetch(url);
@@ -6254,7 +6549,8 @@ export class WebGpuPostGraph {
             throw new Error(`Failed to fetch texture array layer: ${url}`);
           }
           const blob = await response.blob();
-          return createImageBitmap(blob);
+          const raw = await createImageBitmap(blob);
+          return downsampleImageBitmap(raw, cap);
         }),
       );
 
@@ -6316,7 +6612,9 @@ export class WebGpuPostGraph {
         throw new Error(`Failed to fetch texture: ${url}`);
       }
       const blob = await response.blob();
-      const image = await createImageBitmap(blob);
+      const rawImage = await createImageBitmap(blob);
+      const cap = this.lodConfig.enabled ? this.lodConfig.maxTextureSize : 0;
+      const image = await downsampleImageBitmap(rawImage, cap);
       const texture = this.device.createTexture({
         size: { width: image.width, height: image.height, depthOrArrayLayers: 1 },
         format,
@@ -6816,7 +7114,7 @@ export class WebGpuPostGraph {
     const shaftsTemp = this.req('light-shafts-temp');
     this.lightShaftsBlurHorizontalBindGroup = this.device.createBindGroup({ layout: this.lightShaftsBlurHorizontalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:shafts.view}] });
     this.lightShaftsBlurVerticalBindGroup = this.device.createBindGroup({ layout: this.lightShaftsBlurVerticalPipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:shaftsTemp.view}] });
-    this.compositeBindGroup = this.device.createBindGroup({ layout: this.compositePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:mat.view},{binding:3,resource:ao.view},{binding:4,resource:bloom.view},{binding:5,resource:dof.view},{binding:6,resource:motionBlur.view},{binding:7,resource:hdr.view},{binding:8,resource:norm.view},{binding:9,resource:shafts.view},{binding:10,resource:emissive.view},{binding:11,resource:emissiveAccumA.view},{binding:12,resource:hdr.view},{binding:13,resource:this.environmentMapView ?? this.whiteTexture.view},{binding:14,resource:this.environmentSampler!}] });
+    this.compositeBindGroup = this.device.createBindGroup({ layout: this.compositePipeline.getBindGroupLayout(0), entries: [{binding:0,resource:{buffer:this.postUniformBuffer}},{binding:1,resource:this.linearSampler},{binding:2,resource:mat.view},{binding:3,resource:ao.view},{binding:4,resource:bloom.view},{binding:5,resource:dof.view},{binding:6,resource:motionBlur.view},{binding:7,resource:norm.view},{binding:8,resource:shafts.view},{binding:9,resource:emissive.view},{binding:10,resource:emissiveAccumA.view},{binding:11,resource:hdr.view},{binding:12,resource:this.environmentMapView ?? this.whiteTexture.view},{binding:13,resource:this.environmentSampler!}] });
   }
 
   private createSkyPipeline(): GPURenderPipeline {

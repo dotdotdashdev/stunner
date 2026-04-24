@@ -102,19 +102,7 @@ export type LightShaftsConfig = {
   sampleCount: number;
   threshold: number;
 };
-export type ScreenSpaceReflectionsConfig = {
-  enabled: boolean;
-  experimentalEnabled: boolean;
-  stage: 0 | 1 | 2;
-  quality: 'low' | 'medium' | 'high';
-  maxSteps: number;
-  maxDistance: number;
-  thickness: number;
-  stride: number;
-  resolve: number;
-  roughnessCutoff: number;
-};
-export type ReflectionMode = 'none' | 'probe' | 'screenSpace';
+export type ReflectionMode = 'none' | 'probe';
 export type AntiAliasingMode = 'none' | 'fxaa' | 'smaa';
 export type AntiAliasingConfig = {
   mode: AntiAliasingMode;
@@ -131,9 +119,6 @@ export type PlanarReflectionsConfig = {
 };
 export type ReflectionsConfig = {
   mode: ReflectionMode;
-  // Legacy SSR config retained for backward-compatible settings import.
-  // Runtime now disables SSR and uses probe/planar reflections only.
-  screenSpaceReflections: ScreenSpaceReflectionsConfig;
   probe: ProbeReflectionsConfig;
   planar: PlanarReflectionsConfig;
   edgeFadeStart: number;
@@ -176,6 +161,115 @@ export type VisibilityConfig = {
   frustumCullingEnabled: boolean;
   frustumCullingPadding: number;
 };
+/**
+ * Coarse-grained quality tier for the LOD system. Distinct from the
+ * top-level `QualityPreset`; a scene can run on the `high` renderer preset
+ * while authoring an aggressive `low` LOD profile (typical for mobile).
+ */
+export type LodQualityPreset = 'ultra' | 'high' | 'medium' | 'low' | 'very-low';
+/**
+ * Native compressed texture family. Detected at runtime from
+ * `GPUDevice.features`; only families that the device exposes are
+ * considered when `preferCompressedTextures` is enabled.
+ */
+export type CompressedTextureFamily = 'bc' | 'etc2' | 'astc';
+/**
+ * Maximum texture dimension cap. `0` means "unlimited" (no downsampling).
+ */
+export type LodMaxTextureSize = 0 | 256 | 512 | 1024 | 2048 | 4096 | 8192;
+export type LodMaxAnisotropy = 1 | 2 | 4 | 8 | 16;
+export type LodConfig = {
+  /**
+   * Master switch for the LOD subsystem. When `false`, every other field
+   * is ignored and the renderer behaves exactly as if no LOD config were
+   * present (full-resolution textures, default samplers, full instance
+   * counts, no fade or distance scaling).
+   */
+  enabled: boolean;
+  /**
+   * Coarse quality tier. Examples and authored content can branch on this
+   * to pick LOD chains, shader complexity, or material variants. The HUD
+   * surfaces it as a single dropdown that remaps the other knobs.
+   */
+  qualityPreset: LodQualityPreset;
+  /**
+   * Multiplier applied to authored instance counts (grass blades, crowd
+   * agents, point-light swarms, flocking particles, …). Examples must
+   * read this and clamp to their own MIN/MAX. Range `[0, 1]`.
+   */
+  instanceDensity: number;
+  /**
+   * Multiplier on procedural subdivision counts (sphere segments, plane
+   * subdivisions, displacement iterations). `1.0` keeps authored detail;
+   * `0.5` halves segment counts. Range `[0.25, 1]`.
+   */
+  tessellationFactor: number;
+  /**
+   * Multiplier applied to directional cascade far planes and per-light
+   * shadow ranges. Tightens or extends the shadow envelope independently
+   * of geometric LOD. Range `[0.25, 2]`.
+   */
+  shadowDistanceMultiplier: number;
+  /**
+   * Hard cap on individual texture dimensions at upload. `0` disables the
+   * cap. Larger inputs are downsampled with a Canvas2D bilinear pass
+   * before `device.createTexture`, so VRAM and bandwidth shrink even when
+   * the source assets are 4K. Re-applied when the value changes.
+   */
+  maxTextureSize: LodMaxTextureSize;
+  /**
+   * Bias added to sampler `lodMinClamp` / mip selection. Positive values
+   * encourage lower mips (softer, cheaper); negative values favour higher
+   * mips (sharper, shimmer-prone). Range `[-2, +4]`.
+   */
+  mipLodBias: number;
+  /**
+   * Anisotropic filtering quality on material samplers. WebGPU exposes
+   * `1 | 2 | 4 | 8 | 16`; values >1 require the device to advertise the
+   * limit silently (no feature gate is required by the spec but mobile
+   * GPUs typically implement only the lower tiers efficiently).
+   */
+  maxAnisotropy: LodMaxAnisotropy;
+  /**
+   * When `true`, the texture loader prefers a `.ktx2` sibling URL if one
+   * exists, transcoded to a native compressed format that the device
+   * supports and that is permitted by `allowedCompressedFormats`. Falls
+   * back to RGBA8 silently when no acceptable format is available. The
+   * loader never *creates* compressed assets at runtime.
+   */
+  preferCompressedTextures: boolean;
+  /**
+   * Whitelist of compressed families the runtime is allowed to use. Empty
+   * means "any family the device supports". Ordering is irrelevant; the
+   * loader picks the best supported family deterministically.
+   */
+  allowedCompressedFormats: CompressedTextureFamily[];
+};
+export type PerformanceConfig = {
+  /**
+   * When `true` the renderer schedules each frame via `requestAnimationFrame`,
+   * which is intrinsically aligned to the display's vertical-sync interval.
+   * When `false` the engine schedules frames as fast as the runtime allows
+   * (using a `MessageChannel`-based microtask hop) so the only ceiling is
+   * `targetFps`. Disabling vsync increases CPU/GPU load and can introduce
+   * tearing; it is primarily useful for performance benchmarking.
+   */
+  vsync: boolean;
+  /**
+   * Upper bound on rendered frames per second. Frames that arrive sooner
+   * than `1000 / targetFps` after the previous render are skipped (the
+   * loop reschedules itself without recording the frame, so animation,
+   * camera interpolation, and simulation see the larger combined delta on
+   * the next render). Range `[5, 240]`.
+   */
+  targetFps: number;
+  /**
+   * Level-of-detail subsystem. See `LodConfig` for per-field semantics.
+   * Embedded inside `performance` because every LOD knob ultimately
+   * trades visual fidelity for frame budget.
+   */
+  lod: LodConfig;
+};
 export type RendererConfig = {
   preset: QualityPreset;
   clustered: ClusteredConfig;
@@ -193,6 +287,7 @@ export type RendererConfig = {
   environment: EnvironmentConfig;
   globalIllumination: GlobalIlluminationConfig;
   visibility: VisibilityConfig;
+  performance: PerformanceConfig;
 };
 type DeepPartial<T> = {
   [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K];
@@ -218,6 +313,130 @@ const SHADOW_TUNING_DEFAULTS: Pick<
   spotShadowSoftness: 0.7,
   areaShadowStrength: 1.0,
   areaShadowSoftness: 0.7,
+};
+
+/**
+ * LOD defaults per renderer preset. Mobile builds usually override these
+ * with a more aggressive profile via the settings JSON; desktop builds
+ * inherit the preset row unchanged. The matrix mirrors the table in
+ * `documentation/lod.md`.
+ */
+const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig> = {
+  low: {
+    enabled: true,
+    qualityPreset: 'very-low',
+    instanceDensity: 0.25,
+    tessellationFactor: 0.5,
+    shadowDistanceMultiplier: 0.5,
+    maxTextureSize: 1024,
+    mipLodBias: 0.5,
+    maxAnisotropy: 2,
+    preferCompressedTextures: true,
+    allowedCompressedFormats: [],
+  },
+  medium: {
+    enabled: true,
+    qualityPreset: 'medium',
+    instanceDensity: 0.5,
+    tessellationFactor: 0.75,
+    shadowDistanceMultiplier: 0.75,
+    maxTextureSize: 2048,
+    mipLodBias: 0,
+    maxAnisotropy: 4,
+    preferCompressedTextures: true,
+    allowedCompressedFormats: [],
+  },
+  high: {
+    enabled: false,
+    qualityPreset: 'high',
+    instanceDensity: 1.0,
+    tessellationFactor: 1.0,
+    shadowDistanceMultiplier: 1.0,
+    maxTextureSize: 4096,
+    mipLodBias: 0,
+    maxAnisotropy: 8,
+    preferCompressedTextures: true,
+    allowedCompressedFormats: [],
+  },
+  ultra: {
+    enabled: false,
+    qualityPreset: 'ultra',
+    instanceDensity: 1.0,
+    tessellationFactor: 1.0,
+    shadowDistanceMultiplier: 1.5,
+    maxTextureSize: 0,
+    mipLodBias: -0.25,
+    maxAnisotropy: 16,
+    preferCompressedTextures: true,
+    allowedCompressedFormats: [],
+  },
+};
+const makePerformanceDefaults = (preset: Exclude<QualityPreset, 'custom'>): PerformanceConfig => ({
+  vsync: true,
+  targetFps: 240,
+  lod: { ...LOD_DEFAULTS_BY_PRESET[preset], allowedCompressedFormats: [] },
+});
+/**
+ * Default `PerformanceConfig` exported for the React HUD package's
+ * `createDefaultPanelSettings`. Embeds the matching LOD profile so
+ * consumers never see an undefined `lod` slot.
+ */
+export const PERFORMANCE_DEFAULTS: PerformanceConfig = makePerformanceDefaults('high');
+
+/**
+ * The cascaded sub-fields a `LodQualityPreset` choice should populate
+ * when the user picks a preset in the HUD. Excludes meta-fields the
+ * user controls independently of the preset (`enabled`, `qualityPreset`
+ * itself, and the compression whitelist).
+ */
+export type LodPresetProfile = Omit<
+  LodConfig,
+  'enabled' | 'qualityPreset' | 'allowedCompressedFormats'
+>;
+
+const stripMeta = (lod: LodConfig): LodPresetProfile => ({
+  instanceDensity: lod.instanceDensity,
+  tessellationFactor: lod.tessellationFactor,
+  shadowDistanceMultiplier: lod.shadowDistanceMultiplier,
+  maxTextureSize: lod.maxTextureSize,
+  mipLodBias: lod.mipLodBias,
+  maxAnisotropy: lod.maxAnisotropy,
+  preferCompressedTextures: lod.preferCompressedTextures,
+});
+
+/**
+ * Cascade table that maps a `LodQualityPreset` to the set of LOD
+ * sub-field values that preset implies. Used by the HUD: when the
+ * user changes `qualityPreset`, the dependent sliders snap to the
+ * corresponding row so the choice has an immediate, visible effect.
+ *
+ * `very-low` is derived from `low` with a tighter texture cap and
+ * higher mip bias, since `LOD_DEFAULTS_BY_PRESET` is keyed on the
+ * renderer's `QualityPreset` and does not have a `very-low` row.
+ */
+const LOD_PRESET_PROFILES: Record<LodQualityPreset, LodPresetProfile> = {
+  ultra: stripMeta(LOD_DEFAULTS_BY_PRESET.ultra),
+  high: stripMeta(LOD_DEFAULTS_BY_PRESET.high),
+  medium: stripMeta(LOD_DEFAULTS_BY_PRESET.medium),
+  low: stripMeta(LOD_DEFAULTS_BY_PRESET.low),
+  'very-low': {
+    ...stripMeta(LOD_DEFAULTS_BY_PRESET.low),
+    instanceDensity: 0.1,
+    tessellationFactor: 0.25,
+    shadowDistanceMultiplier: 0.25,
+    maxTextureSize: 512,
+    mipLodBias: 1,
+    maxAnisotropy: 1,
+  },
+};
+
+/**
+ * Resolve the profile a `LodQualityPreset` should cascade into the
+ * dependent LOD sub-fields. Pure lookup; intended for HUD use when the
+ * user picks a new preset.
+ */
+export const resolveLodPresetProfile = (preset: LodQualityPreset): LodPresetProfile => {
+  return { ...LOD_PRESET_PROFILES[preset] };
 };
 
 const ARTISTIC_BASE_CONFIG: Pick<
@@ -276,18 +495,6 @@ const ARTISTIC_BASE_CONFIG: Pick<
   },
   reflections: {
     mode: 'probe',
-    screenSpaceReflections: {
-      enabled: false,
-      experimentalEnabled: false,
-      stage: 0,
-      quality: 'high',
-      maxSteps: 14,
-      maxDistance: 0.3,
-      thickness: 0.026,
-      stride: 1.4,
-      resolve: 0.56,
-      roughnessCutoff: 0.58,
-    },
     probe: {
       enabled: true,
       maxProbeCount: 4,
@@ -390,6 +597,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       frustumCullingEnabled: false,
       frustumCullingPadding: 1.12,
     },
+    performance: makePerformanceDefaults('low'),
   },
   medium: {
     preset: 'medium',
@@ -456,6 +664,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       frustumCullingEnabled: false,
       frustumCullingPadding: 1.12,
     },
+    performance: makePerformanceDefaults('medium'),
   },
   high: {
     preset: 'high',
@@ -522,6 +731,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       frustumCullingEnabled: false,
       frustumCullingPadding: 1.12,
     },
+    performance: makePerformanceDefaults('high'),
   },
   ultra: {
     preset: 'ultra',
@@ -588,6 +798,7 @@ const PRESET_CONFIGS: Record<Exclude<QualityPreset, 'custom'>, RendererConfig> =
       frustumCullingEnabled: false,
       frustumCullingPadding: 1.12,
     },
+    performance: makePerformanceDefaults('ultra'),
   },
 };
 const deepMerge = <T>(base: T, patch: DeepPartial<T>): T => {

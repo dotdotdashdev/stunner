@@ -38,7 +38,7 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 
 `RendererHud` requires:
 
-- `perfTelemetry`: `{ fps, frameIntervalMs, frameTimeMs, cpuUsagePercent, cpuMemoryMb, gpuUsagePercent, gpuMemoryMb, canvasWidthPx, canvasHeightPx }`.
+- `perfTelemetry`: `{ fps, presentedFps, frameIntervalMs, frameTimeMs, gpuFrameTimeMs, cpuUsagePercent, cpuMemoryMb, gpuUsagePercent, gpuMemoryMb, canvasWidthPx, canvasHeightPx }`. `fps` is the rAF tick rate; `presentedFps` is the GPU-bounded effective rate (`1000 / max(frameIntervalMs, gpuFrameTimeMs)`) and is what the FPS cell renders alongside the tick rate. `gpuFrameTimeMs` is sourced from `device.queue.onSubmittedWorkDone()` and is `0` until the first probe resolves.
 - `cameraTelemetry`: `{ location, forward }`.
 - `onRendererConfigChange(config)`: callback receiving live `RendererConfig` updates.
 
@@ -64,8 +64,10 @@ const App = () => {
     <RendererHud
       perfTelemetry={{
         fps: 0,
+        presentedFps: 0,
         frameIntervalMs: 0,
         frameTimeMs: 0,
+        gpuFrameTimeMs: 0,
         cpuUsagePercent: null,
         cpuMemoryMb: null,
         gpuUsagePercent: null,
@@ -115,8 +117,9 @@ If the file is missing, the HUD keeps default settings.
 - `Lights` is a standalone disclosure section (separate from `Clustering`).
 - `Anti-Aliasing` is a standalone top-level disclosure.
   - `Mode` controls global AA (`none`, `fxaa`, `smaa`).
+- `Performance` is a standalone top-level disclosure (alphabetical between `Motion Blur` and `Reflections`). Contains a `V-Sync` checkbox bound to `panelSettings.performance.vsync` and a `Target FPS` slider bound to `panelSettings.performance.targetFps` (range `[5, 240]`, integer step). See `performance-controls.md`. The disclosure also nests an `LOD` sub-disclosure with one control per `LodConfig` field (enabled checkbox, quality preset dropdown, instance density / tessellation factor / distance multiplier / shadow distance multiplier sliders, max texture size dropdown, mip LOD bias slider, max anisotropy dropdown), and inside that a `Texture Compression` sub-sub-disclosure with the `preferCompressedTextures` checkbox plus a per-family allowance row (`BC`, `ASTC`, `ETC2`). All sliders use the `lod-*` id family and round-trip through `exportSliderById` / `applyImportedSettings` / `exportDisclosure`. See `lod.md`.
 - The HUD exposes a unified `Reflections` section with an `Enabled` checkbox that toggles between `none` and `probe` reflection paths, plus nested probe/planar controls.
-- The top-level metric block shows FPS, resolution, and CPU/GPU usage and memory. Camera
+- The top-level metric block shows FPS, resolution, and per-processor usage/memory rows (`CPU Usage / Memory` and `GPU Usage / Memory`). Camera
   position and forward are not shown there \u2014 they live inside the
   `Camera` disclosure as editable triplet inputs (three unlabeled
   number fields per row, one row each for `Position` and `Forward`).

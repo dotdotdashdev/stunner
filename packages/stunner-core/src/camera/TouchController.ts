@@ -3,6 +3,7 @@ import { Camera, type Vec3 } from './Camera';
 export type TouchControllerOptions = {
   rotationSpeed?: number;
   zoomSpeed?: number;
+  panSpeed?: number;
 };
 
 const addScaled = (base: Vec3, direction: Vec3, scale: number): Vec3 => {
@@ -27,10 +28,13 @@ export class TouchController {
   private readonly element: HTMLElement;
   private readonly rotationSpeed: number;
   private readonly zoomSpeed: number;
+  private readonly panSpeed: number;
 
   private prevOneFingerX = 0;
   private prevOneFingerY = 0;
   private prevPinchDistance = 0;
+  private prevPanCenterX = 0;
+  private prevPanCenterY = 0;
 
   private readonly onTouchStartBound: (event: TouchEvent) => void;
   private readonly onTouchMoveBound: (event: TouchEvent) => void;
@@ -41,6 +45,7 @@ export class TouchController {
     this.element = element;
     this.rotationSpeed = options.rotationSpeed ?? 0.004;
     this.zoomSpeed = options.zoomSpeed ?? 0.01;
+    this.panSpeed = options.panSpeed ?? 0.01;
 
     this.onTouchStartBound = (event: TouchEvent): void => {
       this.onTouchStart(event);
@@ -73,6 +78,8 @@ export class TouchController {
 
     if (event.touches.length === 2) {
       this.prevPinchDistance = distance(event.touches[0], event.touches[1]);
+      this.prevPanCenterX = (event.touches[0].clientX + event.touches[1].clientX) * 0.5;
+      this.prevPanCenterY = (event.touches[0].clientY + event.touches[1].clientY) * 0.5;
     }
   }
 
@@ -94,6 +101,14 @@ export class TouchController {
       const deltaDistance = currentDistance - this.prevPinchDistance;
       this.prevPinchDistance = currentDistance;
       this.applyZoom(deltaDistance * this.zoomSpeed);
+
+      const centerX = (event.touches[0].clientX + event.touches[1].clientX) * 0.5;
+      const centerY = (event.touches[0].clientY + event.touches[1].clientY) * 0.5;
+      const panDeltaX = centerX - this.prevPanCenterX;
+      const panDeltaY = centerY - this.prevPanCenterY;
+      this.prevPanCenterX = centerX;
+      this.prevPanCenterY = centerY;
+      this.applyPan(panDeltaX, panDeltaY);
     }
   }
 
@@ -105,6 +120,11 @@ export class TouchController {
 
     if (event.touches.length < 2) {
       this.prevPinchDistance = 0;
+    }
+
+    if (event.touches.length === 2) {
+      this.prevPanCenterX = (event.touches[0].clientX + event.touches[1].clientX) * 0.5;
+      this.prevPanCenterY = (event.touches[0].clientY + event.touches[1].clientY) * 0.5;
     }
   }
 
@@ -120,5 +140,20 @@ export class TouchController {
     const forward = this.camera.forwardDir();
     const nextLocation = addScaled(location, forward, delta);
     this.camera.setLocation(nextLocation);
+  }
+
+  private applyPan(deltaX: number, deltaY: number): void {
+    if (deltaX === 0 && deltaY === 0) {
+      return;
+    }
+    const location = this.camera.getLocation();
+    const right = this.camera.rightDir();
+    const up = this.camera.upDir();
+    // Drag content with the fingers: moving fingers right shifts the camera left
+    // (so the world appears to move right). Moving fingers down shifts the camera
+    // up (so the world appears to move down).
+    let next = addScaled(location, right, -deltaX * this.panSpeed);
+    next = addScaled(next, up, deltaY * this.panSpeed);
+    this.camera.setLocation(next);
   }
 }

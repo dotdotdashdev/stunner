@@ -6,8 +6,13 @@ import {
 } from '@stunner/core/renderer/debug/RuntimeControls';
 import {
   createRendererConfig,
+  resolveLodPresetProfile,
   type AntiAliasingConfig,
   type AmbientOcclusionConfig,
+  type CompressedTextureFamily,
+  type LodMaxAnisotropy,
+  type LodMaxTextureSize,
+  type LodQualityPreset,
   type ReflectionMode,
   type RendererConfig,
   type ShadowConfig,
@@ -35,9 +40,22 @@ export type CameraTelemetry = {
 };
 
 export type PerformanceTelemetry = {
+  /**
+   * Tick rate — how often `requestAnimationFrame` fires. Tracks the
+   * display refresh rate when the renderer is keeping up.
+   */
   fps: number;
+  /**
+   * Effective presented frame rate. Derived from the larger of the rAF
+   * interval and the GPU completion time, so when the GPU falls behind
+   * (back-pressure, thermal throttling) this drops below `fps` even though
+   * rAF is still firing at the panel cadence.
+   */
+  presentedFps: number;
   frameIntervalMs: number;
   frameTimeMs: number;
+  /** GPU wall time per frame from `queue.onSubmittedWorkDone()` (ms). `0` until the first probe resolves. */
+  gpuFrameTimeMs: number;
   cpuUsagePercent: number | null;
   cpuMemoryMb: number | null;
   gpuUsagePercent: number | null;
@@ -164,6 +182,11 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   envFogB: { min: 0, max: 1, step: 0.001 },
   frustumPadding: { min: 1, max: 3, step: 0.01 },
   antiAliasingModeIndex: { min: 0, max: ANTI_ALIASING_MODES.length - 1, step: 1 },
+  performanceTargetFps: { min: 5, max: 240, step: 1 },
+  lodInstanceDensity: { min: 0, max: 1, step: 0.05 },
+  lodTessellationFactor: { min: 0.25, max: 1, step: 0.05 },
+  lodShadowDistanceMultiplier: { min: 0.25, max: 2, step: 0.05 },
+  lodMipLodBias: { min: -2, max: 4, step: 0.25 },
 };
 
 const clamp = (value: number, min: number, max: number): number => {
@@ -696,6 +719,18 @@ export const RendererHud = ({
       'env-fog-b': { path: ['environment', 'horizonFogColor'], value: panelSettings.environment.horizonFogColor },
       'frustum-padding': { path: ['visibility', 'frustumCullingPadding'], value: panelSettings.visibility.frustumCullingPadding },
       'anti-aliasing-mode': { path: ['antiAliasing', 'mode'], value: panelSettings.antiAliasing.mode },
+      'performance-target-fps': { path: ['performance', 'targetFps'], value: panelSettings.performance.targetFps },
+      'performance-vsync': { path: ['performance', 'vsync'], value: panelSettings.performance.vsync },
+      'lod-enabled': { path: ['performance', 'lod', 'enabled'], value: panelSettings.performance.lod.enabled },
+      'lod-quality-preset': { path: ['performance', 'lod', 'qualityPreset'], value: panelSettings.performance.lod.qualityPreset },
+      'lod-instance-density': { path: ['performance', 'lod', 'instanceDensity'], value: panelSettings.performance.lod.instanceDensity },
+      'lod-tessellation-factor': { path: ['performance', 'lod', 'tessellationFactor'], value: panelSettings.performance.lod.tessellationFactor },
+      'lod-shadow-distance-multiplier': { path: ['performance', 'lod', 'shadowDistanceMultiplier'], value: panelSettings.performance.lod.shadowDistanceMultiplier },
+      'lod-max-texture-size': { path: ['performance', 'lod', 'maxTextureSize'], value: panelSettings.performance.lod.maxTextureSize },
+      'lod-mip-lod-bias': { path: ['performance', 'lod', 'mipLodBias'], value: panelSettings.performance.lod.mipLodBias },
+      'lod-max-anisotropy': { path: ['performance', 'lod', 'maxAnisotropy'], value: panelSettings.performance.lod.maxAnisotropy },
+      'lod-prefer-compressed': { path: ['performance', 'lod', 'preferCompressedTextures'], value: panelSettings.performance.lod.preferCompressedTextures },
+      'lod-allowed-compressed': { path: ['performance', 'lod', 'allowedCompressedFormats'], value: panelSettings.performance.lod.allowedCompressedFormats },
     };
     const mapped = pathById[id];
     if (mapped) {
@@ -813,11 +848,6 @@ export const RendererHud = ({
         reflections: {
           ...baseSettings.reflections,
           ...parsed.panelSettings?.reflections,
-          screenSpaceReflections: {
-            ...baseSettings.reflections.screenSpaceReflections,
-            ...(parsed.panelSettings as { screenSpaceReflections?: RendererConfig['reflections']['screenSpaceReflections'] } | undefined)?.screenSpaceReflections,
-            ...parsed.panelSettings?.reflections?.screenSpaceReflections,
-          },
           probe: {
             ...baseSettings.reflections.probe,
             ...parsed.panelSettings?.reflections?.probe,
@@ -862,6 +892,10 @@ export const RendererHud = ({
         visibility: {
           ...baseSettings.visibility,
           ...parsed.panelSettings?.visibility,
+        },
+        performance: {
+          ...baseSettings.performance,
+          ...parsed.panelSettings?.performance,
         },
       };
       });
@@ -968,11 +1002,7 @@ export const RendererHud = ({
   }, [applyImportedSettings, autoImportSettingsUrl]);
 
   const computedRendererConfig = useMemo(() => {
-    const selectedReflectionMode = panelSettings.reflections.mode;
-    const effectiveReflectionMode: ReflectionMode =
-      selectedReflectionMode === 'screenSpace'
-        ? 'probe'
-        : selectedReflectionMode;
+    const effectiveReflectionMode: ReflectionMode = panelSettings.reflections.mode;
 
     return createRendererConfig('custom', {
       clustered: {
@@ -1015,12 +1045,6 @@ export const RendererHud = ({
         probe: {
           ...panelSettings.reflections.probe,
           enabled: effectiveReflectionMode === 'probe',
-        },
-        screenSpaceReflections: {
-          ...panelSettings.reflections.screenSpaceReflections,
-          enabled: false,
-          experimentalEnabled: false,
-          stage: 0,
         },
       },
       antiAliasing: {
@@ -1077,11 +1101,26 @@ export const RendererHud = ({
         ],
       },
       visibility: panelSettings.visibility,
+      performance: {
+        vsync: Boolean(panelSettings.performance.vsync),
+        targetFps: clampInt(panelSettings.performance.targetFps, 5, 240),
+        lod: {
+          enabled: Boolean(panelSettings.performance.lod.enabled),
+          qualityPreset: panelSettings.performance.lod.qualityPreset,
+          instanceDensity: clamp(panelSettings.performance.lod.instanceDensity, 0, 1),
+          tessellationFactor: clamp(panelSettings.performance.lod.tessellationFactor, 0.25, 1),
+          shadowDistanceMultiplier: clamp(panelSettings.performance.lod.shadowDistanceMultiplier, 0.25, 2),
+          maxTextureSize: panelSettings.performance.lod.maxTextureSize,
+          mipLodBias: clamp(panelSettings.performance.lod.mipLodBias, -2, 4),
+          maxAnisotropy: panelSettings.performance.lod.maxAnisotropy,
+          preferCompressedTextures: Boolean(panelSettings.performance.lod.preferCompressedTextures),
+          allowedCompressedFormats: [...panelSettings.performance.lod.allowedCompressedFormats],
+        },
+      },
     });
   }, [debugView, panelSettings]);
 
-  const selectedReflectionMode = panelSettings.reflections.mode;
-  const effectiveReflectionMode: ReflectionMode = selectedReflectionMode === 'screenSpace' ? 'probe' : selectedReflectionMode;
+  const effectiveReflectionMode: ReflectionMode = panelSettings.reflections.mode;
   const probeControlsDisabled = effectiveReflectionMode !== 'probe';
   const reflectionEdgeControlsDisabled = effectiveReflectionMode === 'none';
 
@@ -1176,6 +1215,9 @@ export const RendererHud = ({
       case 'Motion Blur':
         await exportPanelSettingsPath(['motionBlur'], panelSettings.motionBlur, 'motion-blur');
         return;
+      case 'Performance':
+        await exportPanelSettingsPath(['performance'], panelSettings.performance, 'performance');
+        return;
       case 'Reflections':
         await exportPanelSettingsPath(['reflections'], panelSettings.reflections, 'reflections');
         return;
@@ -1201,8 +1243,8 @@ export const RendererHud = ({
 
       <dl>
         <div>
-          <dt>FPS</dt>
-          <dd>{perfTelemetry.fps.toFixed(1)}</dd>
+          <dt>FPS (Present / Tick)</dt>
+          <dd>{`${perfTelemetry.presentedFps.toFixed(1)} / ${perfTelemetry.fps.toFixed(1)}`}</dd>
         </div>
         <div>
           <dt>Resolution</dt>
@@ -1213,12 +1255,12 @@ export const RendererHud = ({
           </dd>
         </div>
         <div>
-          <dt>CPU / GPU Usage</dt>
-          <dd>{`${formatPercent(perfTelemetry.cpuUsagePercent)} / ${formatPercent(perfTelemetry.gpuUsagePercent)}`}</dd>
+          <dt>CPU Usage / Memory</dt>
+          <dd>{`${formatPercent(perfTelemetry.cpuUsagePercent)} / ${formatMegabytes(perfTelemetry.cpuMemoryMb)}`}</dd>
         </div>
         <div>
-          <dt>CPU / GPU Memory</dt>
-          <dd>{`${formatMegabytes(perfTelemetry.cpuMemoryMb)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
+          <dt>GPU Usage / Memory</dt>
+          <dd>{`${formatPercent(perfTelemetry.gpuUsagePercent)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
         </div>
       </dl>
 
@@ -1728,6 +1770,249 @@ export const RendererHud = ({
             <ExportableSliderControl onExportSlider={exportSliderById} id="motion-blur-shutter" label="Shutter Angle" value={panelSettings.motionBlur.shutterAngle} bounds={sliderBounds.motionBlurShutterAngle} onBoundsChange={(side, value) => setBoundsValue('motionBlurShutterAngle', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, shutterAngle: Math.max(0, value) } }))} />
             <ExportableSliderControl onExportSlider={exportSliderById} id="motion-blur-samples" label="Sample Count" value={panelSettings.motionBlur.sampleCount} bounds={sliderBounds.motionBlurSampleCount} onBoundsChange={(side, value) => setBoundsValue('motionBlurSampleCount', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, motionBlur: { ...current.motionBlur, sampleCount: Math.max(1, Math.round(value)) } }))} />
           </fieldset>
+        </div>
+      </details>
+
+      <details className="hud-disclosure">
+        <DisclosureSummary label="Performance" onExport={() => { void exportDisclosure('Performance'); }} />
+        <div className="disclosure-content">
+          <label className="checkbox-row">
+            <input
+              name="hud-toggle"
+              type="checkbox"
+              checked={panelSettings.performance.vsync}
+              onChange={(event) => updatePanelSettings((current) => ({
+                ...current,
+                performance: { ...current.performance, vsync: event.target.checked },
+              }))}
+            />
+            <span>V-Sync</span>
+          </label>
+          <ExportableSliderControl
+            onExportSlider={exportSliderById}
+            id="performance-target-fps"
+            label="Target FPS"
+            value={panelSettings.performance.targetFps}
+            bounds={sliderBounds.performanceTargetFps}
+            onBoundsChange={(side, value) => setBoundsValue('performanceTargetFps', side, value)}
+            onValueChange={(value) => updatePanelSettings((current) => ({
+              ...current,
+              performance: {
+                ...current.performance,
+                targetFps: clampInt(value, 5, 240),
+              },
+            }))}
+          />
+
+          <details className="hud-disclosure hud-sub-disclosure">
+            <DisclosureSummary label="LOD" onExport={() => { void exportDisclosure('LOD'); }} />
+            <div className="disclosure-content">
+              <label className="checkbox-row">
+                <input
+                  name="hud-toggle"
+                  type="checkbox"
+                  checked={panelSettings.performance.lod.enabled}
+                  onChange={(event) => updatePanelSettings((current) => ({
+                    ...current,
+                    performance: {
+                      ...current.performance,
+                      lod: { ...current.performance.lod, enabled: event.target.checked },
+                    },
+                  }))}
+                />
+                <span>Enabled</span>
+              </label>
+              <div className="control-group">
+                <label htmlFor="lod-quality-preset">Quality preset</label>
+                <select
+                  id="lod-quality-preset"
+                  value={panelSettings.performance.lod.qualityPreset}
+                  onChange={(event) => {
+                    const nextPreset = event.target.value as LodQualityPreset;
+                    const profile = resolveLodPresetProfile(nextPreset);
+                    updatePanelSettings((current) => ({
+                      ...current,
+                      performance: {
+                        ...current.performance,
+                        lod: {
+                          ...current.performance.lod,
+                          ...profile,
+                          qualityPreset: nextPreset,
+                        },
+                      },
+                    }));
+                  }}
+                >
+                  <option value="ultra">Ultra</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                  <option value="very-low">Very low</option>
+                </select>
+              </div>
+              <ExportableSliderControl
+                onExportSlider={exportSliderById}
+                id="lod-instance-density"
+                label="Instance density"
+                value={panelSettings.performance.lod.instanceDensity}
+                bounds={sliderBounds.lodInstanceDensity}
+                onBoundsChange={(side, value) => setBoundsValue('lodInstanceDensity', side, value)}
+                onValueChange={(value) => updatePanelSettings((current) => ({
+                  ...current,
+                  performance: {
+                    ...current.performance,
+                    lod: { ...current.performance.lod, instanceDensity: clamp(value, 0, 1) },
+                  },
+                }))}
+              />
+              <ExportableSliderControl
+                onExportSlider={exportSliderById}
+                id="lod-tessellation-factor"
+                label="Tessellation factor"
+                value={panelSettings.performance.lod.tessellationFactor}
+                bounds={sliderBounds.lodTessellationFactor}
+                onBoundsChange={(side, value) => setBoundsValue('lodTessellationFactor', side, value)}
+                onValueChange={(value) => updatePanelSettings((current) => ({
+                  ...current,
+                  performance: {
+                    ...current.performance,
+                    lod: { ...current.performance.lod, tessellationFactor: clamp(value, 0.25, 1) },
+                  },
+                }))}
+              />
+              <ExportableSliderControl
+                onExportSlider={exportSliderById}
+                id="lod-shadow-distance-multiplier"
+                label="Shadow distance multiplier"
+                value={panelSettings.performance.lod.shadowDistanceMultiplier}
+                bounds={sliderBounds.lodShadowDistanceMultiplier}
+                onBoundsChange={(side, value) => setBoundsValue('lodShadowDistanceMultiplier', side, value)}
+                onValueChange={(value) => updatePanelSettings((current) => ({
+                  ...current,
+                  performance: {
+                    ...current.performance,
+                    lod: { ...current.performance.lod, shadowDistanceMultiplier: clamp(value, 0.25, 2) },
+                  },
+                }))}
+              />
+              <div className="control-group">
+                <label htmlFor="lod-max-texture-size">Max texture size</label>
+                <select
+                  id="lod-max-texture-size"
+                  value={String(panelSettings.performance.lod.maxTextureSize)}
+                  onChange={(event) => updatePanelSettings((current) => ({
+                    ...current,
+                    performance: {
+                      ...current.performance,
+                      lod: {
+                        ...current.performance.lod,
+                        maxTextureSize: Number(event.target.value) as LodMaxTextureSize,
+                      },
+                    },
+                  }))}
+                >
+                  <option value="256">256</option>
+                  <option value="512">512</option>
+                  <option value="1024">1024</option>
+                  <option value="2048">2048</option>
+                  <option value="4096">4096</option>
+                  <option value="8192">8192</option>
+                  <option value="0">Unlimited</option>
+                </select>
+              </div>
+              <ExportableSliderControl
+                onExportSlider={exportSliderById}
+                id="lod-mip-lod-bias"
+                label="Mip LOD bias"
+                value={panelSettings.performance.lod.mipLodBias}
+                bounds={sliderBounds.lodMipLodBias}
+                onBoundsChange={(side, value) => setBoundsValue('lodMipLodBias', side, value)}
+                onValueChange={(value) => updatePanelSettings((current) => ({
+                  ...current,
+                  performance: {
+                    ...current.performance,
+                    lod: { ...current.performance.lod, mipLodBias: clamp(value, -2, 4) },
+                  },
+                }))}
+              />
+              <div className="control-group">
+                <label htmlFor="lod-max-anisotropy">Max anisotropy</label>
+                <select
+                  id="lod-max-anisotropy"
+                  value={String(panelSettings.performance.lod.maxAnisotropy)}
+                  onChange={(event) => updatePanelSettings((current) => ({
+                    ...current,
+                    performance: {
+                      ...current.performance,
+                      lod: {
+                        ...current.performance.lod,
+                        maxAnisotropy: Number(event.target.value) as LodMaxAnisotropy,
+                      },
+                    },
+                  }))}
+                >
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="4">4</option>
+                  <option value="8">8</option>
+                  <option value="16">16</option>
+                </select>
+              </div>
+
+              <details className="hud-disclosure hud-sub-disclosure">
+                <DisclosureSummary label="Texture Compression" onExport={() => { void exportDisclosure('Texture Compression'); }} />
+                <div className="disclosure-content">
+                  <label className="checkbox-row">
+                    <input
+                      name="hud-toggle"
+                      type="checkbox"
+                      checked={panelSettings.performance.lod.preferCompressedTextures}
+                      onChange={(event) => updatePanelSettings((current) => ({
+                        ...current,
+                        performance: {
+                          ...current.performance,
+                          lod: { ...current.performance.lod, preferCompressedTextures: event.target.checked },
+                        },
+                      }))}
+                    />
+                    <span>Prefer compressed textures</span>
+                  </label>
+                  {(['bc', 'astc', 'etc2'] as const).map((family) => {
+                    const allowed = panelSettings.performance.lod.allowedCompressedFormats;
+                    const checked = allowed.includes(family);
+                    return (
+                      <label key={family} className="checkbox-row">
+                        <input
+                          name="hud-toggle"
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(event) => updatePanelSettings((current) => {
+                            const set = new Set<CompressedTextureFamily>(current.performance.lod.allowedCompressedFormats);
+                            if (event.target.checked) {
+                              set.add(family);
+                            } else {
+                              set.delete(family);
+                            }
+                            return {
+                              ...current,
+                              performance: {
+                                ...current.performance,
+                                lod: {
+                                  ...current.performance.lod,
+                                  allowedCompressedFormats: Array.from(set),
+                                },
+                              },
+                            };
+                          })}
+                        />
+                        <span>{family.toUpperCase()}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </details>
+            </div>
+          </details>
         </div>
       </details>
 

@@ -1,4 +1,4 @@
-// Ocean: a GPU-driven animated water surface with realistic shading.
+// FluidSurface: a GPU-driven animated fluid surface with realistic shading.
 //
 // Phase 3 architecture (cascade FFT, choppy displacement, depth-edge foam, SSS):
 //
@@ -28,7 +28,7 @@
 //        - Schlick Fresnel-mixed sky reflection + scene-color refraction
 //        - Direct-sun specular (Blinn-Phong)
 //        - SSS wrap-light tint, modulated by upward wave displacement
-//        - Depth-edge foam: thin-water mask from sceneDepth comparison
+//        - Depth-edge foam: thin-fluid mask from sceneDepth comparison
 //        - Engine fog blend
 //
 // Each cascade runs the same Stockham radix-2 IFFT three times — once
@@ -42,7 +42,7 @@
 //
 // Public surface:
 //
-//   const ocean = new Ocean({
+//   const fluid = new FluidSurface({
 //     size: 160,
 //     cascades: [
 //       { tileRepeats: 4,  weight: 1.0  }, // swell — 40m physical
@@ -50,22 +50,22 @@
 //       { tileRepeats: 80, weight: 0.25 }, // ripples — 2m physical
 //     ],
 //   });
-//   engineOptions.webGpuStages = [...other, ...ocean.stages];
-//   ocean.setOptions({ amplitude: 0.6, windSpeed: 12 });
-//   ocean.dispose();
+//   engineOptions.webGpuStages = [...other, ...fluid.stages];
+//   fluid.setOptions({ amplitude: 0.6, windSpeed: 12 });
+//   fluid.dispose();
 //
-// Ocean does NOT participate in the standard scene-mesh draw path —
-// `scene.meshes` should not contain anything from Ocean.
+// FluidSurface does NOT participate in the standard scene-mesh draw path —
+// `scene.meshes` should not contain anything from FluidSurface.
 
 import type {
   WebGpuStage,
   WebGpuStageContext,
 } from '../renderer/post/WebGpuPostGraph';
-import { createDefaultWaterMaterial, type WaterMaterial } from './WaterTypes';
+import { createDefaultFluidMaterial, type FluidMaterial } from './FluidTypes';
 
 const WORKGROUP_SIZE = 8;
 const FIELD_FLOATS_PER_CELL = 8; // 2 vec4 per cell (displacement + gradient).
-const WATER_UNIFORM_FLOAT_COUNT = 32;
+const FLUID_UNIFORM_FLOAT_COUNT = 32;
 const SPECTRUM_UNIFORM_FLOAT_COUNT = 8;
 const TIME_UNIFORM_FLOAT_COUNT = 4;
 const PACK_UNIFORM_FLOAT_COUNT = 8;
@@ -78,7 +78,7 @@ const CASCADE_COUNT = 3;
 const isPowerOfTwo = (n: number): boolean => n > 0 && (n & (n - 1)) === 0;
 const log2u = (n: number): number => Math.round(Math.log2(n));
 
-export type OceanCascade = {
+export type FluidSurfaceCascade = {
   /**
    * How many times this cascade tiles across the visible mesh. Spectrum
    * domain size is `size / tileRepeats`. Pick coprime-ish ratios across
@@ -96,18 +96,18 @@ export type OceanCascade = {
    * `windDirectionDegrees`. Splaying cascades by ±20–60° decorrelates
    * the swell, chop, and ripple bands so wave crests cross instead of
    * marching in lock-step — the visual difference between a single
-   * directional spectrum and a true ocean. Defaults to 0.
+   * directional spectrum and a true fluid. Defaults to 0.
    */
   windDirectionOffsetDegrees?: number;
 };
 
-const DEFAULT_CASCADES: readonly OceanCascade[] = [
+const DEFAULT_CASCADES: readonly FluidSurfaceCascade[] = [
   { tileRepeats: 4,  weight: 1.0,  windDirectionOffsetDegrees: 0  },
   { tileRepeats: 20, weight: 0.5,  windDirectionOffsetDegrees: 30 },
   { tileRepeats: 80, weight: 0.25, windDirectionOffsetDegrees: -45 },
 ];
 
-export type OceanOptions = {
+export type FluidSurfaceOptions = {
   /** Tile size in world units (XZ). The plane is centred at the origin. */
   size: number;
   /**
@@ -115,7 +115,7 @@ export type OceanOptions = {
    * Vertex count is `(gridResolution + 1)²`. 256 ≈ 65k verts.
    */
   gridResolution?: number;
-  /** Calm-water Y in world units. Vertex displacement is added on top. */
+  /** Calm-fluid Y in world units. Vertex displacement is added on top. */
   height?: number;
   /** Wind direction in degrees. 0 = +X, 90 = +Z. */
   windDirectionDegrees?: number;
@@ -128,9 +128,9 @@ export type OceanOptions = {
    * `[4, 20, 80]` and weights `[1, 0.5, 0.25]`. Must contain exactly 3
    * entries (CASCADE_COUNT).
    */
-  cascades?: OceanCascade[];
-  /** Optional water material; defaults to `createDefaultWaterMaterial()`. */
-  material?: WaterMaterial;
+  cascades?: FluidSurfaceCascade[];
+  /** Optional fluid material; defaults to `createDefaultFluidMaterial()`. */
+  material?: FluidMaterial;
   /** Deterministic seed for the hashed Gaussian noise driving h0(k). */
   seed?: number;
 };
@@ -448,7 +448,7 @@ struct FrameUniforms {
   globalIllumination: vec4f,
 };
 
-struct WaterUniforms {
+struct FluidUniforms {
   // tile placement (4)
   tileSize: f32, halfTile: f32, baseHeight: f32, meshVertCount: f32,
   // material (16)
@@ -464,7 +464,7 @@ struct WaterUniforms {
 };
 
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
-@group(0) @binding(1) var<uniform> water: WaterUniforms;
+@group(0) @binding(1) var<uniform> fluid: FluidUniforms;
 @group(0) @binding(2) var<storage, read> field0: array<vec4f>;
 @group(0) @binding(3) var<storage, read> field1: array<vec4f>;
 @group(0) @binding(4) var<storage, read> field2: array<vec4f>;
@@ -490,8 +490,8 @@ fn cellIndexWrap(ix: i32, iy: i32, M: i32) -> u32 {
 }
 
 fn sampleCascade(buf: ptr<storage, array<vec4f>, read>, uv: vec2f, weight: f32) -> FieldSample {
-  let M = i32(water.meshVertCount);
-  let cellsF = max(1.0, water.meshVertCount - 1.0);
+  let M = i32(fluid.meshVertCount);
+  let cellsF = max(1.0, fluid.meshVertCount - 1.0);
   let fx = uv.x * cellsF;
   let fz = uv.y * cellsF;
   let i0 = i32(floor(fx));
@@ -529,9 +529,9 @@ fn sampleCascade(buf: ptr<storage, array<vec4f>, read>, uv: vec2f, weight: f32) 
   // Sum across cascades. Each cascade tiles UV by its own repeat factor;
   // wrapping with fract() works because cascades are computed on a
   // periodic spectrum, so seams between tiles match perfectly.
-  let s0 = sampleCascade(&field0, fract(uv * water.cascadeRepeats.x), water.cascadeWeights.x);
-  let s1 = sampleCascade(&field1, fract(uv * water.cascadeRepeats.y), water.cascadeWeights.y);
-  let s2 = sampleCascade(&field2, fract(uv * water.cascadeRepeats.z), water.cascadeWeights.z);
+  let s0 = sampleCascade(&field0, fract(uv * fluid.cascadeRepeats.x), fluid.cascadeWeights.x);
+  let s1 = sampleCascade(&field1, fract(uv * fluid.cascadeRepeats.y), fluid.cascadeWeights.y);
+  let s2 = sampleCascade(&field2, fract(uv * fluid.cascadeRepeats.z), fluid.cascadeWeights.z);
 
   let sumDispX = s0.dispX + s1.dispX + s2.dispX;
   let sumDispY = s0.dispY + s1.dispY + s2.dispY;
@@ -539,9 +539,9 @@ fn sampleCascade(buf: ptr<storage, array<vec4f>, read>, uv: vec2f, weight: f32) 
   let sumDhdX  = s0.dHdX  + s1.dHdX  + s2.dHdX;
   let sumDhdZ  = s0.dHdZ  + s1.dHdZ  + s2.dHdZ;
 
-  let restX = uv.x * water.tileSize - water.halfTile;
-  let restZ = uv.y * water.tileSize - water.halfTile;
-  let worldPos = vec3f(restX + sumDispX, water.baseHeight + sumDispY, restZ + sumDispZ);
+  let restX = uv.x * fluid.tileSize - fluid.halfTile;
+  let restZ = uv.y * fluid.tileSize - fluid.halfTile;
+  let worldPos = vec3f(restX + sumDispX, fluid.baseHeight + sumDispY, restZ + sumDispZ);
 
   // Mirror engine view+projection (SCENE_SHADER vsMain in WebGpuPostGraph).
   let r = frame.cameraRight;
@@ -598,7 +598,7 @@ fn linearizeDepth(d: f32) -> f32 {
   let V = normalize(frame.cameraPosition - in.worldPos);
   let cosTheta = clamp(dot(N, V), 0.0, 1.0);
 
-  let F0 = water.fresnelF0;
+  let F0 = fluid.fresnelF0;
   let fresnel = F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
 
   // Screen-space refraction.
@@ -606,7 +606,7 @@ fn linearizeDepth(d: f32) -> f32 {
   let dimW = f32(dimsU.x);
   let dimH = f32(dimsU.y);
   let baseUv = vec2f(in.clipPos.x / dimW, in.clipPos.y / dimH);
-  let pixelOffset = N.xz * (water.refractionStrength / max(0.5, in.viewZ));
+  let pixelOffset = N.xz * (fluid.refractionStrength / max(0.5, in.viewZ));
   let refractUv = clamp(
     baseUv + vec2f(pixelOffset.x / dimW, pixelOffset.y / dimH),
     vec2f(0.0),
@@ -614,41 +614,41 @@ fn linearizeDepth(d: f32) -> f32 {
   );
   let sceneColor = textureSampleLevel(sceneCopy, sceneSampler, refractUv, 0.0).rgb;
 
-  let waterTint = mix(water.shallowColor, water.deepColor, 1.0 - cosTheta);
+  let waterTint = mix(fluid.shallowColor, fluid.deepColor, 1.0 - cosTheta);
   let refracted = sceneColor * waterTint;
 
   // Sky reflection.
   let R = reflect(-V, N);
-  let sky = skyReflection(R, frame.keyLightDir) * water.reflectionTint;
+  let sky = skyReflection(R, frame.keyLightDir) * fluid.reflectionTint;
 
-  var color = mix(refracted, sky, fresnel * water.reflectionStrength);
+  var color = mix(refracted, sky, fresnel * fluid.reflectionStrength);
 
   // Direct sun specular.
   let H = normalize(V + frame.keyLightDir);
   let specDot = max(0.0, dot(N, H));
-  let spec = pow(specDot, water.specularExponent) * water.specularIntensity;
+  let spec = pow(specDot, fluid.specularExponent) * fluid.specularIntensity;
   color = color + frame.keyLightColor * spec;
 
   // SSS wrap-light: brightens crests when the sun is behind them
-  // (back-scattered through thin water). Modulated by upward wave
-  // displacement so flat water doesn't get a constant green tint.
+  // (back-scattered through thin fluid). Modulated by upward wave
+  // displacement so flat fluid doesn't get a constant green tint.
   let lightBackV = -frame.keyLightDir;
   let wrap = clamp(dot(N, lightBackV) * 0.5 + 0.5, 0.0, 1.0);
   let viewBack = clamp(dot(V, lightBackV), 0.0, 1.0);
   let heightFactor = clamp(in.waveHeight * 0.6 + 0.3, 0.0, 1.0);
-  let sssAmount = wrap * viewBack * heightFactor * water.sssStrength;
-  let sssTint = vec3f(water.sssColorR, water.sssColorG, water.sssColorB);
+  let sssAmount = wrap * viewBack * heightFactor * fluid.sssStrength;
+  let sssTint = vec3f(fluid.sssColorR, fluid.sssColorG, fluid.sssColorB);
   color = color + frame.keyLightColor * sssTint * sssAmount;
 
   // Depth-edge foam: sample sceneDepth at the same screen-space UV as
   // the refraction to find the distance to the geometry behind the
-  // water, compare to this fragment's distance. Where the gap is small
-  // (water is "thin"), add foam.
+  // fluid, compare to this fragment's distance. Where the gap is small
+  // (fluid is "thin"), add foam.
   let depthSample = textureLoad(sceneDepthTex, vec2i(in.clipPos.xy), 0);
   let sceneViewZ = linearizeDepth(depthSample);
   let waterDepth = max(0.0, sceneViewZ - in.viewZ);
-  let foamMask = 1.0 - clamp(waterDepth / max(0.001, water.foamThickness), 0.0, 1.0);
-  let foamAmount = pow(foamMask, 2.0) * water.foamStrength;
+  let foamMask = 1.0 - clamp(waterDepth / max(0.001, fluid.foamThickness), 0.0, 1.0);
+  let foamAmount = pow(foamMask, 2.0) * fluid.foamStrength;
   let foamColor = vec3f(1.0, 1.0, 1.0);
   color = mix(color, foamColor, foamAmount);
 
@@ -749,7 +749,7 @@ type GpuResources = {
   cachedSceneTextureSize: { width: number; height: number; format: GPUTextureFormat } | null;
   cachedSceneDepthSize: { width: number; height: number; format: GPUTextureFormat } | null;
   cachedSceneDepthView: GPUTextureView | null;
-  waterUniformBuffer: GPUBuffer;
+  fluidUniformBuffer: GPUBuffer;
   vertexBuffer: GPUBuffer;
   indexBuffer: GPUBuffer;
   indexCount: number;
@@ -758,7 +758,7 @@ type GpuResources = {
   cachedFrameBuffer: GPUBuffer | null;
 };
 
-export class Ocean {
+export class FluidSurface {
   /** Stages the user must add to `engineOptions.webGpuStages`. */
   readonly stages: WebGpuStage[];
 
@@ -770,23 +770,23 @@ export class Ocean {
   private windDirectionDegrees: number;
   private windSpeed: number;
   private amplitude: number;
-  private cascades: OceanCascade[];
+  private cascades: FluidSurfaceCascade[];
   private seed: number;
-  private material: WaterMaterial;
+  private material: FluidMaterial;
 
   private spectrumDirty = true;
-  private waterUniformsDirty = true;
+  private fluidUniformsDirty = true;
 
   private gpu: GpuResources | null = null;
   private disposed = false;
 
-  constructor(options: OceanOptions) {
+  constructor(options: FluidSurfaceOptions) {
     this.size = options.size;
 
     const requested = Math.max(2, Math.floor(options.gridResolution ?? 256));
     if (!isPowerOfTwo(requested)) {
       throw new Error(
-        `Ocean: gridResolution must be a power of two (got ${requested}). ` +
+        `FluidSurface: gridResolution must be a power of two (got ${requested}). ` +
         `Try 64, 128, 256, or 512.`,
       );
     }
@@ -798,12 +798,12 @@ export class Ocean {
     this.windSpeed = options.windSpeed ?? 8;
     this.amplitude = options.amplitude ?? 0.4;
     this.seed = options.seed ?? 1;
-    this.material = options.material ?? createDefaultWaterMaterial();
+    this.material = options.material ?? createDefaultFluidMaterial();
 
     const requestedCascades = options.cascades ?? DEFAULT_CASCADES;
     if (requestedCascades.length !== CASCADE_COUNT) {
       throw new Error(
-        `Ocean: cascades must contain exactly ${CASCADE_COUNT} entries (got ${requestedCascades.length}).`,
+        `FluidSurface: cascades must contain exactly ${CASCADE_COUNT} entries (got ${requestedCascades.length}).`,
       );
     }
     this.cascades = requestedCascades.map((c) => ({
@@ -821,8 +821,8 @@ export class Ocean {
   /** Mutate one or more spectrum / placement options. */
   setOptions(
     next: Partial<
-      Omit<OceanOptions, 'size' | 'gridResolution' | 'material' | 'seed'>
-    > & { material?: Partial<WaterMaterial> },
+      Omit<FluidSurfaceOptions, 'size' | 'gridResolution' | 'material' | 'seed'>
+    > & { material?: Partial<FluidMaterial> },
   ): void {
     if (next.height !== undefined) this.heightY = next.height;
     if (next.amplitude !== undefined) this.amplitude = next.amplitude;
@@ -833,7 +833,7 @@ export class Ocean {
     if (next.cascades !== undefined) {
       if (next.cascades.length !== CASCADE_COUNT) {
         throw new Error(
-          `Ocean.setOptions: cascades must contain exactly ${CASCADE_COUNT} entries (got ${next.cascades.length}).`,
+          `FluidSurface.setOptions: cascades must contain exactly ${CASCADE_COUNT} entries (got ${next.cascades.length}).`,
         );
       }
       this.cascades = next.cascades.map((c) => ({
@@ -848,7 +848,7 @@ export class Ocean {
     if (next.material) {
       this.material = { ...this.material, ...next.material };
     }
-    this.waterUniformsDirty = true;
+    this.fluidUniformsDirty = true;
   }
 
   dispose(): void {
@@ -869,7 +869,7 @@ export class Ocean {
       c.packUniformBuffer.destroy();
     }
     this.gpu.butterflyUniformBuffer.destroy();
-    this.gpu.waterUniformBuffer.destroy();
+    this.gpu.fluidUniformBuffer.destroy();
     this.gpu.vertexBuffer.destroy();
     this.gpu.indexBuffer.destroy();
     this.gpu.sceneCopy?.texture.destroy();
@@ -880,7 +880,7 @@ export class Ocean {
 
   private makeComputeStage(): WebGpuStage {
     return {
-      name: 'ocean-fft',
+      name: 'fluid-fft',
       injectionPoint: 'pre-scene',
       execute: (ctx: WebGpuStageContext) => {
         if (this.disposed) return;
@@ -903,7 +903,7 @@ export class Ocean {
 
           if (this.spectrumDirty) {
             this.uploadSpectrumUniforms(ci);
-            const pass = encoder.beginComputePass({ label: `ocean-bake-${ci}` });
+            const pass = encoder.beginComputePass({ label: `fluid-bake-${ci}` });
             pass.setPipeline(this.gpu.bakePipeline);
             pass.setBindGroup(0, c.bakeBindGroup);
             pass.dispatchWorkgroups(groups, groups);
@@ -911,7 +911,7 @@ export class Ocean {
           }
 
           {
-            const pass = encoder.beginComputePass({ label: `ocean-timestep-${ci}` });
+            const pass = encoder.beginComputePass({ label: `fluid-timestep-${ci}` });
             pass.setPipeline(this.gpu.timeStepPipeline);
             pass.setBindGroup(0, c.timeStepBindGroup);
             pass.dispatchWorkgroups(groups, groups);
@@ -934,7 +934,7 @@ export class Ocean {
             for (let pi = 0; pi < totalPasses; pi += 1) {
               const slotOffset = pi * BUTTERFLY_SLOT_BYTES;
               const bg = srcIsA ? channel.ab : channel.ba;
-              const pass = encoder.beginComputePass({ label: `ocean-bf-${ci}-${pi}` });
+              const pass = encoder.beginComputePass({ label: `fluid-bf-${ci}-${pi}` });
               pass.setPipeline(this.gpu.butterflyPipeline);
               pass.setBindGroup(0, bg, [slotOffset]);
               pass.dispatchWorkgroups(groups, groups);
@@ -946,7 +946,7 @@ export class Ocean {
           {
             const finalIsA = srcIsA;
             const packBg = finalIsA ? c.packBindGroupFromA : c.packBindGroupFromB;
-            const pass = encoder.beginComputePass({ label: `ocean-pack-${ci}` });
+            const pass = encoder.beginComputePass({ label: `fluid-pack-${ci}` });
             pass.setPipeline(this.gpu.packPipeline);
             pass.setBindGroup(0, packBg);
             pass.dispatchWorkgroups(packGroups, packGroups);
@@ -962,7 +962,7 @@ export class Ocean {
 
   private makeRenderStage(): WebGpuStage {
     return {
-      name: 'ocean-shading',
+      name: 'fluid-shading',
       injectionPoint: 'pre-post',
       reads: [
         { name: 'scene-hdr', kind: 'texture-handle', required: true },
@@ -974,9 +974,9 @@ export class Ocean {
         this.ensureGpu(ctx.device);
         if (!this.gpu) return;
 
-        if (this.waterUniformsDirty) {
-          this.uploadWaterUniforms();
-          this.waterUniformsDirty = false;
+        if (this.fluidUniformsDirty) {
+          this.uploadFluidUniforms();
+          this.fluidUniformsDirty = false;
         }
 
         const sceneHdr = ctx.resources.get<{ texture: GPUTexture; view: GPUTextureView; format: GPUTextureFormat }>('scene-hdr');
@@ -1015,11 +1015,11 @@ export class Ocean {
           || this.gpu.cachedFrameBuffer !== frameBuffer
         ) {
           this.gpu.renderBindGroup = ctx.device.createBindGroup({
-            label: 'ocean-render-bg',
+            label: 'fluid-render-bg',
             layout: this.gpu.renderBindGroupLayout,
             entries: [
               { binding: 0, resource: { buffer: frameBuffer } },
-              { binding: 1, resource: { buffer: this.gpu.waterUniformBuffer } },
+              { binding: 1, resource: { buffer: this.gpu.fluidUniformBuffer } },
               { binding: 2, resource: { buffer: this.gpu.cascades[0].fieldBuffer } },
               { binding: 3, resource: { buffer: this.gpu.cascades[1].fieldBuffer } },
               { binding: 4, resource: { buffer: this.gpu.cascades[2].fieldBuffer } },
@@ -1032,7 +1032,7 @@ export class Ocean {
         }
 
         const pass = ctx.encoder.beginRenderPass({
-          label: 'ocean-shading',
+          label: 'fluid-shading',
           colorAttachments: [
             {
               view: sceneHdr.view,
@@ -1071,7 +1071,7 @@ export class Ocean {
 
     // ── Pipelines (shared across cascades) ──
     const bakeLayout = device.createBindGroupLayout({
-      label: 'ocean-bake-bgl',
+      label: 'fluid-bake-bgl',
       entries: [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
         { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
@@ -1079,16 +1079,16 @@ export class Ocean {
       ],
     });
     const bakePipeline = device.createComputePipeline({
-      label: 'ocean-bake-pipeline',
+      label: 'fluid-bake-pipeline',
       layout: device.createPipelineLayout({ bindGroupLayouts: [bakeLayout] }),
       compute: {
-        module: device.createShaderModule({ label: 'ocean-bake', code: OCEAN_SPECTRUM_BAKE_SHADER }),
+        module: device.createShaderModule({ label: 'fluid-bake', code: OCEAN_SPECTRUM_BAKE_SHADER }),
         entryPoint: 'csMain',
       },
     });
 
     const timeStepLayout = device.createBindGroupLayout({
-      label: 'ocean-timestep-bgl',
+      label: 'fluid-timestep-bgl',
       entries: [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
@@ -1099,16 +1099,16 @@ export class Ocean {
       ],
     });
     const timeStepPipeline = device.createComputePipeline({
-      label: 'ocean-timestep-pipeline',
+      label: 'fluid-timestep-pipeline',
       layout: device.createPipelineLayout({ bindGroupLayouts: [timeStepLayout] }),
       compute: {
-        module: device.createShaderModule({ label: 'ocean-timestep', code: OCEAN_TIME_STEP_SHADER }),
+        module: device.createShaderModule({ label: 'fluid-timestep', code: OCEAN_TIME_STEP_SHADER }),
         entryPoint: 'csMain',
       },
     });
 
     const butterflyLayout = device.createBindGroupLayout({
-      label: 'ocean-butterfly-bgl',
+      label: 'fluid-butterfly-bgl',
       entries: [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
@@ -1124,16 +1124,16 @@ export class Ocean {
       ],
     });
     const butterflyPipeline = device.createComputePipeline({
-      label: 'ocean-butterfly-pipeline',
+      label: 'fluid-butterfly-pipeline',
       layout: device.createPipelineLayout({ bindGroupLayouts: [butterflyLayout] }),
       compute: {
-        module: device.createShaderModule({ label: 'ocean-butterfly', code: OCEAN_BUTTERFLY_SHADER }),
+        module: device.createShaderModule({ label: 'fluid-butterfly', code: OCEAN_BUTTERFLY_SHADER }),
         entryPoint: 'csMain',
       },
     });
 
     const packLayout = device.createBindGroupLayout({
-      label: 'ocean-pack-bgl',
+      label: 'fluid-pack-bgl',
       entries: [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
         { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
@@ -1143,17 +1143,17 @@ export class Ocean {
       ],
     });
     const packPipeline = device.createComputePipeline({
-      label: 'ocean-pack-pipeline',
+      label: 'fluid-pack-pipeline',
       layout: device.createPipelineLayout({ bindGroupLayouts: [packLayout] }),
       compute: {
-        module: device.createShaderModule({ label: 'ocean-pack', code: OCEAN_PACK_SHADER }),
+        module: device.createShaderModule({ label: 'fluid-pack', code: OCEAN_PACK_SHADER }),
         entryPoint: 'csMain',
       },
     });
 
     // Shared butterfly uniform buffer (per-pass slots).
     const butterflyUniformBuffer = device.createBuffer({
-      label: 'ocean-butterfly-uniform',
+      label: 'fluid-butterfly-uniform',
       size: butterflyBufferBytes,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
@@ -1161,37 +1161,37 @@ export class Ocean {
     // ── Per-cascade buffers + bind groups ──
     const cascades: CascadeGpu[] = [];
     for (let ci = 0; ci < CASCADE_COUNT; ci += 1) {
-      const h0Buffer = device.createBuffer({ label: `ocean-h0-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
-      const h0NegBuffer = device.createBuffer({ label: `ocean-h0-neg-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
-      const htBuffer = device.createBuffer({ label: `ocean-ht-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
-      const htPingPongBuffer = device.createBuffer({ label: `ocean-ht-pp-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
-      const dxBuffer = device.createBuffer({ label: `ocean-dx-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
-      const dxPingPongBuffer = device.createBuffer({ label: `ocean-dx-pp-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
-      const dzBuffer = device.createBuffer({ label: `ocean-dz-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
-      const dzPingPongBuffer = device.createBuffer({ label: `ocean-dz-pp-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const h0Buffer = device.createBuffer({ label: `fluid-h0-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const h0NegBuffer = device.createBuffer({ label: `fluid-h0-neg-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const htBuffer = device.createBuffer({ label: `fluid-ht-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const htPingPongBuffer = device.createBuffer({ label: `fluid-ht-pp-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const dxBuffer = device.createBuffer({ label: `fluid-dx-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const dxPingPongBuffer = device.createBuffer({ label: `fluid-dx-pp-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const dzBuffer = device.createBuffer({ label: `fluid-dz-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
+      const dzPingPongBuffer = device.createBuffer({ label: `fluid-dz-pp-${ci}`, size: complexBufferBytes, usage: GPUBufferUsage.STORAGE });
       const fieldBuffer = device.createBuffer({
-        label: `ocean-field-${ci}`,
+        label: `fluid-field-${ci}`,
         size: fieldCells * FIELD_FLOATS_PER_CELL * 4,
         usage: GPUBufferUsage.STORAGE,
       });
       const spectrumUniformBuffer = device.createBuffer({
-        label: `ocean-spectrum-uniform-${ci}`,
+        label: `fluid-spectrum-uniform-${ci}`,
         size: SPECTRUM_UNIFORM_FLOAT_COUNT * 4,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
       const timeUniformBuffer = device.createBuffer({
-        label: `ocean-time-uniform-${ci}`,
+        label: `fluid-time-uniform-${ci}`,
         size: TIME_UNIFORM_FLOAT_COUNT * 4,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
       const packUniformBuffer = device.createBuffer({
-        label: `ocean-pack-uniform-${ci}`,
+        label: `fluid-pack-uniform-${ci}`,
         size: PACK_UNIFORM_FLOAT_COUNT * 4,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
 
       const bakeBindGroup = device.createBindGroup({
-        label: `ocean-bake-bg-${ci}`,
+        label: `fluid-bake-bg-${ci}`,
         layout: bakeLayout,
         entries: [
           { binding: 0, resource: { buffer: h0Buffer } },
@@ -1200,7 +1200,7 @@ export class Ocean {
         ],
       });
       const timeStepBindGroup = device.createBindGroup({
-        label: `ocean-timestep-bg-${ci}`,
+        label: `fluid-timestep-bg-${ci}`,
         layout: timeStepLayout,
         entries: [
           { binding: 0, resource: { buffer: h0Buffer } },
@@ -1213,7 +1213,7 @@ export class Ocean {
       });
       const makeBfPair = (a: GPUBuffer, b: GPUBuffer, label: string) => ({
         ab: device.createBindGroup({
-          label: `ocean-bf-${label}-AB-${ci}`,
+          label: `fluid-bf-${label}-AB-${ci}`,
           layout: butterflyLayout,
           entries: [
             { binding: 0, resource: { buffer: a } },
@@ -1222,7 +1222,7 @@ export class Ocean {
           ],
         }),
         ba: device.createBindGroup({
-          label: `ocean-bf-${label}-BA-${ci}`,
+          label: `fluid-bf-${label}-BA-${ci}`,
           layout: butterflyLayout,
           entries: [
             { binding: 0, resource: { buffer: b } },
@@ -1235,7 +1235,7 @@ export class Ocean {
       const dxBfPair = makeBfPair(dxBuffer, dxPingPongBuffer, 'dx');
       const dzBfPair = makeBfPair(dzBuffer, dzPingPongBuffer, 'dz');
       const packBindGroupFromA = device.createBindGroup({
-        label: `ocean-pack-bg-A-${ci}`,
+        label: `fluid-pack-bg-A-${ci}`,
         layout: packLayout,
         entries: [
           { binding: 0, resource: { buffer: htBuffer } },
@@ -1246,7 +1246,7 @@ export class Ocean {
         ],
       });
       const packBindGroupFromB = device.createBindGroup({
-        label: `ocean-pack-bg-B-${ci}`,
+        label: `fluid-pack-bg-B-${ci}`,
         layout: packLayout,
         entries: [
           { binding: 0, resource: { buffer: htPingPongBuffer } },
@@ -1276,27 +1276,27 @@ export class Ocean {
     const planeUVs = buildPlaneUVs(this.gridResolution);
     const planeIndices = buildPlaneIndices(this.gridResolution);
     const vertexBuffer = device.createBuffer({
-      label: 'ocean-vertices',
+      label: 'fluid-vertices',
       size: planeUVs.byteLength,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
     });
     device.queue.writeBuffer(vertexBuffer, 0, planeUVs as BufferSource);
     const indexBuffer = device.createBuffer({
-      label: 'ocean-indices',
+      label: 'fluid-indices',
       size: planeIndices.byteLength,
       usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST,
     });
     device.queue.writeBuffer(indexBuffer, 0, planeIndices as BufferSource);
 
-    const waterUniformBuffer = device.createBuffer({
-      label: 'ocean-water-uniform',
-      size: WATER_UNIFORM_FLOAT_COUNT * 4,
+    const fluidUniformBuffer = device.createBuffer({
+      label: 'fluid-fluid-uniform',
+      size: FLUID_UNIFORM_FLOAT_COUNT * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
 
     // ── Render pipeline ──
     const renderBindGroupLayout = device.createBindGroupLayout({
-      label: 'ocean-render-bgl',
+      label: 'fluid-render-bgl',
       entries: [
         { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
         { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
@@ -1308,9 +1308,9 @@ export class Ocean {
         { binding: 7, visibility: GPUShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       ],
     });
-    const renderModule = device.createShaderModule({ label: 'ocean-render', code: OCEAN_RENDER_SHADER });
+    const renderModule = device.createShaderModule({ label: 'fluid-render', code: OCEAN_RENDER_SHADER });
     const renderPipeline = device.createRenderPipeline({
-      label: 'ocean-render-pipeline',
+      label: 'fluid-render-pipeline',
       layout: device.createPipelineLayout({ bindGroupLayouts: [renderBindGroupLayout] }),
       vertex: {
         module: renderModule,
@@ -1336,7 +1336,7 @@ export class Ocean {
     });
 
     const sampler = device.createSampler({
-      label: 'ocean-scene-sampler',
+      label: 'fluid-scene-sampler',
       magFilter: 'linear',
       minFilter: 'linear',
       addressModeU: 'clamp-to-edge',
@@ -1352,7 +1352,7 @@ export class Ocean {
       cachedSceneTextureSize: null,
       cachedSceneDepthSize: null,
       cachedSceneDepthView: null,
-      waterUniformBuffer,
+      fluidUniformBuffer,
       vertexBuffer, indexBuffer, indexCount: planeIndices.length,
       sampler, sceneCopy: null, cachedFrameBuffer: null,
     };
@@ -1434,10 +1434,10 @@ export class Ocean {
     this.gpu.device.queue.writeBuffer(this.gpu.cascades[cascadeIdx].spectrumUniformBuffer, 0, u);
   }
 
-  private uploadWaterUniforms(): void {
+  private uploadFluidUniforms(): void {
     if (!this.gpu) return;
     const meshVerts = this.gridResolution + 1;
-    const u = new Float32Array(WATER_UNIFORM_FLOAT_COUNT);
+    const u = new Float32Array(FLUID_UNIFORM_FLOAT_COUNT);
     // tile placement
     u[0] = this.size;
     u[1] = this.size * 0.5;
@@ -1470,7 +1470,7 @@ export class Ocean {
     u[29] = m.sssColor[0];
     u[30] = m.sssColor[1];
     u[31] = m.sssColor[2];
-    this.gpu.device.queue.writeBuffer(this.gpu.waterUniformBuffer, 0, u);
+    this.gpu.device.queue.writeBuffer(this.gpu.fluidUniformBuffer, 0, u);
   }
 
   private ensureSceneCopy(
@@ -1492,7 +1492,7 @@ export class Ocean {
     }
     this.gpu.sceneCopy?.texture.destroy();
     const texture = device.createTexture({
-      label: 'ocean-scene-copy',
+      label: 'fluid-scene-copy',
       size: { width: w, height: h, depthOrArrayLayers: 1 },
       format: sceneHdr.format,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
@@ -1502,3 +1502,4 @@ export class Ocean {
     this.gpu.renderBindGroup = null;
   }
 }
+
