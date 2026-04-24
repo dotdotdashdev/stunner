@@ -82,7 +82,6 @@ The defaults (`{ vsync: true, targetFps: 240 }`) are identical across every pres
 - `qualityPreset` (`'ultra' | 'high' | 'medium' | 'low' | 'very-low'`) — coarse tier examples can branch on; orthogonal to the top-level `RendererConfig.preset`.
 - `instanceDensity` (`[0, 1]`) — multiplier on authored instance counts (grass, crowd, particles, swarm lights). Examples must read this and clamp to their own MIN/MAX.
 - `tessellationFactor` (`[0.25, 1]`) — multiplier on procedural mesh segment counts and displacement subdivision iterations.
-- `distanceMultiplier` (`[0.25, 2]`) — scales LOD-chain switch distances and procedural draw distances.
 - `shadowDistanceMultiplier` (`[0.25, 2]`) — scales the directional shadow envelope independently of geometric LOD.
 - `maxTextureSize` (`0 | 256 | 512 | 1024 | 2048 | 4096 | 8192`) — hard cap on texture dimension at upload (downsampled via `createImageBitmap` resize). `0` disables the cap.
 - `mipLodBias` (`[-2, +4]`) — sampler mip bias. Baked into samplers at construction; renderer reload required to change.

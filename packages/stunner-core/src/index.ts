@@ -88,10 +88,12 @@ export {
 
 export {
   createRendererConfig,
+  resolveLodPresetProfile,
   type RendererConfig,
   type QualityPreset,
   type PerformanceConfig,
   type LodConfig,
+  type LodPresetProfile,
   type LodQualityPreset,
   type LodMaxTextureSize,
   type LodMaxAnisotropy,

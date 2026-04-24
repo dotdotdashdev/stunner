@@ -6,6 +6,7 @@ import {
 } from '@stunner/core/renderer/debug/RuntimeControls';
 import {
   createRendererConfig,
+  resolveLodPresetProfile,
   type AntiAliasingConfig,
   type AmbientOcclusionConfig,
   type CompressedTextureFamily,
@@ -184,7 +185,6 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   performanceTargetFps: { min: 5, max: 240, step: 1 },
   lodInstanceDensity: { min: 0, max: 1, step: 0.05 },
   lodTessellationFactor: { min: 0.25, max: 1, step: 0.05 },
-  lodDistanceMultiplier: { min: 0.25, max: 2, step: 0.05 },
   lodShadowDistanceMultiplier: { min: 0.25, max: 2, step: 0.05 },
   lodMipLodBias: { min: -2, max: 4, step: 0.25 },
 };
@@ -725,7 +725,6 @@ export const RendererHud = ({
       'lod-quality-preset': { path: ['performance', 'lod', 'qualityPreset'], value: panelSettings.performance.lod.qualityPreset },
       'lod-instance-density': { path: ['performance', 'lod', 'instanceDensity'], value: panelSettings.performance.lod.instanceDensity },
       'lod-tessellation-factor': { path: ['performance', 'lod', 'tessellationFactor'], value: panelSettings.performance.lod.tessellationFactor },
-      'lod-distance-multiplier': { path: ['performance', 'lod', 'distanceMultiplier'], value: panelSettings.performance.lod.distanceMultiplier },
       'lod-shadow-distance-multiplier': { path: ['performance', 'lod', 'shadowDistanceMultiplier'], value: panelSettings.performance.lod.shadowDistanceMultiplier },
       'lod-max-texture-size': { path: ['performance', 'lod', 'maxTextureSize'], value: panelSettings.performance.lod.maxTextureSize },
       'lod-mip-lod-bias': { path: ['performance', 'lod', 'mipLodBias'], value: panelSettings.performance.lod.mipLodBias },
@@ -1110,7 +1109,6 @@ export const RendererHud = ({
           qualityPreset: panelSettings.performance.lod.qualityPreset,
           instanceDensity: clamp(panelSettings.performance.lod.instanceDensity, 0, 1),
           tessellationFactor: clamp(panelSettings.performance.lod.tessellationFactor, 0.25, 1),
-          distanceMultiplier: clamp(panelSettings.performance.lod.distanceMultiplier, 0.25, 2),
           shadowDistanceMultiplier: clamp(panelSettings.performance.lod.shadowDistanceMultiplier, 0.25, 2),
           maxTextureSize: panelSettings.performance.lod.maxTextureSize,
           mipLodBias: clamp(panelSettings.performance.lod.mipLodBias, -2, 4),
@@ -1829,13 +1827,21 @@ export const RendererHud = ({
                 <select
                   id="lod-quality-preset"
                   value={panelSettings.performance.lod.qualityPreset}
-                  onChange={(event) => updatePanelSettings((current) => ({
-                    ...current,
-                    performance: {
-                      ...current.performance,
-                      lod: { ...current.performance.lod, qualityPreset: event.target.value as LodQualityPreset },
-                    },
-                  }))}
+                  onChange={(event) => {
+                    const nextPreset = event.target.value as LodQualityPreset;
+                    const profile = resolveLodPresetProfile(nextPreset);
+                    updatePanelSettings((current) => ({
+                      ...current,
+                      performance: {
+                        ...current.performance,
+                        lod: {
+                          ...current.performance.lod,
+                          ...profile,
+                          qualityPreset: nextPreset,
+                        },
+                      },
+                    }));
+                  }}
                 >
                   <option value="ultra">Ultra</option>
                   <option value="high">High</option>
@@ -1871,21 +1877,6 @@ export const RendererHud = ({
                   performance: {
                     ...current.performance,
                     lod: { ...current.performance.lod, tessellationFactor: clamp(value, 0.25, 1) },
-                  },
-                }))}
-              />
-              <ExportableSliderControl
-                onExportSlider={exportSliderById}
-                id="lod-distance-multiplier"
-                label="Distance multiplier"
-                value={panelSettings.performance.lod.distanceMultiplier}
-                bounds={sliderBounds.lodDistanceMultiplier}
-                onBoundsChange={(side, value) => setBoundsValue('lodDistanceMultiplier', side, value)}
-                onValueChange={(value) => updatePanelSettings((current) => ({
-                  ...current,
-                  performance: {
-                    ...current.performance,
-                    lod: { ...current.performance.lod, distanceMultiplier: clamp(value, 0.25, 2) },
                   },
                 }))}
               />

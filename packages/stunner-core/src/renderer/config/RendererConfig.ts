@@ -205,12 +205,6 @@ export type LodConfig = {
    */
   tessellationFactor: number;
   /**
-   * Multiplier applied to LOD-chain switch distances and to procedural
-   * scene draw distances. `<1` shortens visibility (more aggressive LOD
-   * stepping), `>1` extends it. Range `[0.25, 2]`.
-   */
-  distanceMultiplier: number;
-  /**
    * Multiplier applied to directional cascade far planes and per-light
    * shadow ranges. Tightens or extends the shadow envelope independently
    * of geometric LOD. Range `[0.25, 2]`.
@@ -333,7 +327,6 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     qualityPreset: 'very-low',
     instanceDensity: 0.25,
     tessellationFactor: 0.5,
-    distanceMultiplier: 0.5,
     shadowDistanceMultiplier: 0.5,
     maxTextureSize: 1024,
     mipLodBias: 0.5,
@@ -346,7 +339,6 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     qualityPreset: 'medium',
     instanceDensity: 0.5,
     tessellationFactor: 0.75,
-    distanceMultiplier: 0.75,
     shadowDistanceMultiplier: 0.75,
     maxTextureSize: 2048,
     mipLodBias: 0,
@@ -359,7 +351,6 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     qualityPreset: 'high',
     instanceDensity: 1.0,
     tessellationFactor: 1.0,
-    distanceMultiplier: 1.0,
     shadowDistanceMultiplier: 1.0,
     maxTextureSize: 4096,
     mipLodBias: 0,
@@ -372,7 +363,6 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     qualityPreset: 'ultra',
     instanceDensity: 1.0,
     tessellationFactor: 1.0,
-    distanceMultiplier: 1.25,
     shadowDistanceMultiplier: 1.5,
     maxTextureSize: 0,
     mipLodBias: -0.25,
@@ -392,6 +382,62 @@ const makePerformanceDefaults = (preset: Exclude<QualityPreset, 'custom'>): Perf
  * consumers never see an undefined `lod` slot.
  */
 export const PERFORMANCE_DEFAULTS: PerformanceConfig = makePerformanceDefaults('high');
+
+/**
+ * The cascaded sub-fields a `LodQualityPreset` choice should populate
+ * when the user picks a preset in the HUD. Excludes meta-fields the
+ * user controls independently of the preset (`enabled`, `qualityPreset`
+ * itself, and the compression whitelist).
+ */
+export type LodPresetProfile = Omit<
+  LodConfig,
+  'enabled' | 'qualityPreset' | 'allowedCompressedFormats'
+>;
+
+const stripMeta = (lod: LodConfig): LodPresetProfile => ({
+  instanceDensity: lod.instanceDensity,
+  tessellationFactor: lod.tessellationFactor,
+  shadowDistanceMultiplier: lod.shadowDistanceMultiplier,
+  maxTextureSize: lod.maxTextureSize,
+  mipLodBias: lod.mipLodBias,
+  maxAnisotropy: lod.maxAnisotropy,
+  preferCompressedTextures: lod.preferCompressedTextures,
+});
+
+/**
+ * Cascade table that maps a `LodQualityPreset` to the set of LOD
+ * sub-field values that preset implies. Used by the HUD: when the
+ * user changes `qualityPreset`, the dependent sliders snap to the
+ * corresponding row so the choice has an immediate, visible effect.
+ *
+ * `very-low` is derived from `low` with a tighter texture cap and
+ * higher mip bias, since `LOD_DEFAULTS_BY_PRESET` is keyed on the
+ * renderer's `QualityPreset` and does not have a `very-low` row.
+ */
+const LOD_PRESET_PROFILES: Record<LodQualityPreset, LodPresetProfile> = {
+  ultra: stripMeta(LOD_DEFAULTS_BY_PRESET.ultra),
+  high: stripMeta(LOD_DEFAULTS_BY_PRESET.high),
+  medium: stripMeta(LOD_DEFAULTS_BY_PRESET.medium),
+  low: stripMeta(LOD_DEFAULTS_BY_PRESET.low),
+  'very-low': {
+    ...stripMeta(LOD_DEFAULTS_BY_PRESET.low),
+    instanceDensity: 0.1,
+    tessellationFactor: 0.25,
+    shadowDistanceMultiplier: 0.25,
+    maxTextureSize: 512,
+    mipLodBias: 1,
+    maxAnisotropy: 1,
+  },
+};
+
+/**
+ * Resolve the profile a `LodQualityPreset` should cascade into the
+ * dependent LOD sub-fields. Pure lookup; intended for HUD use when the
+ * user picks a new preset.
+ */
+export const resolveLodPresetProfile = (preset: LodQualityPreset): LodPresetProfile => {
+  return { ...LOD_PRESET_PROFILES[preset] };
+};
 
 const ARTISTIC_BASE_CONFIG: Pick<
   RendererConfig,

@@ -34,7 +34,6 @@ type LodConfig = {
   qualityPreset: 'ultra' | 'high' | 'medium' | 'low' | 'very-low';
   instanceDensity: number;            // [0, 1]
   tessellationFactor: number;         // [0.25, 1]
-  distanceMultiplier: number;         // [0.25, 2]
   shadowDistanceMultiplier: number;   // [0.25, 2]
   maxTextureSize: 0 | 256 | 512 | 1024 | 2048 | 4096 | 8192;
   mipLodBias: number;                 // [-2, +4]
@@ -72,10 +71,8 @@ chain[i].distance <= distance       -> entry i is the new candidate
 distance < chain[i+1].distance      -> stop
 ```
 
-Distances passed to `selectLod` are post-scaling: callers multiply the
-camera-to-instance world distance by
-`RendererConfig.performance.lod.distanceMultiplier` before invoking
-the helper. The post graph today hosts the type slot but does not yet
+Distances passed to `selectLod` are world-space camera-to-instance
+distances. The post graph today hosts the type slot but does not yet
 swap geometries per-instance during the draw pass; treat the field as a
 forward-compatible authoring contract that the pipeline will honor in a
 follow-up wiring pass.
@@ -131,12 +128,7 @@ Authoring code should plumb the factor through their own option types
 or read `RendererConfig.performance.lod.tessellationFactor` directly
 when constructing geometry.
 
-## Distance / shadow distance multipliers
-
-`distanceMultiplier` is a multiplier applied to camera-distance LOD
-chain switches and procedural draw distances. Examples that author a
-view-distance horizon should multiply by this value when LOD is
-enabled.
+## Shadow distance multiplier
 
 `shadowDistanceMultiplier` is wired into the directional shadow ortho
 box as a **caster-cull radius**. When `enabled` and `< 1`, casters
@@ -162,18 +154,27 @@ and `resizeQuality: 'high'`, which every modern browser implements
 with an internal high-quality filter (typically Lanczos or bicubic).
 
 The cap is read at every upload, so HUD edits affect newly loaded
-assets immediately. Cached textures are not re-uploaded; cycle the
-example or restart the renderer to force re-evaluation.
+assets immediately. Cached textures are not re-uploaded; the demo
+host detects a `maxTextureSize` change in `handleRendererConfigChange`
+and bumps a `lodReloadKey` folded into the `CanvasStage` key, which
+remounts the stage and re-decodes assets against the new cap. Hosts
+that do not want this behavior can keep the previous "wait for the
+next scene swap" semantics.
 
 ## Sampler bias and anisotropy
 
 `materialSampler` and `environmentSampler` are constructed from
 `buildMaterialSamplerDescriptor(lod)` and
 `buildEnvironmentSamplerDescriptor(lod)`. `mipLodBias` and
-`maxAnisotropy` are baked into these samplers at construction time. To
-change them at runtime the host must trigger a renderer reload (e.g.
-re-create the renderer). `applyLodConfig` updates the live
-`maxTextureSize` / compression knobs without rebuilding samplers.
+`maxAnisotropy` are baked into these samplers at construction time, but
+`applyLodConfig` detects changes to these fields (or the master
+`enabled` flag) and recreates both samplers in place; every cached
+per-mesh and per-instanced-mesh bind group that referenced the old
+material sampler is rebuilt against the new one in the same call, so
+the changes are visible on the next frame without a renderer reload.
+Bind groups that the post graph creates lazily each frame (transparent
+non-default blend modes, `gpuExternal` pipelines, the composite pass)
+pick up the new sampler automatically.
 
 ## Texture compression (passive opt-in)
 
@@ -214,7 +215,6 @@ JSON round-trip preserves the full struct.
         "qualityPreset": "low",
         "instanceDensity": 0.25,
         "tessellationFactor": 0.5,
-        "distanceMultiplier": 0.5,
         "shadowDistanceMultiplier": 0.5,
         "maxTextureSize": 1024,
         "mipLodBias": 0.5,

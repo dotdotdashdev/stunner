@@ -254,7 +254,6 @@ const DEFAULT_LOD_CONFIG: LodConfig = {
   qualityPreset: 'high',
   instanceDensity: 1,
   tessellationFactor: 1,
-  distanceMultiplier: 1,
   shadowDistanceMultiplier: 1,
   maxTextureSize: 0,
   mipLodBias: 0,
@@ -2950,7 +2949,7 @@ export class WebGpuPostGraph {
   private clusterRecordCapacity = 0;
   private clusterLightIndexCapacity = 0;
   private readonly linearSampler: GPUSampler;
-  private readonly materialSampler: GPUSampler;
+  private materialSampler: GPUSampler;
   private readonly whiteTexture: LoadedTexture;
   private readonly whiteTextureArrayView: GPUTextureView;
   private readonly flatNormalTexture: LoadedTexture;
@@ -6366,15 +6365,105 @@ export class WebGpuPostGraph {
   }
 
   /**
-   * Update the live LOD configuration. Only `maxTextureSize`,
+   * Update the live LOD configuration. `maxTextureSize`,
    * `preferCompressedTextures`, and `allowedCompressedFormats` take
-   * effect immediately (for *future* texture loads). `mipLodBias` and
-   * `maxAnisotropy` are baked into the existing samplers and require a
-   * renderer reload to change. Caller is responsible for issuing the
-   * reload signal when the user toggles those fields.
+   * effect immediately for *future* texture loads (already-uploaded
+   * textures keep their original cap). When `mipLodBias`,
+   * `maxAnisotropy`, or the master `enabled` flag changes, the material
+   * and environment samplers are re-created and every cached per-mesh
+   * bind group that referenced the old sampler is rebuilt against the
+   * new one, so the changes are visible on the next frame without a
+   * renderer reload. `tessellationFactor` still requires re-creating
+   * geometry (host responsibility).
    */
   applyLodConfig(lod: LodConfig): void {
+    const previous = this.lodConfig;
     this.lodConfig = lod;
+    const samplerChanged =
+      previous.enabled !== lod.enabled ||
+      previous.mipLodBias !== lod.mipLodBias ||
+      previous.maxAnisotropy !== lod.maxAnisotropy;
+    if (samplerChanged) {
+      this.materialSampler = this.device.createSampler(buildMaterialSamplerDescriptor(lod));
+      this.environmentSampler = this.device.createSampler(buildEnvironmentSamplerDescriptor(lod));
+      this.rebuildSampledBindGroups();
+    }
+  }
+
+  /**
+   * Rebuild every cached per-mesh / per-instanced-mesh bind group that
+   * references `materialSampler`. Called from `applyLodConfig` when
+   * sampler-relevant LOD fields change. Bind groups created on demand
+   * each frame (transparent variants for non-default blend modes,
+   * gpuExternal pipelines, post composite) pick up the new sampler
+   * automatically on the next draw and do not need explicit rebuilding
+   * here.
+   */
+  private rebuildSampledBindGroups(): void {
+    for (const gpuMesh of this.gpuMeshCache.values()) {
+      gpuMesh.meshBindGroup = this.createMeshBindGroup(
+        this.scenePipeline,
+        gpuMesh.materialBuffer,
+        gpuMesh.transformBuffer,
+        gpuMesh.baseColorView,
+        gpuMesh.normalView,
+        gpuMesh.ormView,
+        gpuMesh.aoView,
+        gpuMesh.rmView,
+        gpuMesh.roughnessView,
+        gpuMesh.metallicView,
+        gpuMesh.anisotropyView,
+        gpuMesh.emissiveView,
+      );
+      gpuMesh.transparentMeshBindGroup = this.createMeshBindGroup(
+        this.sceneTransparentPipeline,
+        gpuMesh.materialBuffer,
+        gpuMesh.transformBuffer,
+        gpuMesh.baseColorView,
+        gpuMesh.normalView,
+        gpuMesh.ormView,
+        gpuMesh.aoView,
+        gpuMesh.rmView,
+        gpuMesh.roughnessView,
+        gpuMesh.metallicView,
+        gpuMesh.anisotropyView,
+        gpuMesh.emissiveView,
+      );
+      gpuMesh.transparentExtraMeshBindGroups.clear();
+    }
+    for (const gpuMesh of this.gpuInstancedMeshCache.values()) {
+      gpuMesh.meshBindGroup = this.createInstancedMeshBindGroup(
+        this.sceneInstancedPipeline,
+        gpuMesh.materialBuffer,
+        gpuMesh.instancedMaterialTableBuffer,
+        gpuMesh.baseColorView,
+        gpuMesh.normalView,
+        gpuMesh.ormView,
+        gpuMesh.aoView,
+        gpuMesh.rmView,
+        gpuMesh.roughnessView,
+        gpuMesh.metallicView,
+        gpuMesh.anisotropyView,
+        gpuMesh.emissiveView,
+      );
+      if (gpuMesh.rigEnabled) {
+        gpuMesh.riggedMeshBindGroup = this.createInstancedMeshBindGroup(
+          this.sceneInstancedRiggedPipeline,
+          gpuMesh.materialBuffer,
+          gpuMesh.instancedMaterialTableBuffer,
+          gpuMesh.baseColorView,
+          gpuMesh.normalView,
+          gpuMesh.ormView,
+          gpuMesh.aoView,
+          gpuMesh.rmView,
+          gpuMesh.roughnessView,
+          gpuMesh.metallicView,
+          gpuMesh.anisotropyView,
+          gpuMesh.emissiveView,
+          gpuMesh.rigPaletteBuffer ?? this.rigPaletteFallbackBuffer,
+        );
+      }
+    }
   }
 
   /**

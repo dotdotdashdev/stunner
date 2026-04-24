@@ -5,9 +5,8 @@ import type { LodChainEntry } from './SceneTypes';
  * graph, factories, and host-side asset pipelines can share the same
  * selection logic.
  *
- * Distance arguments are *unscaled* world distances; callers are expected
- * to multiply by `RendererConfig.performance.lod.distanceMultiplier`
- * before invoking these helpers.
+ * Distance arguments are world-space distances from the camera to the
+ * instance.
  */
 
 /**

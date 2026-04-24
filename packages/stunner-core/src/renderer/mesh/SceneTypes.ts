@@ -44,8 +44,7 @@ export type SceneMeshInstance = {
   /**
    * Optional discrete level-of-detail chain. Entries must be sorted by
    * ascending `distance`; the renderer picks the highest-indexed entry
-   * whose `distance` is still less than the camera-to-instance distance,
-   * scaled by `RendererConfig.performance.lod.distanceMultiplier`.
+   * whose `distance` is still less than the camera-to-instance distance.
    *
    * When omitted, the primary `geometry` is always used. Switch distances
    * are world units. The selection helper lives in
@@ -56,8 +55,7 @@ export type SceneMeshInstance = {
    * Optional distance at which the instance begins fading toward fully
    * transparent. Below `fadeStart` the instance renders at full opacity;
    * between `fadeStart` and `fadeEnd` opacity decays linearly; beyond
-   * `fadeEnd` the instance is culled. Both values are world units and are
-   * scaled by `lod.distanceMultiplier`.
+   * `fadeEnd` the instance is culled. Both values are world units.
    */
   fadeStart?: number;
   fadeEnd?: number;

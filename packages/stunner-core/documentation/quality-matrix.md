@@ -34,7 +34,6 @@ this matrix:
 | `qualityPreset`             | very-low | medium | high  | ultra  |
 | `instanceDensity`           | 0.25     | 0.5    | 1.0   | 1.0    |
 | `tessellationFactor`        | 0.5      | 0.75   | 1.0   | 1.0    |
-| `distanceMultiplier`        | 0.5      | 0.75   | 1.0   | 1.25   |
 | `shadowDistanceMultiplier`  | 0.5      | 0.75   | 1.0   | 1.5    |
 | `maxTextureSize`            | 1024     | 2048   | 4096  | 0      |
 | `mipLodBias`                | +0.5     | 0      | 0     | -0.25  |
