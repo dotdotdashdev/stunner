@@ -1213,12 +1213,12 @@ export const RendererHud = ({
           </dd>
         </div>
         <div>
-          <dt>CPU / GPU Usage</dt>
-          <dd>{`${formatPercent(perfTelemetry.cpuUsagePercent)} / ${formatPercent(perfTelemetry.gpuUsagePercent)}`}</dd>
+          <dt>CPU Usage / Memory</dt>
+          <dd>{`${formatPercent(perfTelemetry.cpuUsagePercent)} / ${formatMegabytes(perfTelemetry.cpuMemoryMb)}`}</dd>
         </div>
         <div>
-          <dt>CPU / GPU Memory</dt>
-          <dd>{`${formatMegabytes(perfTelemetry.cpuMemoryMb)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
+          <dt>GPU Usage / Memory</dt>
+          <dd>{`${formatPercent(perfTelemetry.gpuUsagePercent)} / ${formatMegabytes(perfTelemetry.gpuMemoryMb)}`}</dd>
         </div>
       </dl>
 

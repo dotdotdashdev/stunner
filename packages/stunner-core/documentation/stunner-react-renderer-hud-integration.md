@@ -116,7 +116,7 @@ If the file is missing, the HUD keeps default settings.
 - `Anti-Aliasing` is a standalone top-level disclosure.
   - `Mode` controls global AA (`none`, `fxaa`, `smaa`).
 - The HUD exposes a unified `Reflections` section with an `Enabled` checkbox that toggles between `none` and `probe` reflection paths, plus nested probe/planar controls.
-- The top-level metric block shows FPS, resolution, and CPU/GPU usage and memory. Camera
+- The top-level metric block shows FPS, resolution, and per-processor usage/memory rows (`CPU Usage / Memory` and `GPU Usage / Memory`). Camera
   position and forward are not shown there \u2014 they live inside the
   `Camera` disclosure as editable triplet inputs (three unlabeled
   number fields per row, one row each for `Position` and `Forward`).
