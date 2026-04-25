@@ -122,6 +122,10 @@
   color: #b9bfd8;
 }
 
+.settings-hud .control-group label.is-modified {
+  font-style: italic;
+}
+
 .settings-hud .control-group select {
   width: 100%;
   border-radius: 0.45rem;

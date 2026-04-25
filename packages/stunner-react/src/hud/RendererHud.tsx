@@ -86,7 +86,7 @@ type RendererHudProps = {
   getCurrentCamera?: () => CameraSettings | null;
   /** Optional callback invoked when imported settings include a camera pose. */
   onCameraChange?: (camera: CameraSettings) => void;
-  /** Optional version label rendered next to the HUD title (e.g. "0.2.1"). */
+  /** Optional version label rendered next to the HUD title (e.g. "0.2.3"). */
   version?: string;
 };
 
@@ -185,6 +185,7 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   frustumPadding: { min: 1, max: 3, step: 0.01 },
   antiAliasingModeIndex: { min: 0, max: ANTI_ALIASING_MODES.length - 1, step: 1 },
   performanceTargetFps: { min: 5, max: 240, step: 1 },
+  lodRenderScale: { min: 0.25, max: 1, step: 0.05 },
   lodInstanceDensity: { min: 0, max: 1, step: 0.05 },
   lodTessellationFactor: { min: 0.25, max: 1, step: 0.05 },
   lodShadowDistanceMultiplier: { min: 0.25, max: 2, step: 0.05 },
@@ -724,6 +725,7 @@ export const RendererHud = ({
       'anti-aliasing-mode': { path: ['antiAliasing', 'mode'], value: panelSettings.antiAliasing.mode },
       'performance-target-fps': { path: ['performance', 'targetFps'], value: panelSettings.performance.targetFps },
       'performance-vsync': { path: ['performance', 'vsync'], value: panelSettings.performance.vsync },
+      'lod-render-scale': { path: ['performance', 'lod', 'renderScale'], value: panelSettings.performance.lod.renderScale },
       'lod-enabled': { path: ['performance', 'lod', 'enabled'], value: panelSettings.performance.lod.enabled },
       'lod-quality-preset': { path: ['performance', 'lod', 'qualityPreset'], value: panelSettings.performance.lod.qualityPreset },
       'lod-instance-density': { path: ['performance', 'lod', 'instanceDensity'], value: panelSettings.performance.lod.instanceDensity },
@@ -1118,6 +1120,7 @@ export const RendererHud = ({
           maxAnisotropy: panelSettings.performance.lod.maxAnisotropy,
           preferCompressedTextures: Boolean(panelSettings.performance.lod.preferCompressedTextures),
           allowedCompressedFormats: [...panelSettings.performance.lod.allowedCompressedFormats],
+          renderScale: clamp(panelSettings.performance.lod.renderScale, 0.25, 1),
         },
       },
     });
@@ -1780,7 +1783,7 @@ export const RendererHud = ({
       </details>
 
       <details className="hud-disclosure">
-        <DisclosureSummary label="Performance" onExport={() => { void exportDisclosure('Performance'); }} />
+        <DisclosureSummary label="Performance / Quality" onExport={() => { void exportDisclosure('Performance / Quality'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
             <input
@@ -1811,7 +1814,7 @@ export const RendererHud = ({
           />
 
           <details className="hud-disclosure hud-sub-disclosure">
-            <DisclosureSummary label="LOD" onExport={() => { void exportDisclosure('LOD'); }} />
+            <DisclosureSummary label="Advanced" onExport={() => { void exportDisclosure('LOD'); }} />
             <div className="disclosure-content">
               <label className="checkbox-row">
                 <input
@@ -1826,10 +1829,27 @@ export const RendererHud = ({
                     },
                   }))}
                 />
-                <span>Enabled</span>
+                <span>Enable advanced settings</span>
               </label>
               <div className="control-group">
-                <label htmlFor="lod-quality-preset">Quality preset</label>
+                {(() => {
+                  const lod = panelSettings.performance.lod;
+                  const profile = resolveLodPresetProfile(lod.qualityPreset);
+                  const matches =
+                    profile.instanceDensity === lod.instanceDensity &&
+                    profile.tessellationFactor === lod.tessellationFactor &&
+                    profile.shadowDistanceMultiplier === lod.shadowDistanceMultiplier &&
+                    profile.maxTextureSize === lod.maxTextureSize &&
+                    profile.mipLodBias === lod.mipLodBias &&
+                    profile.maxAnisotropy === lod.maxAnisotropy &&
+                    profile.preferCompressedTextures === lod.preferCompressedTextures &&
+                    profile.renderScale === lod.renderScale;
+                  return (
+                    <label htmlFor="lod-quality-preset" className={matches ? undefined : 'is-modified'}>
+                      {matches ? 'Quality preset' : 'Quality preset*'}
+                    </label>
+                  );
+                })()}
                 <select
                   id="lod-quality-preset"
                   value={panelSettings.performance.lod.qualityPreset}
@@ -1856,6 +1876,21 @@ export const RendererHud = ({
                   <option value="very-low">Very low</option>
                 </select>
               </div>
+              <ExportableSliderControl
+                onExportSlider={exportSliderById}
+                id="lod-render-scale"
+                label="Render scale"
+                value={panelSettings.performance.lod.renderScale}
+                bounds={sliderBounds.lodRenderScale}
+                onBoundsChange={(side, value) => setBoundsValue('lodRenderScale', side, value)}
+                onValueChange={(value) => updatePanelSettings((current) => ({
+                  ...current,
+                  performance: {
+                    ...current.performance,
+                    lod: { ...current.performance.lod, renderScale: clamp(value, 0.25, 1) },
+                  },
+                }))}
+              />
               <ExportableSliderControl
                 onExportSlider={exportSliderById}
                 id="lod-instance-density"

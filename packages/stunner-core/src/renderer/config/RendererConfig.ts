@@ -244,6 +244,17 @@ export type LodConfig = {
    * loader picks the best supported family deterministically.
    */
   allowedCompressedFormats: CompressedTextureFamily[];
+  /**
+   * Multiplier applied to the canvas dimensions to determine the
+   * internal render resolution. Scene, lighting, post-processing, and
+   * AA all run at `canvas * renderScale`; a final upscale stage
+   * (Catmull-Rom + adaptive sharpen) blits to the swapchain at canvas
+   * resolution. Exactly `1` skips the upscale pass entirely (zero
+   * overhead). Values below `1` trade sharpness for fillrate. Gated by
+   * `enabled`: when LOD is disabled this value is treated as `1`
+   * regardless of what is stored. Range `[0.25, 1]`.
+   */
+  renderScale: number;
 };
 export type PerformanceConfig = {
   /**
@@ -333,6 +344,7 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     maxAnisotropy: 2,
     preferCompressedTextures: true,
     allowedCompressedFormats: [],
+    renderScale: 0.5,
   },
   medium: {
     enabled: true,
@@ -345,6 +357,7 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     maxAnisotropy: 4,
     preferCompressedTextures: true,
     allowedCompressedFormats: [],
+    renderScale: 0.7,
   },
   high: {
     enabled: false,
@@ -357,6 +370,7 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     maxAnisotropy: 8,
     preferCompressedTextures: true,
     allowedCompressedFormats: [],
+    renderScale: 0.85,
   },
   ultra: {
     enabled: false,
@@ -369,12 +383,23 @@ const LOD_DEFAULTS_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, LodConfig
     maxAnisotropy: 16,
     preferCompressedTextures: true,
     allowedCompressedFormats: [],
+    renderScale: 1.0,
   },
+};
+const RENDER_SCALE_BY_PRESET: Record<Exclude<QualityPreset, 'custom'>, number> = {
+  low: 0.5,
+  medium: 0.7,
+  high: 0.85,
+  ultra: 1.0,
 };
 const makePerformanceDefaults = (preset: Exclude<QualityPreset, 'custom'>): PerformanceConfig => ({
   vsync: true,
   targetFps: 240,
-  lod: { ...LOD_DEFAULTS_BY_PRESET[preset], allowedCompressedFormats: [] },
+  lod: {
+    ...LOD_DEFAULTS_BY_PRESET[preset],
+    renderScale: RENDER_SCALE_BY_PRESET[preset],
+    allowedCompressedFormats: [],
+  },
 });
 /**
  * Default `PerformanceConfig` exported for the React HUD package's
@@ -402,6 +427,7 @@ const stripMeta = (lod: LodConfig): LodPresetProfile => ({
   mipLodBias: lod.mipLodBias,
   maxAnisotropy: lod.maxAnisotropy,
   preferCompressedTextures: lod.preferCompressedTextures,
+  renderScale: lod.renderScale,
 });
 
 /**
@@ -427,6 +453,7 @@ const LOD_PRESET_PROFILES: Record<LodQualityPreset, LodPresetProfile> = {
     maxTextureSize: 512,
     mipLodBias: 1,
     maxAnisotropy: 1,
+    renderScale: 0.4,
   },
 };
 
