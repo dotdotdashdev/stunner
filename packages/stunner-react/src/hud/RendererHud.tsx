@@ -271,6 +271,42 @@ const ExportIconButton = ({ onClick, title }: { onClick: () => void; title: stri
   );
 };
 
+// Tooltip explanations for disclosure groups
+const DISCLOSURE_TOOLTIPS: Record<string, string> = {
+  'Ambient Occlusion': 'Screen-space ambient occlusion for contact shadows and depth cues.',
+  'Anti-Aliasing': 'Reduces jagged edges using post-process filters.',
+  'Bloom': 'Simulates light bleed for bright highlights.',
+  'Camera': 'Camera position, direction, field of view, and movement smoothing.',
+  'Clustering': 'Enables clustered lighting for efficient light management.',
+  'Depth of Field': 'Simulates camera focus blur based on distance.',
+  'Emissive Effects': 'Glow and light trails for emissive materials.',
+  'Light Shafts': 'Volumetric light rays (god rays) from bright sources.',
+  'Environment': 'Sky, horizon, and environmental lighting settings.',
+  'Horizon Shape': 'Controls the blend and shape of the horizon.',
+  'Sky Above Horizon': 'Sky color above the horizon.',
+  'Sky Below Horizon': 'Sky color below the horizon.',
+  'Horizon Fog Color': 'Fog color at the horizon.',
+  'Fog': 'Atmospheric fog for depth and mood.',
+  'Frustum Culling': 'Culls objects outside the camera view for performance.',
+  'Global Illumination': 'Indirect lighting and ambient effects.',
+  'Key Light': 'Main directional light (sun/spot).',
+  'Color': 'Key light color.',
+  'Grading': 'Color grading and tone mapping.',
+  'Lights': 'Maximum number of dynamic lights.',
+  'Motion Blur': 'Simulates camera motion blur.',
+  'Performance / Quality': 'Performance and quality trade-offs.',
+  'Advanced': 'Advanced LOD and quality controls.',
+  'LOD': 'Level of Detail and quality settings.',
+  'Texture Compression': 'Texture compression format preferences.',
+  'Reflections': 'Screen-space and probe-based reflections.',
+  'Shadows': 'Shadow rendering and filtering.',
+  'Shared': 'Shared shadow settings.',
+  'Directional': 'Directional light shadow settings.',
+  'Point': 'Point light shadow settings.',
+  'Spot': 'Spot light shadow settings.',
+  'Area': 'Area light shadow settings.',
+};
+
 const DisclosureSummary = ({
   label,
   onExport,
@@ -280,12 +316,135 @@ const DisclosureSummary = ({
 }) => {
   return (
     <>
-      <summary>{label}</summary>
+      <summary title={DISCLOSURE_TOOLTIPS[label] || undefined}>{label}</summary>
       <div className="disclosure-action-row">
         <ExportIconButton onClick={onExport} title={`Export ${label}`} />
       </div>
     </>
   );
+};
+
+// Tooltip explanations for sliders and select controls
+const INPUT_TOOLTIPS: Record<string, string> = {
+  // Ambient Occlusion
+  'ao-quality': 'Ambient occlusion quality (higher = better, slower).',
+  'ao-samples': 'Number of AO samples per pixel.',
+  'ao-radius': 'AO sample radius in world units.',
+  'ao-intensity': 'Strength of ambient occlusion effect.',
+  // Anti-Aliasing
+  'anti-aliasing-mode': 'Anti-aliasing filter (FXAA/SMAA).',
+  // Bloom
+  'bloom-threshold': 'Brightness threshold for bloom.',
+  'bloom-knee': 'Softness of bloom threshold.',
+  'bloom-intensity': 'Bloom effect strength.',
+  'bloom-mips': 'Number of bloom blur iterations.',
+  // Camera
+  'camera-fov': 'Vertical field of view (degrees).',
+  'camera-interpolation': 'Camera movement smoothing (1 = snap).',
+  // Clustering
+  'clustered-tile-size-x': 'Cluster grid size (X axis).',
+  'clustered-tile-size-y': 'Cluster grid size (Y axis).',
+  'clustered-z-slices': 'Number of cluster slices (Z axis).',
+  'clustered-max-lights': 'Max lights per cluster cell.',
+  // Depth of Field
+  'dof-focus-distance': 'Focus distance from camera.',
+  'dof-focus-range': 'Depth range in focus.',
+  'dof-aperture': 'Aperture size (blur amount).',
+  'dof-max-coc': 'Maximum circle of confusion (blur radius).',
+  // Emissive Effects
+  'emissive-effects-trail-length': 'Length of emissive trails.',
+  'emissive-effects-blur': 'Blur applied to emissive trails.',
+  'emissive-effects-boost': 'Intensity boost for emissive effects.',
+  // Light Shafts
+  'light-shafts-intensity': 'Strength of light shafts (god rays).',
+  'light-shafts-decay': 'Decay rate of light shafts.',
+  'light-shafts-samples': 'Number of radial samples for shafts.',
+  'light-shafts-threshold': 'Brightness threshold for shafts.',
+  // Environment
+  'env-horizon-blend-start': 'Start of horizon blend region.',
+  'env-horizon-blend-end': 'End of horizon blend region.',
+  'env-horizon-fog': 'Influence of fog at horizon.',
+  'env-ground-lift': 'Vertical lift of ground plane.',
+  'env-sky-above-r': 'Red channel for sky above horizon.',
+  'env-sky-above-g': 'Green channel for sky above horizon.',
+  'env-sky-above-b': 'Blue channel for sky above horizon.',
+  'env-sky-below-r': 'Red channel for sky below horizon.',
+  'env-sky-below-g': 'Green channel for sky below horizon.',
+  'env-sky-below-b': 'Blue channel for sky below horizon.',
+  'env-fog-r': 'Red channel for horizon fog color.',
+  'env-fog-g': 'Green channel for horizon fog color.',
+  'env-fog-b': 'Blue channel for horizon fog color.',
+  // Fog
+  'fog-color-r': 'Fog color (red channel).',
+  'fog-color-g': 'Fog color (green channel).',
+  'fog-color-b': 'Fog color (blue channel).',
+  'fog-start': 'Fog start distance.',
+  'fog-end': 'Fog end distance.',
+  'fog-density': 'Fog density (thickness).',
+  'fog-height-falloff': 'Vertical falloff for fog.',
+  // Frustum Culling
+  'frustum-padding': 'Extra padding for culling bounds.',
+  // Global Illumination
+  'lighting-fill-strength': 'Strength of fill (ambient) light.',
+  'lighting-ambient-strength': 'Ambient light intensity.',
+  'lighting-env-spec-strength': 'Environment specular intensity.',
+  'lighting-shadow-min': 'Minimum shadow visibility.',
+  'key-light-source-radius': 'Key light source radius.',
+  'key-light-edge-softness': 'Softness of key light edge.',
+  'key-light-azimuth': 'Key light azimuth angle.',
+  'key-light-elevation': 'Key light elevation angle.',
+  'key-light-intensity': 'Key light intensity.',
+  'key-light-color-r': 'Key light color (red).',
+  'key-light-color-g': 'Key light color (green).',
+  'key-light-color-b': 'Key light color (blue).',
+  // Grading
+  'grading-tonemapper': 'Tonemapping operator.',
+  'grading-exposure': 'Exposure adjustment.',
+  'grading-contrast': 'Contrast adjustment.',
+  'grading-saturation': 'Saturation adjustment.',
+  'grading-temperature': 'White balance temperature.',
+  'grading-tint': 'White balance tint.',
+  // Lights
+  'lights-max-point': 'Maximum number of point lights.',
+  'lights-max-spot': 'Maximum number of spot lights.',
+  'lights-max-directional': 'Maximum number of directional lights.',
+  'lights-max-area': 'Maximum number of area lights.',
+  // Motion Blur
+  'motion-blur-intensity': 'Motion blur strength.',
+  'motion-blur-shutter': 'Shutter angle for blur.',
+  'motion-blur-samples': 'Number of blur samples.',
+  // Performance / Quality
+  'performance-target-fps': 'Target frames per second.',
+  'lod-render-scale': 'Internal rendering resolution scale.',
+  'lod-instance-density': 'Density of mesh instances.',
+  'lod-tessellation-factor': 'Mesh tessellation factor.',
+  'lod-shadow-distance-multiplier': 'Shadow draw distance multiplier.',
+  'lod-max-texture-size': 'Maximum texture size (LOD).',
+  'lod-mip-lod-bias': 'Texture mipmap LOD bias.',
+  'lod-max-anisotropy': 'Max anisotropic filtering level.',
+  // Reflections
+  'reflections-probe-max-count': 'Max number of reflection probes.',
+  'reflections-probe-strength': 'Reflection probe strength.',
+  'reflections-planar-max-count': 'Max planar reflections.',
+  'reflections-planar-strength': 'Planar reflection strength.',
+  'reflections-edge-fade-start': 'Reflection edge fade start.',
+  'reflections-edge-fade-end': 'Reflection edge fade end.',
+  // Shadows
+  'shadow-filter': 'Shadow filtering method.',
+  'shadow-atlas': 'Shadow map atlas size.',
+  'shadow-map-bias': 'Bias to reduce shadow acne.',
+  'shadow-cascades': 'Number of shadow cascades.',
+  'shadow-directional-resolution': 'Directional shadow map resolution.',
+  'shadow-map-softness': 'Directional shadow softness.',
+  'shadow-map-strength': 'Directional shadow strength.',
+  'shadow-point-resolution': 'Point shadow map resolution.',
+  'point-shadow-strength': 'Point shadow strength.',
+  'point-shadow-softness': 'Point shadow softness.',
+  'shadow-spot-resolution': 'Spot shadow map resolution.',
+  'spot-shadow-strength': 'Spot shadow strength.',
+  'spot-shadow-softness': 'Spot shadow softness.',
+  'area-shadow-strength': 'Area shadow strength.',
+  'area-shadow-softness': 'Area shadow softness.',
 };
 
 const SliderControl = ({
@@ -315,9 +474,10 @@ const SliderControl = ({
   }, [draftValue, onValueChange]);
 
   void onBoundsChange;
+  const tooltip = INPUT_TOOLTIPS[id];
   return (
     <div className="slider-control">
-      <label htmlFor={id} className="slider-label-row">
+      <label htmlFor={id} className="slider-label-row" title={tooltip}>
         <span>{label}</span>
         {onExport ? <ExportIconButton onClick={onExport} title={`Export ${label}`} /> : null}
       </label>
@@ -330,6 +490,7 @@ const SliderControl = ({
         step={bounds.step}
         value={clampedValue}
         onChange={(event) => onValueChange(sliderValueFromEvent(event.target.value, clampedValue))}
+        title={tooltip}
       />
       <input
         id={`${id}-value`}
@@ -351,6 +512,7 @@ const SliderControl = ({
             event.currentTarget.blur();
           }
         }}
+        title={tooltip}
       />
     </div>
   );
@@ -368,13 +530,14 @@ const SelectControl = ({
   onValueChange,
   onExport,
 }: SelectControlProps) => {
+  const tooltip = INPUT_TOOLTIPS[id];
   return (
     <div className="slider-control">
-      <label htmlFor={id} className="slider-label-row">
+      <label htmlFor={id} className="slider-label-row" title={tooltip}>
         <span>{label}</span>
         {onExport ? <ExportIconButton onClick={onExport} title={`Export ${label}`} /> : null}
       </label>
-      <select id={id} name={id} value={value} onChange={(event) => onValueChange(event.target.value)}>
+      <select id={id} name={id} value={value} onChange={(event) => onValueChange(event.target.value)} title={tooltip}>
         {options.map((option) => (
           <option key={option.value} value={option.value} disabled={option.disabled}>
             {option.label}
@@ -1312,8 +1475,7 @@ export const RendererHud = ({
         <DisclosureSummary label="Ambient Occlusion" onExport={() => { void exportDisclosure('Ambient Occlusion'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input
-              name="hud-toggle" type="checkbox"
+            <input name="hud-toggle" type="checkbox"
               checked={panelSettings.ambientOcclusion.enabled}
               onChange={(event) => updatePanelSettings((current) => ({
                 ...current,
@@ -1322,8 +1484,9 @@ export const RendererHud = ({
                   enabled: event.target.checked,
                 },
               }))}
+              title="Enable or disable ambient occlusion."
             />
-            <span>Enabled</span>
+            <span title="Enable or disable ambient occlusion.">Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.ambientOcclusion.enabled}>
             <ExportableSelectControl
@@ -1384,8 +1547,8 @@ export const RendererHud = ({
         <DisclosureSummary label="Bloom" onExport={() => { void exportDisclosure('Bloom'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input name="hud-toggle" type="checkbox" checked={panelSettings.bloom.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, enabled: event.target.checked } }))} />
-            <span>Enabled</span>
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.bloom.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, enabled: event.target.checked } }))} title="Enable or disable bloom effect." />
+            <span title="Enable or disable bloom effect.">Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.bloom.enabled}>
             <ExportableSliderControl onExportSlider={exportSliderById} id="bloom-threshold" label="Threshold" value={panelSettings.bloom.threshold} bounds={sliderBounds.bloomThreshold} onBoundsChange={(side, value) => setBoundsValue('bloomThreshold', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, bloom: { ...current.bloom, threshold: value } }))} />
@@ -1450,8 +1613,8 @@ export const RendererHud = ({
         <DisclosureSummary label="Clustering" onExport={() => { void exportDisclosure('Clustering'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input name="hud-toggle" type="checkbox" checked={panelSettings.clustered.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, enabled: event.target.checked } }))} />
-            <span>Enabled</span>
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.clustered.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, enabled: event.target.checked } }))} title="Enable or disable clustered lighting." />
+            <span title="Enable or disable clustered lighting.">Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.clustered.enabled}>
             <ExportableSliderControl onExportSlider={exportSliderById} id="clustered-tile-size-x" label="Tile Size X" value={panelSettings.clustered.tileSizeX} bounds={sliderBounds.clusteredTileSizeX} onBoundsChange={(side, value) => setBoundsValue('clusteredTileSizeX', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, clustered: { ...current.clustered, tileSizeX: Math.max(1, Math.round(value)) } }))} />
@@ -1466,8 +1629,8 @@ export const RendererHud = ({
         <DisclosureSummary label="Depth of Field" onExport={() => { void exportDisclosure('Depth of Field'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input name="hud-toggle" type="checkbox" checked={panelSettings.depthOfField.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, enabled: event.target.checked } }))} />
-            <span>Enabled</span>
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.depthOfField.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, enabled: event.target.checked } }))} title="Enable or disable depth of field." />
+            <span title="Enable or disable depth of field.">Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.depthOfField.enabled}>
             <ExportableSliderControl onExportSlider={exportSliderById} id="dof-focus-distance" label="Focus Distance" value={panelSettings.depthOfField.focusDistance} bounds={sliderBounds.dofFocusDistance} onBoundsChange={(side, value) => setBoundsValue('dofFocusDistance', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, depthOfField: { ...current.depthOfField, focusDistance: Math.max(0.001, value) } }))} />
@@ -1482,8 +1645,8 @@ export const RendererHud = ({
         <DisclosureSummary label="Emissive Effects" onExport={() => { void exportDisclosure('Emissive Effects'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input name="hud-toggle" type="checkbox" checked={panelSettings.emissiveEffects.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, enabled: event.target.checked } }))} />
-            <span>Enabled</span>
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.emissiveEffects.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, enabled: event.target.checked } }))} title="Enable or disable emissive effects." />
+            <span title="Enable or disable emissive effects.">Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.emissiveEffects.enabled}>
             <ExportableSliderControl onExportSlider={exportSliderById} id="emissive-effects-trail-length" label="Trail Length" value={panelSettings.emissiveEffects.trailLength} bounds={sliderBounds.emissiveEffectsTrailLength} onBoundsChange={(side, value) => setBoundsValue('emissiveEffectsTrailLength', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, trailLength: clamp(value, 0, 0.9995) } }))} />
@@ -1493,8 +1656,8 @@ export const RendererHud = ({
               <DisclosureSummary label="Light Shafts" onExport={() => { void exportDisclosure('Light Shafts'); }} />
               <div className="sub-disclosure-content">
                 <label className="checkbox-row">
-                  <input name="hud-toggle" type="checkbox" checked={panelSettings.emissiveEffects.lightShafts.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, enabled: event.target.checked } } }))} />
-                  <span>Enabled</span>
+                  <input name="hud-toggle" type="checkbox" checked={panelSettings.emissiveEffects.lightShafts.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, enabled: event.target.checked } } }))} title="Enable or disable light shafts (god rays)." />
+                  <span title="Enable or disable light shafts (god rays).">Enabled</span>
                 </label>
                 <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-intensity" label="Intensity" value={panelSettings.emissiveEffects.lightShafts.intensity} bounds={sliderBounds.lightShaftsIntensity} onBoundsChange={(side, value) => setBoundsValue('lightShaftsIntensity', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, intensity: Math.max(0, value) } } }))} />
                 <ExportableSliderControl onExportSlider={exportSliderById} id="light-shafts-decay" label="Decay" value={panelSettings.emissiveEffects.lightShafts.decay} bounds={sliderBounds.lightShaftsDecay} onBoundsChange={(side, value) => setBoundsValue('lightShaftsDecay', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, emissiveEffects: { ...current.emissiveEffects, lightShafts: { ...current.emissiveEffects.lightShafts, decay: clamp(value, 0, 1) } } }))} />
@@ -1510,8 +1673,7 @@ export const RendererHud = ({
         <DisclosureSummary label="Environment" onExport={() => { void exportDisclosure('Environment'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input
-              name="hud-toggle" type="checkbox"
+            <input name="hud-toggle" type="checkbox"
               checked={panelSettings.environment.skyEnabled}
               onChange={(event) => updatePanelSettings((current) => ({
                 ...current,
@@ -1520,8 +1682,9 @@ export const RendererHud = ({
                   skyEnabled: event.target.checked,
                 },
               }))}
+              title="Enable or disable sky/environment rendering."
             />
-            <span>Enabled</span>
+            <span title="Enable or disable sky/environment rendering.">Enabled</span>
           </label>
 
           <fieldset className="capability-fieldset" disabled={!panelSettings.environment.skyEnabled}>
@@ -1621,8 +1784,8 @@ export const RendererHud = ({
         <DisclosureSummary label="Fog" onExport={() => { void exportDisclosure('Fog'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input name="hud-toggle" type="checkbox" checked={panelSettings.fog.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, enabled: event.target.checked } }))} />
-            <span>Enabled</span>
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.fog.enabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, enabled: event.target.checked } }))} title="Enable or disable fog." />
+            <span title="Enable or disable fog.">Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.fog.enabled}>
             <ExportableSliderControl onExportSlider={exportSliderById} id="fog-color-r" label="Color R" value={panelSettings.fog.color[0]} bounds={sliderBounds.fogColorR} onBoundsChange={(side, value) => setBoundsValue('fogColorR', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, fog: { ...current.fog, color: [clamp(value, 0, 1), current.fog.color[1], current.fog.color[2]] } }))} />
@@ -1640,8 +1803,8 @@ export const RendererHud = ({
         <DisclosureSummary label="Frustum Culling" onExport={() => { void exportDisclosure('Frustum Culling'); }} />
         <div className="disclosure-content">
           <label className="checkbox-row">
-            <input name="hud-toggle" type="checkbox" checked={panelSettings.visibility.frustumCullingEnabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, visibility: { ...current.visibility, frustumCullingEnabled: event.target.checked } }))} />
-            <span>Enabled</span>
+            <input name="hud-toggle" type="checkbox" checked={panelSettings.visibility.frustumCullingEnabled} onChange={(event) => updatePanelSettings((current) => ({ ...current, visibility: { ...current.visibility, frustumCullingEnabled: event.target.checked } }))} title="Enable or disable frustum culling." />
+            <span title="Enable or disable frustum culling.">Enabled</span>
           </label>
           <fieldset className="capability-fieldset" disabled={!panelSettings.visibility.frustumCullingEnabled}>
             <ExportableSliderControl onExportSlider={exportSliderById} id="frustum-padding" label="Padding" value={panelSettings.visibility.frustumCullingPadding} bounds={sliderBounds.frustumPadding} onBoundsChange={(side, value) => setBoundsValue('frustumPadding', side, value)} onValueChange={(value) => updatePanelSettings((current) => ({ ...current, visibility: { ...current.visibility, frustumCullingPadding: Math.max(1, value) } }))} />
