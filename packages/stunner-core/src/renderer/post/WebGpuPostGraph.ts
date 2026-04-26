@@ -2057,6 +2057,11 @@ fn bloomMask(luma: f32, threshold: f32, knee: f32) -> f32 {
   return t * t * (3.0 - 2.0 * t);
 }
 
+// Helper to clamp and sanitize color, treating NaN as 0
+fn safeColor(v: vec3f) -> vec3f {
+  return clamp(v, vec3f(0.0), vec3f(65504.0));
+}
+
 @fragment fn fsMain(in: VsOut) -> @location(0) vec4f {
   if (frame.bloomEnabled < 0.5) {
     return vec4f(0, 0, 0, 1);
@@ -2064,8 +2069,6 @@ fn bloomMask(luma: f32, threshold: f32, knee: f32) -> f32 {
   let strength = max(0.0, frame.bloomIntensity);
   let sampleUv = vec2f(in.uv.x, 1.0 - in.uv.y);
   let tx = vec2f(1/frame.width, 1/frame.height);
-  // Also reduce the prefilter radius — heavy widening is now done by the
-  // iterated separable Gaussian, not the prefilter footprint.
   let radiusScale = 2.0 + strength * 1.5;
   let threshold = frame.bloomThreshold;
   let knee = max(0.0001, frame.bloomKnee);
@@ -2074,7 +2077,7 @@ fn bloomMask(luma: f32, threshold: f32, knee: f32) -> f32 {
   var ws = 0.0;
 
   // Prefilter only. Blur is handled by dedicated separable passes.
-  let center = textureSample(hdrTex, samp, sampleUv).xyz;
+  let center = safeColor(textureSample(hdrTex, samp, sampleUv).xyz);
   let centerLuma = dot(center, vec3f(0.2126, 0.7152, 0.0722));
   let centerMask = bloomMask(centerLuma, threshold, knee);
   let centerBoost = centerMask * (0.7 + strength * 1.05);
@@ -2088,7 +2091,7 @@ fn bloomMask(luma: f32, threshold: f32, knee: f32) -> f32 {
   );
   for (var i = 0; i < 8; i = i + 1) {
     let uv = sampleUv + offs[i] * tx * radiusScale;
-    let sc = textureSample(hdrTex, samp, uv).xyz;
+    let sc = safeColor(textureSample(hdrTex, samp, uv).xyz);
     let luma = dot(sc, vec3f(0.2126, 0.7152, 0.0722));
     let mask = bloomMask(luma, threshold, knee);
     let boosted = mask * (0.5 + strength * 0.85);
