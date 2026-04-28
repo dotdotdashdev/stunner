@@ -1,6 +1,6 @@
 {
   "name": "@stunner/draco",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "type": "module",
   "main": "src/index.ts",
@@ -13,7 +13,7 @@
     "src"
   ],
   "dependencies": {
-    "@stunner/core": "0.2.4"
+    "@stunner/core": "0.2.5"
   },
   "peerDependencies": {
     "@gltf-transform/core": "^4.2.1",
