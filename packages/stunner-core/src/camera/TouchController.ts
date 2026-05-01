@@ -36,6 +36,8 @@ export class TouchController {
   private prevPanCenterX = 0;
   private prevPanCenterY = 0;
 
+  private prevRotationAngle = 0;
+
   private readonly onTouchStartBound: (event: TouchEvent) => void;
   private readonly onTouchMoveBound: (event: TouchEvent) => void;
   private readonly onTouchEndBound: (event: TouchEvent) => void;
@@ -80,6 +82,11 @@ export class TouchController {
       this.prevPinchDistance = distance(event.touches[0], event.touches[1]);
       this.prevPanCenterX = (event.touches[0].clientX + event.touches[1].clientX) * 0.5;
       this.prevPanCenterY = (event.touches[0].clientY + event.touches[1].clientY) * 0.5;
+
+      // Store initial angle for rotation gesture
+      const dx = event.touches[1].clientX - event.touches[0].clientX;
+      const dy = event.touches[1].clientY - event.touches[0].clientY;
+      this.prevRotationAngle = Math.atan2(dy, dx);
     }
   }
 
@@ -109,6 +116,19 @@ export class TouchController {
       this.prevPanCenterX = centerX;
       this.prevPanCenterY = centerY;
       this.applyPan(panDeltaX, panDeltaY);
+
+      // Handle rotation gesture
+      const dx = event.touches[1].clientX - event.touches[0].clientX;
+      const dy = event.touches[1].clientY - event.touches[0].clientY;
+      const angle = Math.atan2(dy, dx);
+      let rotationDelta = angle - this.prevRotationAngle;
+      // Normalize to [-PI, PI]
+      if (rotationDelta > Math.PI) rotationDelta -= 2 * Math.PI;
+      if (rotationDelta < -Math.PI) rotationDelta += 2 * Math.PI;
+      this.prevRotationAngle = angle;
+      if (Math.abs(rotationDelta) > 0.0001) {
+        this.applyPivotRotation(rotationDelta);
+      }
     }
   }
 
@@ -120,12 +140,48 @@ export class TouchController {
 
     if (event.touches.length < 2) {
       this.prevPinchDistance = 0;
+      this.prevRotationAngle = 0;
     }
 
     if (event.touches.length === 2) {
       this.prevPanCenterX = (event.touches[0].clientX + event.touches[1].clientX) * 0.5;
       this.prevPanCenterY = (event.touches[0].clientY + event.touches[1].clientY) * 0.5;
+
+      // Update rotation angle for next gesture
+      const dx = event.touches[1].clientX - event.touches[0].clientX;
+      const dy = event.touches[1].clientY - event.touches[0].clientY;
+      this.prevRotationAngle = Math.atan2(dy, dx);
     }
+  }
+  // Orbits the camera around a pivot point placed in front of it (at a distance
+  // equal to the camera's distance from the world origin) in the XZ plane, while
+  // rotating the camera's yaw by the same amount so its orientation tracks the
+  // pivot. The camera's height (Y) is preserved.
+  private applyPivotRotation(rotationDelta: number): void {
+    const location = this.camera.getLocation();
+    const forward = this.camera.forwardDir();
+    const distanceFromOrigin = Math.hypot(location[0], location[1], location[2]);
+    if (distanceFromOrigin < 1e-6) {
+      return;
+    }
+
+    const pivotX = location[0] + forward[0] * distanceFromOrigin;
+    const pivotZ = location[2] + forward[2] * distanceFromOrigin;
+
+    const offsetX = location[0] - pivotX;
+    const offsetZ = location[2] - pivotZ;
+    const radius = Math.hypot(offsetX, offsetZ);
+    if (radius < 1e-6) {
+      return;
+    }
+
+    const angle = Math.atan2(offsetZ, offsetX) + rotationDelta;
+    const newX = pivotX + Math.cos(angle) * radius;
+    const newZ = pivotZ + Math.sin(angle) * radius;
+    this.camera.setLocation([newX, location[1], newZ]);
+
+    const rotation = this.camera.getRotationEuler();
+    this.camera.setRotationEuler([rotation[0], rotation[1] + rotationDelta, rotation[2]]);
   }
 
   private applyLookDelta(deltaX: number, deltaY: number): void {
