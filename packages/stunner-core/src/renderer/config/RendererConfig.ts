@@ -1,18 +1,20 @@
 export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
 export type ClusterDebugView =
   | 'off'
+  | 'bloom'
   | 'clusters'
-  | 'lights'
-  | 'shadows'
-  | 'emissive'
-  | 'gbuffer-albedo'
-  | 'metallic-buffer'
-  | 'roughness-buffer'
-  | 'gbuffer-normals'
-  | 'gbuffer-depth'
   | 'deferred-lighting'
-  | 'ssao-buffer'
-  | 'emissive-buffer';
+  | 'emissive'
+  | 'emissive-trails'
+  | 'gbuffer-depth'
+  | 'gbuffer-normals'
+  | 'light-shafts'
+  | 'lights'
+  | 'metallic'
+  | 'reflection'
+  | 'roughness'
+  | 'shadows'
+  | 'ssao';
 export type ShadowFilter = 'hard' | 'pcf-3x3' | 'pcf-5x5';
 export type ShadowTechnique = 'approximate' | 'shadow-map';
 export type Tonemapper = 'aces' | 'filmic' | 'reinhard';

@@ -16,11 +16,24 @@ Agent target: understand what the current clustered evaluator is used for in-fra
 ## Debug modes
 
 Driven by `clustered.debugView`:
+
 - `off`
+- `bloom`
 - `clusters`
-- `lights`
-- `shadows`
+- `deferred-lighting`
 - `emissive`
+- `emissive-trails`
+- `gbuffer-depth`
+- `gbuffer-normals`
+- `light-shafts`
+- `lights`
+- `metallic`
+- `reflection`
+- `roughness`
+- `shadows`
+- `ssao`
+
+The CPU evaluator only special-cases `clusters`, `lights`, `shadows`, and `emissive`; raw buffer views are handled exclusively by the composite shader and the evaluator falls through to its default lighting branch.
 
 ## Agent guidance
 
