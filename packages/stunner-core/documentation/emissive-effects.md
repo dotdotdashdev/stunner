@@ -32,7 +32,7 @@ Agent target: control and reason about emissive accumulation/trail behavior in t
 
 ## Debug support
 
-- `clustered.debugView` supports `emissive` in addition to `off`, `clusters`, `lights`, and `shadows`.
+- `clustered.debugView` supports `emissive` in addition to `off`, `clusters`, `lights`, and `shadows`. The accumulated emissive history is also exposed as `emissive-trails`.
 - Use emissive debug view to verify emissive content and accumulation contribution.
 
 ## Runtime HUD support

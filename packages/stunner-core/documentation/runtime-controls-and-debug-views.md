@@ -16,10 +16,20 @@ Agent target: build runtime renderer config variants from preset + debug mode + 
 Debug views:
 
 - `off`
-- `clusters`
-- `lights`
-- `shadows`
-- `emissive`
+- `bloom` — bloom contribution (`bloomTex`, ACES tonemapped).
+- `clusters` — synthetic cluster-tile overlay.
+- `deferred-lighting` — lit scene color before composite/tonemap (`motionTex` / `dofTex`).
+- `emissive` — raw emissive material output (`emissiveTex`, ACES tonemapped).
+- `emissive-trails` — accumulated emissive history (`emissiveEffectsTex`, ACES tonemapped).
+- `gbuffer-depth` — linearized depth proxy (`matTex.y`).
+- `gbuffer-normals` — world-space normals from the normal MRT (`normTex.xyz`).
+- `light-shafts` — volumetric god-ray contribution (`shaftsTex`, ACES tonemapped).
+- `lights` — synthetic light-density heat overlay.
+- `metallic` — metallic channel (`matTex.w`).
+- `reflection` — reflection probe scene texture (`reflectionSceneTex`, ACES tonemapped).
+- `roughness` — roughness channel (`matTex.z`).
+- `shadows` — synthetic shadow-strength overlay.
+- `ssao` — ambient occlusion factor (`aoTex.r`).
 
 Runtime API helpers:
 

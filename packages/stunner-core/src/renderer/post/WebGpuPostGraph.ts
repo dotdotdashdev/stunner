@@ -2802,6 +2802,13 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
   var col = reflectionColor * ao + bloom * bloomMix + shafts + emissiveEffects;
 
   if (frame.debugView > 0.5 && frame.debugView < 1.5) {
+    // bloom: bloom contribution (tonemapped for display).
+    let b = max(vec3f(0.0), textureSample(bloomTex, samp, sampleUv).xyz);
+    return vec4f(aces(b), 1.0);
+  }
+
+  if (frame.debugView > 1.5 && frame.debugView < 2.5) {
+    // clusters: synthetic cluster-tile overlay.
     let clusterTile = vec2f(max(1.0, frame.clusterTileX), max(1.0, frame.clusterTileY));
     let clusterCoord = floor(sampleUv * vec2f(frame.width, frame.height) / clusterTile);
     let clusterDensity = hash12(clusterCoord);
@@ -2815,13 +2822,65 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
     return vec4f(debugColor, 1);
   }
 
-  if (frame.debugView > 1.5 && frame.debugView < 2.5) {
+  if (frame.debugView > 2.5 && frame.debugView < 3.5) {
+    // deferred-lighting: lit scene color before composite/tonemap.
+    return vec4f(aces(max(motion, vec3f(0.0))), 1.0);
+  }
+
+  if (frame.debugView > 3.5 && frame.debugView < 4.5) {
+    // emissive: raw emissive material output.
+    return vec4f(aces(max(emissive, vec3f(0.0))), 1.0);
+  }
+
+  if (frame.debugView > 4.5 && frame.debugView < 5.5) {
+    // emissive-trails: accumulated emissive history.
+    let trails = max(vec3f(0.0), textureSample(emissiveEffectsTex, samp, sampleUv).xyz);
+    return vec4f(aces(trails), 1.0);
+  }
+
+  if (frame.debugView > 5.5 && frame.debugView < 6.5) {
+    // gbuffer-depth: linearized depth proxy as grayscale.
+    let d = clamp(depthProxy, 0.0, 1.0);
+    return vec4f(vec3f(d), 1.0);
+  }
+
+  if (frame.debugView > 6.5 && frame.debugView < 7.5) {
+    // gbuffer-normals: visualize world-space normals encoded as RGB.
+    let n = normal * 0.5 + vec3f(0.5);
+    return vec4f(clamp(n, vec3f(0.0), vec3f(1.0)), 1.0);
+  }
+
+  if (frame.debugView > 7.5 && frame.debugView < 8.5) {
+    // light-shafts: volumetric god-ray contribution.
+    let s = max(vec3f(0.0), textureSample(shaftsTex, samp, sampleUv).xyz);
+    return vec4f(aces(s), 1.0);
+  }
+
+  if (frame.debugView > 8.5 && frame.debugView < 9.5) {
+    // lights: synthetic light-density heat overlay.
     let lightHeat = clamp(dot(col + bloom, vec3f(0.2126, 0.7152, 0.0722)) * 2.0, 0.0, 1.0);
     let heat = vec3f(0.15 + lightHeat * 0.8, 0.2 + (1.0 - lightHeat) * 0.45, 0.1);
     return vec4f(heat, 1);
   }
 
-  if (frame.debugView > 2.5 && frame.debugView < 3.5) {
+  if (frame.debugView > 9.5 && frame.debugView < 10.5) {
+    // metallic
+    return vec4f(vec3f(metallic), 1.0);
+  }
+
+  if (frame.debugView > 10.5 && frame.debugView < 11.5) {
+    // reflection: reflection probe scene texture.
+    let r = max(vec3f(0.0), textureSample(reflectionSceneTex, samp, sampleUv).xyz);
+    return vec4f(aces(r), 1.0);
+  }
+
+  if (frame.debugView > 11.5 && frame.debugView < 12.5) {
+    // roughness
+    return vec4f(vec3f(roughness), 1.0);
+  }
+
+  if (frame.debugView > 12.5 && frame.debugView < 13.5) {
+    // shadows: synthetic shadow-strength overlay.
     let sceneLuma = dot(motion, vec3f(0.2126, 0.7152, 0.0722));
     let shadowFromAo = clamp(1.0 - ao, 0.0, 1.0);
     var shadowStrength = clamp(shadowFromAo * 0.75 + (1.0 - sceneLuma) * 0.2 + depthProxy * 0.1, 0.0, 1.0);
@@ -2831,8 +2890,10 @@ fn projectWorldToUv(worldPosition: vec3f) -> vec2f {
     return vec4f(vec3f(shadowStrength), 1);
   }
 
-  if (frame.debugView > 3.5 && frame.debugView < 4.5) {
-    return vec4f(aces(max(emissive, vec3f(0.0))), 1.0);
+  if (frame.debugView > 13.5 && frame.debugView < 14.5) {
+    // ssao: raw ambient occlusion factor (1 = unoccluded).
+    let aoRaw = textureSample(aoTex, samp, sampleUv).x;
+    return vec4f(vec3f(clamp(aoRaw, 0.0, 1.0)), 1.0);
   }
 
   if (frame.colorGradingEnabled > 0.5) {
@@ -3733,16 +3794,40 @@ export class WebGpuPostGraph {
     const motionDeltaUp = positionDeltaUp + angularDeltaUp * 3.2;
     const motionShutterScale = Math.min(2, Math.max(0, config.motionBlur.shutterAngle / 360));
 
-    const debugViewIndex =
-      config.clustered.debugView === 'clusters'
-        ? 1
-        : config.clustered.debugView === 'lights'
-          ? 2
-          : config.clustered.debugView === 'shadows'
-            ? 3
-            : config.clustered.debugView === 'emissive'
-              ? 4
-              : 0;
+    const debugViewIndex = (() => {
+      switch (config.clustered.debugView) {
+        case 'bloom':
+          return 1;
+        case 'clusters':
+          return 2;
+        case 'deferred-lighting':
+          return 3;
+        case 'emissive':
+          return 4;
+        case 'emissive-trails':
+          return 5;
+        case 'gbuffer-depth':
+          return 6;
+        case 'gbuffer-normals':
+          return 7;
+        case 'light-shafts':
+          return 8;
+        case 'lights':
+          return 9;
+        case 'metallic':
+          return 10;
+        case 'reflection':
+          return 11;
+        case 'roughness':
+          return 12;
+        case 'shadows':
+          return 13;
+        case 'ssao':
+          return 14;
+        default:
+          return 0;
+      }
+    })();
 
     const env = config.environment;
     const sanitizeScalar = (value: number, fallback: number, min: number, max: number): number => {
