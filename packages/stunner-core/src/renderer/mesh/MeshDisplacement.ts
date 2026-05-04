@@ -319,14 +319,19 @@ const createImageHeightSampler = (
   if (!width || !height) {
     throw new Error('applyImageDisplacement: source image has zero dimensions');
   }
-  const canvas = typeof OffscreenCanvas !== 'undefined'
-    ? new OffscreenCanvas(width, height)
-    : (() => {
+  // Prefer a regular HTMLCanvasElement when a `document` is available.
+  // iOS Safari's `OffscreenCanvas` 2D backend has long-standing bugs where
+  // `getImageData()` returns all-zero pixels after `drawImage(ImageBitmap)`,
+  // which silently flattens displaced terrain. The `OffscreenCanvas` path is
+  // kept only for worker contexts where there is no `document`.
+  const canvas: OffscreenCanvas | HTMLCanvasElement = typeof document !== 'undefined'
+    ? (() => {
       const c = document.createElement('canvas');
       c.width = width; c.height = height;
       return c;
-    })();
-  const ctx = (canvas as OffscreenCanvas | HTMLCanvasElement).getContext('2d', {
+    })()
+    : new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext('2d', {
     willReadFrequently: true,
   }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!ctx) {

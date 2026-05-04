@@ -91,6 +91,7 @@ applyImageDisplacement(dense, image, {
 - Pre-subdivide *before* displacing — displacement reads UVs from the input vertices, so coarser inputs alias high-frequency height detail.
 - `recomputeFlatNormals` operates on triangle areas (not soft-normal smoothing). For curved meshes you usually want to keep `recomputeNormals: true` (the default) so lighting picks up the new surface; for flat extrusions where you want hard creases, that is the desired behavior.
 - Demo reference: `stunner-demo/src/examples/usd/porsche.ts` displaces a subdivided disc via the concrete albedo's red channel as a textured floor under the car.
+- iOS Safari quirk: the height image is read back via a 2D canvas's `getImageData`. `OffscreenCanvas` 2D in WebKit has historically returned all-zero pixels after `drawImage(ImageBitmap)`, which silently flattens displaced geometry. `createImageHeightSampler` therefore prefers a real `HTMLCanvasElement` whenever `document` is defined and only falls back to `OffscreenCanvas` in worker contexts. Do not "simplify" that branch back to always using `OffscreenCanvas`.
 
 ## Agent guidance
 
