@@ -1,5 +1,5 @@
 {
-  "name": "@stunner/react",
+  "name": "@dotdotdash/stunner-react",
   "version": "0.2.7",
   "description": "React bindings and HUD component for @stunner/core",
   "license": "MIT",
@@ -15,11 +15,11 @@
     "README.md"
   ],
   "peerDependencies": {
-    "@stunner/core": "^0.2.7",
+    "@dotdotdash/stunner-core": "^0.2.7",
     "react": "^19.0.0"
   },
   "devDependencies": {
-    "@stunner/core": "0.2.7",
+    "@dotdotdash/stunner-core": "0.2.7",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3"
   },

@@ -1,5 +1,5 @@
 {
-  "name": "@stunner/core",
+  "name": "@dotdotdash/stunner-core",
   "version": "0.2.7",
   "description": "High-performance cinematic WebGPU renderer for the web",
   "license": "MIT",

@@ -6,7 +6,7 @@ Agent target: configure the procedural sky, key-light sun disk, image-based envi
 
 - Procedural sky / horizon / fog blend config: `packages/stunner-core/src/renderer/config/RendererConfig.ts` (`EnvironmentConfig`, `GlobalIlluminationConfig`)
 - Sky sphere factory: `packages/stunner-core/src/sky/SkySphere.ts`
-- Public re-export: `packages/stunner-core/src/index.ts` and the `@stunner/core/sky` subpath
+- Public re-export: `packages/stunner-core/src/index.ts` and the `@dotdotdash/stunner-core/sky` subpath
 - Scene-side IBL fields: `packages/stunner-core/src/renderer/mesh/SceneTypes.ts` (`SceneEnvironment`, `RenderScene.environmentMap`)
 - WebGPU consumption: `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts` (`FrameUniforms` sky/horizon/keyLight fields)
 
@@ -52,8 +52,8 @@ Either, both, or neither may be set. They are independent of the visible sky-sph
 `createSkySphere(options)` returns a `SceneMeshInstance` you push into `scene.meshes`. It is a giant inverted UV sphere with an emissive-only, two-sided material that displays an equirectangular panorama as the visible sky behind opaque geometry.
 
 ```ts
-import { createSkySphere } from '@stunner/core/sky';
-// or: import { createSkySphere } from '@stunner/core';
+import { createSkySphere } from '@dotdotdash/stunner-core/sky';
+// or: import { createSkySphere } from '@dotdotdash/stunner-core';
 
 scene.textureLibrary = scene.textureLibrary ?? {};
 scene.textureLibrary['demo:sky'] = '/images/sky-3.png';

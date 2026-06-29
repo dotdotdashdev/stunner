@@ -25,7 +25,7 @@ import {
   type HeightSampler,
   type DisplacementChannel,
   type ImageDisplacementOptions,
-} from '@stunner/core/renderer/mesh/MeshDisplacement';
+} from '@dotdotdash/stunner-core/renderer/mesh/MeshDisplacement';
 ```
 
 ### `subdivideGeometry(geometry, iterations, tessellationFactor?) -> MeshGeometry`
@@ -64,12 +64,12 @@ Convenience loader that fetches `url` and decodes it via `createImageBitmap` for
 ## Usage pattern
 
 ```ts
-import { createCircle } from '@stunner/core/renderer/mesh/MeshFactory';
+import { createCircle } from '@dotdotdash/stunner-core/renderer/mesh/MeshFactory';
 import {
   subdivideGeometry,
   applyImageDisplacement,
   loadDisplacementImage,
-} from '@stunner/core/renderer/mesh/MeshDisplacement';
+} from '@dotdotdash/stunner-core/renderer/mesh/MeshDisplacement';
 
 const base = createCircle({ radius: 15, radialSegments: 192, ringSegments: 96 });
 // Optional extra resolution for higher displacement frequencies:

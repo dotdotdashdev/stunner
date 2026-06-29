@@ -16,8 +16,8 @@ import {
   type ReflectionsConfig,
   type ShadowConfig,
   type VisibilityConfig,
-} from '@stunner/core/renderer/config/RendererConfig';
-import { DEBUG_VIEWS, type DebugView } from '@stunner/core/renderer/debug/RuntimeControls';
+} from '@dotdotdash/stunner-core/renderer/config/RendererConfig';
+import { DEBUG_VIEWS, type DebugView } from '@dotdotdash/stunner-core/renderer/debug/RuntimeControls';
 
 export type SliderBounds = {
   min: number;

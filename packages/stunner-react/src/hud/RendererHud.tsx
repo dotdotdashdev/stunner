@@ -3,7 +3,7 @@ import './RendererHud.css';
 import {
   DEBUG_VIEWS,
   type DebugView,
-} from '@stunner/core/renderer/debug/RuntimeControls';
+} from '@dotdotdash/stunner-core/renderer/debug/RuntimeControls';
 import {
   createRendererConfig,
   resolveLodPresetProfile,
@@ -19,7 +19,7 @@ import {
   type ShadowFilter,
   type ShadowTechnique,
   type Tonemapper,
-} from '@stunner/core/renderer/config/RendererConfig';
+} from '@dotdotdash/stunner-core/renderer/config/RendererConfig';
 import {
   createDefaultPanelSettings,
   exportPanelSettingsPathObject,

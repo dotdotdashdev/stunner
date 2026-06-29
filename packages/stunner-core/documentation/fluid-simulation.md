@@ -29,7 +29,7 @@ from `PbrMaterial` and the deferred-PBR draw path:
 ## Public surface
 
 ```ts
-import { FluidSurface, createDefaultFluidMaterial } from '@stunner/core';
+import { FluidSurface, createDefaultFluidMaterial } from '@dotdotdash/stunner-core';
 
 const fluid = new FluidSurface({
   size: 160,                         // tile size in world units (XZ)

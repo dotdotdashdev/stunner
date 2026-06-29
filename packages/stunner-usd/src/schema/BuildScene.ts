@@ -11,8 +11,8 @@ import type {
   SceneInstancedMesh,
   SceneMeshInstance,
   SceneEnvironment,
-} from '@stunner/core';
-import { createDefaultMaterial } from '@stunner/core';
+} from '@dotdotdash/stunner-core';
+import { createDefaultMaterial } from '@dotdotdash/stunner-core';
 import { evaluateXformable, xformResetsStack, type Mat4 } from './Xformable';
 import { convertMesh } from './MeshConverter';
 import { resolveMaterialBinding } from './MaterialBinding';

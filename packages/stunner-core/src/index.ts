@@ -8,7 +8,7 @@ export { TimelineController, type TimelineKeyframe, type TimelineControllerOptio
 export { DollyController, type DollyControllerOptions } from './camera/DollyController';
 
 // Mesh / material / light / scene types — public surface used by addon
-// packages such as @stunner/usd to assemble scenes.
+// packages such as @dotdotdash/stunner-usd to assemble scenes.
 export {
   type MeshGeometry,
   type VertexAttribute,

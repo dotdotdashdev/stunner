@@ -1,4 +1,4 @@
-# Settings IO API (`@stunner/react`)
+# Settings IO API (`@dotdotdash/stunner-react`)
 
 Agent target: import/export renderer HUD settings as objects or JSON strings, including partial payload workflows.
 
@@ -101,7 +101,7 @@ import {
   importSettingsFromJson,
   exportPanelSettingsPathJson,
   type SettingsPayload,
-} from '@stunner/react';
+} from '@dotdotdash/stunner-react';
 
 const current = createDefaultSettingsPayload();
 

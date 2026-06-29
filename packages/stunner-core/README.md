@@ -1,4 +1,4 @@
-# @stunner/core
+# @dotdotdash/stunner-core
 
 High-performance cinematic WebGPU renderer for the web. Clustered PBR lighting,
 full post-processing stack, dynamic textures, and a source-only TypeScript API
@@ -21,22 +21,22 @@ A browser with [WebGPU](https://caniuse.com/webgpu) support (Chrome 113+, Edge 1
 ## Install
 
 ```bash
-npm install @stunner/core
+npm install @dotdotdash/stunner-core
 ```
 
 Optional addons:
 
 ```bash
-npm install @stunner/draco       # Draco-compressed glTF
-npm install @stunner/usd fflate  # USD / USDZ loader
-npm install @stunner/react       # React HUD component
+npm install @dotdotdash/stunner-draco       # Draco-compressed glTF
+npm install @dotdotdash/stunner-usd fflate  # USD / USDZ loader
+npm install @dotdotdash/stunner-react       # React HUD component
 ```
 
 ## Quick start
 
 ```ts
-import { RendererEngine, Camera } from '@stunner/core';
-import type { RenderScene } from '@stunner/core';
+import { RendererEngine, Camera } from '@dotdotdash/stunner-core';
+import type { RenderScene } from '@dotdotdash/stunner-core';
 
 const canvas = document.querySelector('canvas') as HTMLCanvasElement;
 const engine = new RendererEngine();
@@ -73,7 +73,7 @@ import path from 'node:path';
 export default {
   resolve: {
     alias: {
-      '@stunner/core': path.resolve('./node_modules/@stunner/core/src'),
+      '@dotdotdash/stunner-core': path.resolve('./node_modules/@dotdotdash/stunner-core/src'),
     },
   },
 };
@@ -82,7 +82,7 @@ export default {
 ## Documentation
 
 Full API and architecture documentation ships inside the package under
-`node_modules/@stunner/core/documentation/`. Start with `context.md` for a
+`node_modules/@dotdotdash/stunner-core/documentation/`. Start with `context.md` for a
 routing guide to all topics.
 
 ## License

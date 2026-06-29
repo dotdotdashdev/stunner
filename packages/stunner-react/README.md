@@ -1,6 +1,6 @@
-# @stunner/react
+# @dotdotdash/stunner-react
 
-React bindings for [@stunner/core](https://www.npmjs.com/package/@stunner/core).
+React bindings for [@dotdotdash/stunner-core](https://www.npmjs.com/package/@dotdotdash/stunner-core).
 Provides a ready-made `<RendererHud>` overlay component with a collapsible
 settings panel (render quality, post-processing toggles, performance telemetry)
 and an ergonomic settings I/O API.
@@ -8,16 +8,16 @@ and an ergonomic settings I/O API.
 ## Install
 
 ```bash
-npm install @stunner/react @stunner/core
+npm install @dotdotdash/stunner-react @dotdotdash/stunner-core
 ```
 
-Peer dependencies: `@stunner/core ^0.2.7`, `react ^19.0.0`.
+Peer dependencies: `@dotdotdash/stunner-core ^0.2.7`, `react ^19.0.0`.
 
 ## Usage
 
 ```tsx
-import { RendererHud } from '@stunner/react';
-import { RendererEngine } from '@stunner/core';
+import { RendererHud } from '@dotdotdash/stunner-react';
+import { RendererEngine } from '@dotdotdash/stunner-core';
 
 function App() {
   const engineRef = useRef<RendererEngine | null>(null);
@@ -42,8 +42,8 @@ import path from 'node:path';
 export default {
   resolve: {
     alias: {
-      '@stunner/core': path.resolve('./node_modules/@stunner/core/src'),
-      '@stunner/react': path.resolve('./node_modules/@stunner/react/src/index.ts'),
+      '@dotdotdash/stunner-core': path.resolve('./node_modules/@dotdotdash/stunner-core/src'),
+      '@dotdotdash/stunner-react': path.resolve('./node_modules/@dotdotdash/stunner-react/src/index.ts'),
     },
     dedupe: ['react', 'react-dom'],
   },

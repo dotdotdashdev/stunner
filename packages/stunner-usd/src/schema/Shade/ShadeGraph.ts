@@ -11,8 +11,8 @@
 
 import type { Stage } from '../../Stage';
 import type { ComposedPrim, ComposedProperty } from '../../compose/PrimIndex';
-import type { PbrMaterial, TextureSlot, TextureSampler } from '@stunner/core';
-import { createDefaultMaterial } from '@stunner/core';
+import type { PbrMaterial, TextureSlot, TextureSampler } from '@dotdotdash/stunner-core';
+import { createDefaultMaterial } from '@dotdotdash/stunner-core';
 import {
   asAssetPath,
   asNumber,

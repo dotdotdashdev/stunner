@@ -1,4 +1,4 @@
-// @stunner/usd — Universal Scene Description (USD/USDZ) loader for Stunner.
+// @dotdotdash/stunner-usd — Universal Scene Description (USD/USDZ) loader for Stunner.
 //
 // Public API is built up across Phases A–E of USD-PACKAGE-PLAN.md. Phase A
 // exposes the layer-format readers (USDA / USDC / USDZ) and asset resolver.

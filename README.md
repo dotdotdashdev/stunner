@@ -4,10 +4,10 @@ Stunner is a highly optimized cinematic renderer for the web.
 
 This repository contains the closed-source library packages:
 
-- `@stunner/core` in `packages/stunner-core`
-- `@stunner/react` in `packages/stunner-react`
-- `@stunner/draco` in `packages/stunner-draco` (optional Draco-compressed glTF addon)
-- `@stunner/usd` in `packages/stunner-usd` (optional USD/USDZ loader addon)
+- `@dotdotdash/stunner-core` in `packages/stunner-core`
+- `@dotdotdash/stunner-react` in `packages/stunner-react`
+- `@dotdotdash/stunner-draco` in `packages/stunner-draco` (optional Draco-compressed glTF addon)
+- `@dotdotdash/stunner-usd` in `packages/stunner-usd` (optional USD/USDZ loader addon)
 
 ## Agent Context Documentation
 
@@ -16,18 +16,18 @@ If you are a coding agent, read `packages/stunner-core/documentation/context.md`
 ## Install From npm
 
 ```bash
-npm install @stunner/core
+npm install @dotdotdash/stunner-core
 
 # Optional addons
-npm install @stunner/draco
-npm install @stunner/usd fflate
-npm install @stunner/react
+npm install @dotdotdash/stunner-draco
+npm install @dotdotdash/stunner-usd fflate
+npm install @dotdotdash/stunner-react
 ```
 
 ## Notes
 
-- `@stunner/react` depends on `@stunner/core`.
-- `@stunner/draco` and `@stunner/usd` are optional addons; `@stunner/core` does not import them.
+- `@dotdotdash/stunner-react` depends on `@dotdotdash/stunner-core`.
+- `@dotdotdash/stunner-draco` and `@dotdotdash/stunner-usd` are optional addons; `@dotdotdash/stunner-core` does not import them.
 - Documentation for engine architecture and workflows is shipped in `packages/stunner-core/documentation`.
 
 ## Secure Context Requirement (HTTPS)

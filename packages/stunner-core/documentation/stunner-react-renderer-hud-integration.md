@@ -1,4 +1,4 @@
-# @stunner/react Renderer HUD Integration
+# @dotdotdash/stunner-react Renderer HUD Integration
 
 Agent target: integrate `RendererHud` into a React app that owns renderer config state.
 
@@ -12,7 +12,7 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 
 ## Package surface
 
-`@stunner/react` exports:
+`@dotdotdash/stunner-react` exports:
 
 - `RendererHud`
 - Settings IO helpers:
@@ -50,8 +50,8 @@ Optional:
 
 ```tsx
 import { useCallback, useState } from 'react';
-import { createRendererConfig, type RendererConfig } from '@stunner/core/renderer/config/RendererConfig';
-import { RendererHud } from '@stunner/react';
+import { createRendererConfig, type RendererConfig } from '@dotdotdash/stunner-core/renderer/config/RendererConfig';
+import { RendererHud } from '@dotdotdash/stunner-react';
 
 const App = () => {
   const [rendererConfig, setRendererConfig] = useState<RendererConfig>(createRendererConfig('high'));

@@ -1,18 +1,18 @@
-# @stunner/usd
+# @dotdotdash/stunner-usd
 
 Optional Universal Scene Description (USD/USDC/USDZ) loader for the
 [Stunner](https://github.com/dotdotdashdev/stunner) renderer. Translates a
-composed USD stage into a `RenderScene` consumable by `@stunner/core` — same
+composed USD stage into a `RenderScene` consumable by `@dotdotdash/stunner-core` — same
 shape produced by the built-in glTF loader.
 
-This package is a sibling addon to `@stunner/draco`: it never imports
-`@stunner/core`'s renderer internals or any 3D library, and `@stunner/core`
+This package is a sibling addon to `@dotdotdash/stunner-draco`: it never imports
+`@dotdotdash/stunner-core`'s renderer internals or any 3D library, and `@dotdotdash/stunner-core`
 itself does not depend on it. Add it only when you need USD assets.
 
 ## Install
 
 ```bash
-npm install @stunner/usd fflate
+npm install @dotdotdash/stunner-usd fflate
 ```
 
 `fflate` is a peer dependency (used to unzip USDZ archives and to gunzip
@@ -21,7 +21,7 @@ compressed USDC layers).
 ## Basic Usage
 
 ```ts
-import { loadUsdSceneFromUrl } from '@stunner/usd';
+import { loadUsdSceneFromUrl } from '@dotdotdash/stunner-usd';
 
 const { scene, cameras, warnings } = await loadUsdSceneFromUrl(
   '/models/world-of-metal/world_of_metal.usdz',
@@ -35,7 +35,7 @@ if (cameras[0]) engine.setCamera(cameras[0].camera);
 For raw bytes:
 
 ```ts
-import { loadUsdSceneFromArrayBuffer } from '@stunner/usd';
+import { loadUsdSceneFromArrayBuffer } from '@dotdotdash/stunner-usd';
 
 const result = await loadUsdSceneFromArrayBuffer(
   bytes,
