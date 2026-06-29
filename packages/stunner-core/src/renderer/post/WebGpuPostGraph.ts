@@ -13,6 +13,7 @@ import type {
   SceneInstancedRigResources,
   SceneInstancedMesh,
   SceneMeshInstance,
+  DynamicTextureSource,
 } from '../mesh/SceneTypes';
 import { mat4Identity } from '../mesh/SceneTypes';
 import { VERTEX_STRIDE_BYTES, type MeshGeometry } from '../mesh/MeshTypes';
@@ -65,6 +66,18 @@ type LoadedTexture = {
   texture: GPUTexture;
   view: GPUTextureView;
   estimatedBytes?: number;
+};
+
+type DynamicTextureEntry = {
+  texture: GPUTexture;
+  view: GPUTextureView;
+  format: GPUTextureFormat;
+  width: number;
+  height: number;
+  kind: 'renderTarget' | 'canvas';
+  /** Last uploaded canvas version (canvas kind only). */
+  uploadedVersion?: number;
+  estimatedBytes: number;
 };
 
 const ESTIMATED_DYNAMIC_PIPELINE_BYTES = 512 * 1024;
@@ -3194,6 +3207,8 @@ export class WebGpuPostGraph {
   private readonly gpuInstancedMeshCache = new Map<SceneInstancedMesh, GpuInstancedMesh>();
   private sceneTextureLibrary: Record<string, string> = {};
   private sceneTextureArrayLibrary: Record<string, string[]> = {};
+  private dynamicTextureSources: Record<string, DynamicTextureSource> = {};
+  private readonly dynamicTextures = new Map<string, DynamicTextureEntry>();
   private sceneDirectionalLightingEnabled = true;
   private sceneDirectionalLightingIntensity = 1;
   private sceneKeyLightDirection: [number, number, number] | null = null;
@@ -3465,6 +3480,8 @@ export class WebGpuPostGraph {
   setScene(scene: RenderScene): void {
     this.sceneTextureLibrary = scene.textureLibrary ?? {};
     this.sceneTextureArrayLibrary = scene.textureArrayLibrary ?? {};
+    this.dynamicTextureSources = scene.dynamicTextures ?? {};
+    this.pruneStaleDynamicTextures();
     this.sceneDirectionalLightingEnabled = scene.directionalLightingEnabled !== false;
     this.sceneDirectionalLightingIntensity = this.sceneDirectionalLightingEnabled
       ? Math.max(0, scene.directionalLightingIntensity ?? 1)
@@ -3663,6 +3680,13 @@ export class WebGpuPostGraph {
     }
     this.textureArrayCache.clear();
 
+    // Destroy dynamic textures.
+    for (const [, entry] of this.dynamicTextures) {
+      entry.texture.destroy();
+    }
+    this.dynamicTextures.clear();
+    this.dynamicTextureSources = {};
+
     // Destroy GPU buffers.
     this.postUniformBuffer.destroy();
     this.upscaleUniformBuffer.destroy();
@@ -3715,14 +3739,81 @@ export class WebGpuPostGraph {
     const effectiveScale = config.performance.lod.enabled ? config.performance.lod.renderScale : 1;
     this.applyRenderScale(effectiveScale);
     this.syncGpuSceneState();
-    const cp = this.camera.getDisplayLocation(); const cf = this.camera.displayForwardDir();
-    const cr = this.camera.displayRightDir(); const cu = this.camera.displayUpDir();
+
+    // Upload dirty canvas dynamic textures (before any view renders).
+    for (const [id, source] of Object.entries(this.dynamicTextureSources)) {
+      if (source.kind === 'canvas') this.uploadCanvasDynamicTexture(id);
+    }
+
+    // Render RTT dynamic textures (each submits its own encoder so that
+    // camera writeBuffer calls are sequenced before their draw commands).
+    //
+    // Safety notes:
+    //  - Self-reference (a material sampling its own RTT): safe. The RTT
+    //    output texture is written by the blit pass at the END of renderView
+    //    (sampled only from shared transient G-buffer targets, never from itself),
+    //    so there is no same-pass read-write hazard. The sampled content is
+    //    always the previous frame's result until this renderView completes.
+    //  - Ordering: RTTs render in registry insertion order. An RTT that samples
+    //    an earlier RTT sees this frame's result; one sampling a later RTT sees
+    //    last frame's. No dependency sorting in v1.
+    //  - Size/disabled guards: ensureDynamicTexture clamps width/height >= 1;
+    //    enabled === false skips the call entirely.
+    for (const [id, source] of Object.entries(this.dynamicTextureSources)) {
+      if (source.kind !== 'renderTarget') continue;
+      if (source.enabled === false) continue;
+      const entry = this.ensureDynamicTexture(id);
+      if (!entry) continue;
+      this.renderView(
+        source.camera, entry.view, entry.width, entry.height,
+        config, timeSeconds, deltaTimeMs, frameIndex, false, timings,
+      );
+    }
+
+    // Main view.
+    const swapchainView = this.context.getCurrentTexture().createView();
+    this.renderView(
+      this.camera, swapchainView, this.width, this.height,
+      config, timeSeconds, deltaTimeMs, frameIndex, true, timings,
+    );
+
+    return timings;
+  }
+
+  /**
+   * Render one full view (scene G-buffer → post stack → composite → AA →
+   * present/blit) into `finalColorView` using `activeCamera`.
+   *
+   * Creates and submits its own GPUCommandEncoder so that the camera uniform
+   * writeBuffer calls are sequenced correctly before this view's draw commands.
+   *
+   * @param isMainView When true, temporal state (motion-blur deltas, emissive
+   *   accumulation ping-pong) is updated. False for RTT views so they do not
+   *   corrupt the main view's inter-frame state.
+   */
+  private renderView(
+    activeCamera: Camera,
+    finalColorView: GPUTextureView,
+    outputWidth: number,
+    outputHeight: number,
+    config: RendererConfig,
+    timeSeconds: number,
+    deltaTimeMs: number,
+    frameIndex: number,
+    isMainView: boolean,
+    timings: RenderPassTimingResult[],
+  ): void {
+    const cp = activeCamera.getDisplayLocation(); const cf = activeCamera.displayForwardDir();
+    const cr = activeCamera.displayRightDir(); const cu = activeCamera.displayUpDir();
     const frustumCullingEnabled = config.visibility.frustumCullingEnabled;
     const frustumPadding = Math.max(1, config.visibility.frustumCullingPadding);
-    const tanHalfFovY = Math.tan(this.camera.getDisplayFovYRadians() * 0.5);
-    const tanHalfFovX = tanHalfFovY * Math.max(0.0001, this.width / Math.max(1, this.height));
-    const cameraNear = this.camera.getNear();
-    const cameraFar = this.camera.getFar();
+    const tanHalfFovY = Math.tan(activeCamera.getDisplayFovYRadians() * 0.5);
+    // Use the view's own output aspect for frustum culling so RTTs with a
+    // different aspect ratio than the main canvas cull correctly.
+    const viewAspect = Math.max(0.0001, outputWidth / Math.max(1, outputHeight));
+    const tanHalfFovX = tanHalfFovY * viewAspect;
+    const cameraNear = activeCamera.getNear();
+    const cameraFar = activeCamera.getFar();
     const reflections = config.reflections;
     const reflectionModeIndex = reflections.mode === 'none' ? 0 : 1;
 
@@ -3765,19 +3856,17 @@ export class WebGpuPostGraph {
 
     const previousCamera = this.previousCameraPosition ?? cp;
     const previousForward = this.previousCameraForward ?? cf;
-    const deltaPosition: [number, number, number] = [
-      cp[0] - previousCamera[0],
-      cp[1] - previousCamera[1],
-      cp[2] - previousCamera[2],
-    ];
-    this.previousCameraPosition = cp;
-    this.previousCameraForward = cf;
+    const deltaPosition: [number, number, number] = isMainView
+      ? [cp[0] - previousCamera[0], cp[1] - previousCamera[1], cp[2] - previousCamera[2]]
+      : [0, 0, 0];
+    if (isMainView) {
+      this.previousCameraPosition = cp;
+      this.previousCameraForward = cf;
+    }
 
-    const deltaForward: [number, number, number] = [
-      cf[0] - previousForward[0],
-      cf[1] - previousForward[1],
-      cf[2] - previousForward[2],
-    ];
+    const deltaForward: [number, number, number] = isMainView
+      ? [cf[0] - previousForward[0], cf[1] - previousForward[1], cf[2] - previousForward[2]]
+      : [0, 0, 0];
 
     const positionDeltaRight =
       deltaPosition[0] * cr[0] + deltaPosition[1] * cr[1] + deltaPosition[2] * cr[2];
@@ -3945,7 +4034,7 @@ export class WebGpuPostGraph {
     pd[56] = cr[0]; pd[57] = cr[1]; pd[58] = cr[2]; pd[59] = 0;
     pd[60] = cu[0]; pd[61] = cu[1]; pd[62] = cu[2]; pd[63] = 0;
     pd[64] = cp[0]; pd[65] = cp[1]; pd[66] = cp[2]; pd[67] = 0;
-    pd[68] = this.camera.getDisplayFovYRadians(); pd[69] = this.camera.getNear(); pd[70] = this.camera.getFar(); pd[71] = environmentHorizonBlendStart;
+    pd[68] = activeCamera.getDisplayFovYRadians(); pd[69] = activeCamera.getNear(); pd[70] = activeCamera.getFar(); pd[71] = environmentHorizonBlendStart;
     pd[72] = environmentHorizonBlendEnd; pd[73] = environmentHorizonFogInfluence; pd[74] = environmentGroundLift; pd[75] = 0;
     pd[76] = environmentSkyColorAbove[0]; pd[77] = environmentSkyColorAbove[1]; pd[78] = environmentSkyColorAbove[2]; pd[79] = 0;
     pd[80] = environmentSkyColorBelow[0]; pd[81] = environmentSkyColorBelow[1]; pd[82] = environmentSkyColorBelow[2]; pd[83] = 0;
@@ -3958,7 +4047,7 @@ export class WebGpuPostGraph {
 
     const shadowMapTechniqueEnabled = config.shadows.directionalTechnique === 'shadow-map';
     this.ensureShadowMapResolution(config.shadows.directionalResolution);
-    this.updateShadowMapUniformData(sceneKeyLight, config, shadowMapTechniqueEnabled, cp);
+    this.updateShadowMapUniformData(sceneKeyLight, config, shadowMapTechniqueEnabled, cp, cameraFar);
 
     const sd = this.sceneUniformScratch;
     sd[0] = timeSeconds; sd[1] = this.renderWidth; sd[2] = this.renderHeight; sd[3] = 0;
@@ -3966,7 +4055,7 @@ export class WebGpuPostGraph {
     sd[8] = cf[0]; sd[9] = cf[1]; sd[10] = cf[2]; sd[11] = 0;
     sd[12] = cr[0]; sd[13] = cr[1]; sd[14] = cr[2]; sd[15] = 0;
     sd[16] = cu[0]; sd[17] = cu[1]; sd[18] = cu[2]; sd[19] = 0;
-    sd[20] = this.camera.getDisplayFovYRadians(); sd[21] = this.camera.getNear(); sd[22] = this.camera.getFar(); sd[23] = config.shadows.enabled ? 1 : 0;
+    sd[20] = activeCamera.getDisplayFovYRadians(); sd[21] = activeCamera.getNear(); sd[22] = activeCamera.getFar(); sd[23] = config.shadows.enabled ? 1 : 0;
     sd[24] = config.fog.enabled ? 1 : 0; sd[25] = config.fog.density; sd[26] = config.fog.startDistance; sd[27] = config.fog.endDistance;
     sd[28] = config.fog.color[0]; sd[29] = config.fog.color[1]; sd[30] = config.fog.color[2]; sd[31] = config.fog.heightFalloff;
     sd[32] = sceneKeyLight[0]; sd[33] = sceneKeyLight[1]; sd[34] = sceneKeyLight[2]; sd[35] = directionalLightingIntensity;
@@ -4090,7 +4179,7 @@ export class WebGpuPostGraph {
     }
     this.device.queue.writeBuffer(this.shadowCasterBuffer, 0, shadowCasterData);
 
-    const clusteredLightingData = this.buildClusteredLightingData(config);
+    const clusteredLightingData = this.buildClusteredLightingData(config, activeCamera);
 
     const pointLightData = this.pointLightScratch;
     pointLightData.fill(0);
@@ -4221,7 +4310,7 @@ export class WebGpuPostGraph {
     // (camera basis + fov + near/far + viewport) and sample the procedural
     // sky / sun (sky*Color, keyLightDir, keyLightColor, fog*).
     this.stageResources.set('scene-frame-uniforms', this.sceneUniformBuffer);
-    const canvas = this.context.getCurrentTexture().createView();
+    const canvas = finalColorView;
     this.stageResources.set('canvas-view', canvas);
     const enc = this.device.createCommandEncoder();
 
@@ -4688,8 +4777,8 @@ export class WebGpuPostGraph {
       pass.draw(3);
       pass.end();
     });
-    this.emissiveAccumReadIsA = !this.emissiveAccumReadIsA;
-    this.emissiveAccumInitialized = emissiveEffectsEnabled;
+    this.emissiveAccumReadIsA = isMainView ? !this.emissiveAccumReadIsA : this.emissiveAccumReadIsA;
+    this.emissiveAccumInitialized = isMainView ? emissiveEffectsEnabled : this.emissiveAccumInitialized;
     const activeEmissiveAccum = emissiveAccumWrite;
     this.stageResources.set('emissive-effects', activeEmissiveAccum);
     this.compositeBindGroup = this.device.createBindGroup({
@@ -4789,7 +4878,7 @@ export class WebGpuPostGraph {
     // sample `composite-color` directly with no perceptual difference
     // from a passthrough copy.
     const aaOutput = this.req('aa-output');
-    const upscaleNeeded = this.renderWidth !== this.width || this.renderHeight !== this.height;
+    const upscaleNeeded = this.renderWidth !== outputWidth || this.renderHeight !== outputHeight;
     const aaMode = config.antiAliasing.mode;
     const skipAaPass = upscaleNeeded && aaMode === 'none';
     const aaTargetView = upscaleNeeded ? aaOutput.view : canvas;
@@ -4844,8 +4933,6 @@ export class WebGpuPostGraph {
     }
 
     this.device.queue.submit([enc.finish()]);
-
-    return timings;
   }
 
   private syncGpuSceneState(): void {
@@ -4875,6 +4962,7 @@ export class WebGpuPostGraph {
     config: RendererConfig,
     shadowMapTechniqueEnabled: boolean,
     cameraPositionWorld: readonly [number, number, number],
+    cameraFar: number,
   ): void {
     const normalize = (value: [number, number, number]): [number, number, number] => {
       const length = Math.hypot(value[0], value[1], value[2]);
@@ -4914,7 +5002,7 @@ export class WebGpuPostGraph {
     // received clamp-to-edge shadow texels.
     const lodActive = this.lodConfig.enabled && this.lodConfig.shadowDistanceMultiplier < 1;
     const cullRadius = lodActive
-      ? this.camera.getFar() * this.lodConfig.shadowDistanceMultiplier
+      ? cameraFar * this.lodConfig.shadowDistanceMultiplier
       : Number.POSITIVE_INFINITY;
     const cameraX = cameraPositionWorld[0];
     const cameraY = cameraPositionWorld[1];
@@ -5283,7 +5371,30 @@ export class WebGpuPostGraph {
       gpuMesh.transparentExtraMeshBindGroups.clear();
     };
 
-    if (baseColorTextureUrl) {
+    // Dynamic-texture slots: resolve synchronously and override defaults.
+    // If a slot is backed by a dynamic texture, skip the URL load for that slot.
+    let hasDynamic = false;
+    const dynBase = this.resolveMaterialDynamicView(material, 'baseColor');
+    if (dynBase) { baseColorView = dynBase; hasDynamic = true; }
+    const dynNormal = this.resolveMaterialDynamicView(material, 'normal');
+    if (dynNormal) { normalView = dynNormal; hasDynamic = true; }
+    const dynOrm = this.resolveMaterialDynamicView(material, 'orm');
+    if (dynOrm) { ormView = dynOrm; hasDynamic = true; }
+    const dynAo = this.resolveMaterialDynamicView(material, 'ao');
+    if (dynAo) { aoView = dynAo; hasDynamic = true; }
+    const dynRm = this.resolveMaterialDynamicView(material, 'rm');
+    if (dynRm) { rmView = dynRm; hasDynamic = true; }
+    const dynRough = this.resolveMaterialDynamicView(material, 'roughness');
+    if (dynRough) { roughnessView = dynRough; hasDynamic = true; }
+    const dynMetal = this.resolveMaterialDynamicView(material, 'metallic');
+    if (dynMetal) { metallicView = dynMetal; hasDynamic = true; }
+    const dynAniso = this.resolveMaterialDynamicView(material, 'anisotropy');
+    if (dynAniso) { anisotropyView = dynAniso; hasDynamic = true; }
+    const dynEmissive = this.resolveMaterialDynamicView(material, 'emissive');
+    if (dynEmissive) { emissiveView = dynEmissive; hasDynamic = true; }
+    if (hasDynamic) { applyBindGroup(); }
+
+    if (baseColorTextureUrl && !dynBase) {
       void this.loadTextureFromUrl(baseColorTextureUrl, 'rgba8unorm-srgb')
         .then((loadedTexture) => {
           baseColorView = loadedTexture.view;
@@ -5294,7 +5405,7 @@ export class WebGpuPostGraph {
         });
     }
 
-    if (normalTextureUrl) {
+    if (normalTextureUrl && !dynNormal) {
       void this.loadTextureFromUrl(normalTextureUrl, 'rgba8unorm')
         .then((loadedTexture) => {
           normalView = loadedTexture.view;
@@ -5305,7 +5416,7 @@ export class WebGpuPostGraph {
         });
     }
 
-    if (ormTextureUrl) {
+    if (ormTextureUrl && !dynOrm) {
       void this.loadTextureFromUrl(ormTextureUrl, 'rgba8unorm')
         .then((loadedTexture) => {
           ormView = loadedTexture.view;
@@ -5316,7 +5427,7 @@ export class WebGpuPostGraph {
         });
     }
 
-    if (aoTextureUrl) {
+    if (aoTextureUrl && !dynAo) {
       void this.loadTextureFromUrl(aoTextureUrl, 'rgba8unorm')
         .then((loadedTexture) => {
           aoView = loadedTexture.view;
@@ -5327,7 +5438,7 @@ export class WebGpuPostGraph {
         });
     }
 
-    if (rmTextureUrl) {
+    if (rmTextureUrl && !dynRm) {
       void this.loadTextureFromUrl(rmTextureUrl, 'rgba8unorm')
         .then((loadedTexture) => {
           rmView = loadedTexture.view;
@@ -5338,7 +5449,7 @@ export class WebGpuPostGraph {
         });
     }
 
-    if (roughnessTextureUrl) {
+    if (roughnessTextureUrl && !dynRough) {
       void this.loadTextureFromUrl(roughnessTextureUrl, 'rgba8unorm')
         .then((loadedTexture) => {
           roughnessView = loadedTexture.view;
@@ -5349,7 +5460,7 @@ export class WebGpuPostGraph {
         });
     }
 
-    if (metallicTextureUrl) {
+    if (metallicTextureUrl && !dynMetal) {
       void this.loadTextureFromUrl(metallicTextureUrl, 'rgba8unorm')
         .then((loadedTexture) => {
           metallicView = loadedTexture.view;
@@ -5360,7 +5471,7 @@ export class WebGpuPostGraph {
         });
     }
 
-    if (anisotropyTextureUrl) {
+    if (anisotropyTextureUrl && !dynAniso) {
       void this.loadTextureFromUrl(anisotropyTextureUrl, 'rgba8unorm')
         .then((loadedTexture) => {
           anisotropyView = loadedTexture.view;
@@ -5371,7 +5482,7 @@ export class WebGpuPostGraph {
         });
     }
 
-    if (emissiveTextureUrl) {
+    if (emissiveTextureUrl && !dynEmissive) {
       void this.loadTextureFromUrl(emissiveTextureUrl, 'rgba8unorm-srgb')
         .then((loadedTexture) => {
           emissiveView = loadedTexture.view;
@@ -6587,6 +6698,120 @@ export class WebGpuPostGraph {
     return material.textures[slot];
   }
 
+  private dynamicFormatToGpu(fmt: DynamicTextureSource['format']): GPUTextureFormat {
+    switch (fmt) {
+      case 'rgba8unorm': return 'rgba8unorm';
+      case 'rgba16float': return 'rgba16float';
+      case 'rgba8unorm-srgb':
+      default: return 'rgba8unorm-srgb';
+    }
+  }
+
+  /**
+   * Returns the live GPUTextureView if `material.textureIds[slot]` resolves to
+   * a registered dynamic texture, otherwise returns null.
+   */
+  private resolveMaterialDynamicView(
+    material: PbrMaterial,
+    slot: 'baseColor' | 'orm' | 'ao' | 'rm' | 'roughness' | 'metallic' | 'anisotropy' | 'normal' | 'emissive',
+  ): GPUTextureView | null {
+    const id = material.textureIds?.[slot];
+    if (!id) return null;
+    if (!(id in this.dynamicTextureSources)) return null;
+    const entry = this.ensureDynamicTexture(id);
+    return entry ? entry.view : null;
+  }
+
+  /**
+   * Allocate (or reallocate on size/format change) the GPU texture backing a
+   * registered dynamic-texture id. Returns null if the id is not registered.
+   * The texture view is stable across frames unless size/format changes.
+   */
+  private ensureDynamicTexture(id: string): DynamicTextureEntry | null {
+    const source = this.dynamicTextureSources[id];
+    if (!source) return null;
+
+    const format = this.dynamicFormatToGpu(source.format);
+    let width: number;
+    let height: number;
+    if (source.kind === 'renderTarget') {
+      width = Math.max(1, Math.floor(source.width));
+      height = Math.max(1, Math.floor(source.height));
+    } else {
+      const s = source.source as { width: number; height: number };
+      width = Math.max(1, Math.floor(s.width));
+      height = Math.max(1, Math.floor(s.height));
+    }
+
+    const existing = this.dynamicTextures.get(id);
+    if (existing && existing.format === format && existing.width === width && existing.height === height) {
+      return existing;
+    }
+    if (existing) {
+      existing.texture.destroy();
+      this.dynamicTextures.delete(id);
+      this.invalidateSampledBindGroupsForDynamicTextures();
+    }
+
+    const usage =
+      GPUTextureUsage.TEXTURE_BINDING |
+      GPUTextureUsage.COPY_DST |
+      GPUTextureUsage.RENDER_ATTACHMENT;
+    const texture = this.device.createTexture({
+      size: { width, height, depthOrArrayLayers: 1 },
+      format,
+      usage,
+    });
+    const entry: DynamicTextureEntry = {
+      texture,
+      view: texture.createView(),
+      format,
+      width,
+      height,
+      kind: source.kind,
+      estimatedBytes: this.estimateTextureBytes(width, height, 1, format),
+    };
+    this.dynamicTextures.set(id, entry);
+    return entry;
+  }
+
+  /**
+   * Force every cached per-mesh sampled bind group to rebuild on its next use,
+   * so freshly reallocated dynamic-texture views are picked up.
+   */
+  private invalidateSampledBindGroupsForDynamicTextures(): void {
+    this.rebuildSampledBindGroups();
+  }
+
+  /** Destroy and forget dynamic textures whose id is no longer registered. */
+  private pruneStaleDynamicTextures(): void {
+    for (const [id, entry] of this.dynamicTextures) {
+      if (!(id in this.dynamicTextureSources)) {
+        entry.texture.destroy();
+        this.dynamicTextures.delete(id);
+      }
+    }
+  }
+
+  /**
+   * If the canvas dynamic-texture source at `id` has a new version, upload it
+   * to the GPU texture. No-op if already current or if `id` is not a canvas
+   * kind. Implemented in Phase 2.
+   */
+  private uploadCanvasDynamicTexture(id: string): void {
+    const source = this.dynamicTextureSources[id];
+    if (!source || source.kind !== 'canvas') return;
+    const entry = this.ensureDynamicTexture(id);
+    if (!entry) return;
+    if (entry.uploadedVersion === source.version) return;
+    this.device.queue.copyExternalImageToTexture(
+      { source: source.source, flipY: source.flipY ?? false },
+      { texture: entry.texture, premultipliedAlpha: source.premultipliedAlpha ?? true },
+      { width: entry.width, height: entry.height, depthOrArrayLayers: 1 },
+    );
+    entry.uploadedVersion = source.version;
+  }
+
   private applyEnvironmentMap(envMap: RenderScene['environmentMap']): void {
     if (!envMap || !envMap.textureId) {
       this.environmentMapEnabled = false;
@@ -6823,6 +7048,9 @@ export class WebGpuPostGraph {
     }
     for (const bytes of this.textureArrayMemoryByCacheKey.values()) {
       textureBytes += bytes;
+    }
+    for (const entry of this.dynamicTextures.values()) {
+      textureBytes += entry.estimatedBytes;
     }
 
     const dynamicPipelineCount =
@@ -7216,7 +7444,7 @@ export class WebGpuPostGraph {
     }
   }
 
-  private buildClusteredLightingData(config: RendererConfig): {
+  private buildClusteredLightingData(config: RendererConfig, activeCamera: Camera): {
     valid: boolean;
     uniformData: Float32Array;
     clusterRecords: Uint32Array;
@@ -7232,8 +7460,8 @@ export class WebGpuPostGraph {
     const clustersZ = Math.max(1, Math.min(requestedClustersZ, maxClustersZByBudget));
     const maxLightsPerCluster = Math.max(1, Math.floor(config.clustered.maxLightsPerCluster));
     const clusterCount = clustersX * clustersY * clustersZ;
-    const nearPlane = Math.max(0.0001, this.camera.getNear());
-    const farPlane = Math.max(nearPlane + 0.0001, this.camera.getFar());
+    const nearPlane = Math.max(0.0001, activeCamera.getNear());
+    const farPlane = Math.max(nearPlane + 0.0001, activeCamera.getFar());
     const fallbackData = {
       valid: false,
       uniformData: new Float32Array([1, 1, 1, 1, nearPlane, farPlane, 1, 1]),
@@ -7251,9 +7479,9 @@ export class WebGpuPostGraph {
       return fallbackData;
     }
 
-    const tanHalfFovY = Math.tan(this.camera.getDisplayFovYRadians() * 0.5);
+    const tanHalfFovY = Math.tan(activeCamera.getDisplayFovYRadians() * 0.5);
     const tanHalfFovX = tanHalfFovY * Math.max(0.0001, this.width / Math.max(1, this.height));
-    const viewMatrix = this.camera.getViewMatrix();
+    const viewMatrix = activeCamera.getViewMatrix();
 
     const viewSpaceLights: RenderLight[] = [];
     for (const light of this.scenePointLights) {

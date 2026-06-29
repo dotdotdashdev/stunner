@@ -1,6 +1,7 @@
 import type { PbrMaterial } from './MaterialTypes';
 import type { MeshGeometry } from './MeshTypes';
 import type { RenderLight } from '../lights/LightTypes';
+import type { Camera } from '../../camera/Camera';
 
 export type Mat4 = Float32Array;
 
@@ -198,6 +199,61 @@ export type SceneInstancedDrawSource =
       };
     };
 
+/** Renderer-managed pixel format for a dynamic texture. */
+export type DynamicTextureFormat = 'rgba8unorm-srgb' | 'rgba8unorm' | 'rgba16float';
+
+/**
+ * Render the scene from an offline camera into a sampleable texture.
+ * Materials reference the result by its registry id through `textureIds`.
+ */
+export type DynamicRenderTargetSource = {
+  kind: 'renderTarget';
+  /** Output width in pixels (>= 1). */
+  width: number;
+  /** Output height in pixels (>= 1). */
+  height: number;
+  /** Offline camera used to render this target. */
+  camera: Camera;
+  /**
+   * Optional alternate scene to render into this target. Defaults to the
+   * scene currently submitted to the renderer.
+   *
+   * NOTE: v1 renders the main submitted scene; honoring a per-target scene
+   * is a documented future refinement. Keep the field so the API is forward-
+   * compatible.
+   */
+  scene?: RenderScene;
+  /** Linear-space clear color. Defaults to [0, 0, 0, 1]. */
+  clearColor?: [number, number, number, number];
+  /** When false the target keeps its previous contents. Defaults to true. */
+  enabled?: boolean;
+  /** Output format. Defaults to 'rgba8unorm-srgb' (display-ready). */
+  format?: DynamicTextureFormat;
+};
+
+/**
+ * Upload a CPU canvas / bitmap into a sampleable texture. Bump `version`
+ * whenever the pixels change to trigger a re-upload.
+ */
+export type DynamicCanvasSource = {
+  kind: 'canvas';
+  /** The CPU image source to upload. */
+  source: HTMLCanvasElement | OffscreenCanvas | ImageBitmap;
+  /** Monotonic counter; increment on every content change. */
+  version: number;
+  /** Output format. Defaults to 'rgba8unorm-srgb'. */
+  format?: DynamicTextureFormat;
+  /**
+   * Store premultiplied alpha so the result matches the renderer's
+   * premultiplied transparent blend. Defaults to true.
+   */
+  premultipliedAlpha?: boolean;
+  /** Flip vertically on upload. Defaults to false. */
+  flipY?: boolean;
+};
+
+export type DynamicTextureSource = DynamicRenderTargetSource | DynamicCanvasSource;
+
 export type RenderScene = {
   meshes: SceneMeshInstance[];
   instancedMeshes?: SceneInstancedMesh[];
@@ -206,6 +262,12 @@ export type RenderScene = {
    */
   textureLibrary?: Record<string, string>;
   textureArrayLibrary?: Record<string, string[]>;
+  /**
+   * Optional registry of renderer-managed dynamic textures (render-to-texture
+   * and CPU-canvas sources). Reference an entry from a material via
+   * `material.textureIds[slot] = '<id>'`, exactly like `textureLibrary` ids.
+   */
+  dynamicTextures?: Record<string, DynamicTextureSource>;
   /**
    * Optional equirectangular environment map used by reflection lookups when
    * a reflected ray escapes probe / planar reflection coverage.

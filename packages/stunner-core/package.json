@@ -1,7 +1,8 @@
 {
   "name": "@stunner/core",
-  "version": "0.2.6",
-  "private": true,
+  "version": "0.2.7",
+  "description": "High-performance cinematic WebGPU renderer for the web",
+  "license": "MIT",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -11,6 +12,12 @@
   },
   "files": [
     "src",
-    "documentation"
-  ]
+    "documentation",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dotdotdashdev/stunner.git",
+    "directory": "packages/stunner-core"
+  }
 }

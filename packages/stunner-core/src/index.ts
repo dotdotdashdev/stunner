@@ -1,4 +1,4 @@
-export const STUNNER_VERSION = '0.2.6';
+export const STUNNER_VERSION = '0.2.7';
 
 export { Camera, type CameraOptions, type CameraProjection, type CameraPhysicalAperture } from './camera/Camera';
 export { KeyboardController } from './camera/KeyboardController';
@@ -34,6 +34,10 @@ export {
   type SceneEnvironment,
   type LodChainEntry,
   type Mat4,
+  type DynamicTextureSource,
+  type DynamicRenderTargetSource,
+  type DynamicCanvasSource,
+  type DynamicTextureFormat,
   mat4Identity,
   mat4Translation,
   mat4Scale,
@@ -111,3 +115,8 @@ export {
   type RuntimeFeatureToggles,
 } from './renderer/debug/RuntimeControls';
 
+export { TextureCanvas, type TextureCanvasOptions } from './texture/TextureCanvas';
+export {
+  createDynamicTextureMaterial,
+  type DynamicTextureMaterialOptions,
+} from './texture/DynamicTextureMaterial';
