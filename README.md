@@ -13,12 +13,15 @@ This repository contains the closed-source library packages:
 
 If you are a coding agent, read `packages/stunner-core/documentation/context.md` first before making changes.
 
-## Install From GitHub
+## Install From npm
 
-Install the packages from this private repository using a Git URL and workspace-aware package manager behavior in your consumer setup.
+```bash
+npm install @stunner/core
 
-```
-npm install github:dotdotdashdev/stunner#semver:^0.2.6
+# Optional addons
+npm install @stunner/draco
+npm install @stunner/usd fflate
+npm install @stunner/react
 ```
 
 ## Notes

@@ -60,6 +60,12 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
 	- `packages/stunner-core/documentation/mesh-subdivision-and-displacement.md`
 	- `packages/stunner-core/documentation/sky-and-environment.md`
+- Dynamic textures (render-to-texture and 2D canvas drawing):
+	- `packages/stunner-core/documentation/dynamic-textures.md`
+- In-scene screens, security-camera monitors, picture-in-picture (RTT):
+	- `packages/stunner-core/documentation/dynamic-textures.md`
+- 3D text labels, Canvas 2D shapes drawn into geometry:
+	- `packages/stunner-core/documentation/dynamic-textures.md`
 - USD assets (`@stunner/usd` addon):
 	- `packages/stunner-core/documentation/usd-package.md`
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
@@ -79,6 +85,35 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/advanced/draw-sources.md`
 	- `packages/stunner-core/documentation/advanced/agent-external-particles-workflow.md`
 	- `packages/stunner-core/documentation/advanced/troubleshooting-external-integration.md`
+
+## Dynamic Textures — Quick Reference
+
+`RenderScene.dynamicTextures: Record<string, DynamicTextureSource>` — register textures managed by the renderer. Reference from any material slot via `material.textureIds[slot] = '<id>'`, identical to `textureLibrary` ids.
+
+**Source kinds** (`src/renderer/mesh/SceneTypes.ts`):
+
+| Kind | When to use | Frame cost |
+|---|---|---|
+| `'renderTarget'` | In-scene screen, security cam, PiP — renders scene from an offline `Camera` | +1 full render pass per enabled entry |
+| `'canvas'` | 2D labels, HUD overlays, dynamic signage — CPU canvas copied to GPU when `version` changes | CPU→GPU upload once per dirty frame |
+
+**Render-to-texture** — supply `{ kind: 'renderTarget', camera: Camera, width, height, enabled?, clearColor?, format? }`. Drive the camera each frame from the app update loop. Set `enabled: false` to pause at zero cost.
+
+**Canvas 2D** — use `TextureCanvas` (`src/texture/TextureCanvas.ts`):
+- `new TextureCanvas({ width, height, pixelScale? })` allocates the backing canvas.
+- `toSource()` returns a **stable** `DynamicCanvasSource` — register it once; do not replace the object.
+- `draw(fn)` runs a draw callback then calls `markDirty()` automatically.
+- `clear(color?)`, `text(value, opts)`, `roundRect(x,y,w,h,r,opts?)` — composable drawing helpers.
+- Static content uploads exactly once. Only call `markDirty()` when content actually changes.
+
+**Material factory** — `createDynamicTextureMaterial({ textureId, slots?, transparent?, emissiveIntensity? })` (`src/texture/DynamicTextureMaterial.ts`):
+- `slots: ['baseColor']` — lit surface (default).
+- `slots: ['emissive']` — fully unlit / self-luminous panel; feeds bloom if values exceed 1.
+- `slots: ['baseColor', 'emissive']` — lit and self-luminous simultaneously.
+
+**Picking** — the library provides textures only; placement and hit-testing are app-owned. Use `Camera.rayFromViewport` to unproject pointer events and intersect against geometry manually.
+
+**v1 constraints** — RTT renders the main submitted scene (the `scene` field on `DynamicRenderTargetSource` is reserved). No per-RTT post-processing config. Circular RTT references see last-frame data. No automatic mipmap generation for dynamic textures.
 
 ## Agent Operating Rules
 

@@ -1,7 +1,8 @@
 {
   "name": "@stunner/react",
-  "version": "0.2.6",
-  "private": true,
+  "version": "0.2.7",
+  "description": "React bindings and HUD component for @stunner/core",
+  "license": "MIT",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -10,13 +11,21 @@
     "./*": "./src/*"
   },
   "files": [
-    "src"
+    "src",
+    "README.md"
   ],
   "peerDependencies": {
+    "@stunner/core": "^0.2.7",
     "react": "^19.0.0"
   },
   "devDependencies": {
+    "@stunner/core": "0.2.7",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dotdotdashdev/stunner.git",
+    "directory": "packages/stunner-react"
   }
 }
