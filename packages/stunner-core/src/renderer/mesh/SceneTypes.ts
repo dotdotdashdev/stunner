@@ -360,6 +360,12 @@ export const mat4Scale = (sx: number, sy: number, sz: number): Mat4 => {
   return m;
 };
 
+export const mat4ScaleUniform = (s: number): Mat4 => {
+  const m = mat4Identity();
+  m[0] = s; m[5] = s; m[10] = s;
+  return m;
+};
+
 export const mat4RotationY = (radians: number): Mat4 => {
   const m = mat4Identity();
   const c = Math.cos(radians);
