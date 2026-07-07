@@ -57,6 +57,8 @@ type GpuMesh = {
   boundsRadius: number;
   transparent: boolean;
   transparentBlendMode: SceneBlendMode;
+  /** When true, render ignoring the depth buffer so it always draws on top. */
+  alwaysOnTop: boolean;
   castsShadows: boolean;
   receivesShadows: boolean;
   shadowBindGroup: GPUBindGroup;
@@ -460,6 +462,26 @@ struct VsOut { @builtin(position) position: vec4f, @location(0) uv: vec2f, }
   o.position = vec4f(p[vi], 0, 1);
   o.uv = p[vi] * 0.5 + vec2f(0.5);
   return o;
+}
+`;
+
+// Downsample shader used to build texture mip chains (WebGPU has no built-in
+// mipmap generation). Renders a fullscreen triangle sampling the parent level
+// with linear filtering. `uv.y` is flipped so mip texel orientation matches the
+// base level uploaded via `copyExternalImageToTexture`.
+const MIPMAP_SHADER = /* wgsl */ `
+struct VsOut { @builtin(position) position: vec4f, @location(0) uv: vec2f, }
+@vertex fn vsMain(@builtin(vertex_index) vi: u32) -> VsOut {
+  var p = array<vec2f, 3>(vec2f(-1, -3), vec2f(3, 1), vec2f(-1, 1));
+  var o: VsOut;
+  o.position = vec4f(p[vi], 0, 1);
+  o.uv = vec2f(p[vi].x * 0.5 + 0.5, 0.5 - p[vi].y * 0.5);
+  return o;
+}
+@group(0) @binding(0) var srcTex: texture_2d<f32>;
+@group(0) @binding(1) var srcSamp: sampler;
+@fragment fn fsMain(in: VsOut) -> @location(0) vec4f {
+  return textureSample(srcTex, srcSamp, in.uv);
 }
 `;
 
@@ -3131,6 +3153,8 @@ export class WebGpuPostGraph {
   private sceneInstancedRiggedTransparentPipeline: GPURenderPipeline;
   /** Lazy non-default transparent pipelines keyed by blend mode. The 'alpha' variant lives on the field above. */
   private readonly sceneTransparentPipelineExtras = new Map<SceneBlendMode, GPURenderPipeline>();
+  // Depth-test-disabled ("always on top") transparent pipelines, keyed by blend mode.
+  private readonly sceneTransparentAlwaysOnTopExtras = new Map<SceneBlendMode, GPURenderPipeline>();
   private readonly sceneInstancedTransparentPipelineExtras = new Map<SceneBlendMode, GPURenderPipeline>();
   private readonly sceneInstancedRiggedTransparentPipelineExtras = new Map<SceneBlendMode, GPURenderPipeline>();
   private readonly shadowMapPipeline: GPURenderPipeline;
@@ -3209,6 +3233,9 @@ export class WebGpuPostGraph {
   private sceneTextureArrayLibrary: Record<string, string[]> = {};
   private dynamicTextureSources: Record<string, DynamicTextureSource> = {};
   private readonly dynamicTextures = new Map<string, DynamicTextureEntry>();
+  /** Mip-generation render pipelines, cached per texture format. */
+  private readonly mipmapPipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
+  private mipmapSampler: GPUSampler | null = null;
   private sceneDirectionalLightingEnabled = true;
   private sceneDirectionalLightingIntensity = 1;
   private sceneKeyLightDirection: [number, number, number] | null = null;
@@ -4461,7 +4488,7 @@ export class WebGpuPostGraph {
         if (visibleTransparentMeshes.length > 0) {
           let currentTransparentPipeline: GPURenderPipeline | null = null;
           for (const m of visibleTransparentMeshes) {
-            const transparentPipeline = this.getSceneTransparentPipeline(m.transparentBlendMode);
+            const transparentPipeline = this.getSceneTransparentPipeline(m.transparentBlendMode, m.alwaysOnTop);
             if (currentTransparentPipeline !== transparentPipeline) {
               pass.setPipeline(transparentPipeline);
               pass.setBindGroup(0, this.getSceneFrameGroupForTransparent(transparentPipeline));
@@ -5305,6 +5332,7 @@ export class WebGpuPostGraph {
       boundsRadius: geometryBounds.radius,
       transparent: material.transparent,
       transparentBlendMode: resolveSceneBlendMode(material),
+      alwaysOnTop: material.alwaysOnTop === true,
       castsShadows: material.castsShadows,
       receivesShadows: material.receivesShadows,
       shadowBindGroup: this.createShadowMeshBindGroup(tb),
@@ -5329,8 +5357,13 @@ export class WebGpuPostGraph {
     let metallicView = this.whiteTexture.view;
     let anisotropyView = this.whiteTexture.view;
     let emissiveView = this.whiteTexture.view;
-    const applyBindGroup = (): void => {
-      if (this.disposed || !this.gpuMeshCache.has(inst)) { return; }
+    // `allowUncached` is set for the synchronous initial application (dynamic
+    // textures / defaults), where `inst` is not yet in `gpuMeshCache` because
+    // the caller inserts it only after `uploadMesh` returns. Async URL-load
+    // callbacks leave it false so they never touch an evicted/destroyed mesh.
+    const applyBindGroup = (allowUncached = false): void => {
+      if (this.disposed) { return; }
+      if (!allowUncached && !this.gpuMeshCache.has(inst)) { return; }
       gpuMesh.baseColorView = baseColorView;
       gpuMesh.normalView = normalView;
       gpuMesh.ormView = ormView;
@@ -5392,7 +5425,7 @@ export class WebGpuPostGraph {
     if (dynAniso) { anisotropyView = dynAniso; hasDynamic = true; }
     const dynEmissive = this.resolveMaterialDynamicView(material, 'emissive');
     if (dynEmissive) { emissiveView = dynEmissive; hasDynamic = true; }
-    if (hasDynamic) { applyBindGroup(); }
+    if (hasDynamic) { applyBindGroup(true); }
 
     if (baseColorTextureUrl && !dynBase) {
       void this.loadTextureFromUrl(baseColorTextureUrl, 'rgba8unorm-srgb')
@@ -5561,6 +5594,7 @@ export class WebGpuPostGraph {
     gpuMesh.worldTransform.set(world);
     gpuMesh.transparent = inst.material.transparent;
     gpuMesh.transparentBlendMode = resolveSceneBlendMode(inst.material);
+    gpuMesh.alwaysOnTop = inst.material.alwaysOnTop === true;
     gpuMesh.castsShadows = inst.material.castsShadows;
     gpuMesh.receivesShadows = inst.material.receivesShadows;
   }
@@ -7132,6 +7166,60 @@ export class WebGpuPostGraph {
     return pending;
   }
 
+  /**
+   * Generate a mip chain for `texture` by successively downsampling each level
+   * into the next with a linear-filtered fullscreen blit. `texture` must have
+   * been created with `RENDER_ATTACHMENT | TEXTURE_BINDING` usage and the full
+   * `mipLevelCount`.
+   */
+  private generateMipmaps(
+    texture: GPUTexture,
+    mipLevelCount: number,
+    format: GPUTextureFormat,
+  ): void {
+    let pipeline = this.mipmapPipelines.get(format);
+    if (!pipeline) {
+      const mod = this.device.createShaderModule({ code: MIPMAP_SHADER });
+      pipeline = this.device.createRenderPipeline({
+        layout: 'auto',
+        vertex: { module: mod, entryPoint: 'vsMain' },
+        fragment: { module: mod, entryPoint: 'fsMain', targets: [{ format }] },
+        primitive: { topology: 'triangle-list' },
+      });
+      this.mipmapPipelines.set(format, pipeline);
+    }
+    if (!this.mipmapSampler) {
+      this.mipmapSampler = this.device.createSampler({
+        magFilter: 'linear',
+        minFilter: 'linear',
+        mipmapFilter: 'linear',
+        addressModeU: 'clamp-to-edge',
+        addressModeV: 'clamp-to-edge',
+      });
+    }
+
+    const encoder = this.device.createCommandEncoder();
+    for (let level = 1; level < mipLevelCount; level += 1) {
+      const srcView = texture.createView({ baseMipLevel: level - 1, mipLevelCount: 1 });
+      const dstView = texture.createView({ baseMipLevel: level, mipLevelCount: 1 });
+      const bindGroup = this.device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: srcView },
+          { binding: 1, resource: this.mipmapSampler },
+        ],
+      });
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [{ view: dstView, loadOp: 'clear', storeOp: 'store', clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
+      });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, bindGroup);
+      pass.draw(3);
+      pass.end();
+    }
+    this.device.queue.submit([encoder.finish()]);
+  }
+
   private loadTextureFromUrl(url: string, format: GPUTextureFormat): Promise<LoadedTexture> {
     const cacheKey = `${format}|${url}`;
     const cached = this.textureCache.get(cacheKey);
@@ -7148,9 +7236,13 @@ export class WebGpuPostGraph {
       const rawImage = await createImageBitmap(blob);
       const cap = this.lodConfig.enabled ? this.lodConfig.maxTextureSize : 0;
       const image = await downsampleImageBitmap(rawImage, cap);
+      // Full mip chain so minified textures (e.g. distant/curved surfaces) are
+      // trilinear/anisotropically filtered instead of aliasing (moiré noise).
+      const mipLevelCount = 1 + Math.floor(Math.log2(Math.max(image.width, image.height)));
       const texture = this.device.createTexture({
         size: { width: image.width, height: image.height, depthOrArrayLayers: 1 },
         format,
+        mipLevelCount,
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
       });
       this.device.queue.copyExternalImageToTexture(
@@ -7158,6 +7250,9 @@ export class WebGpuPostGraph {
         { texture },
         { width: image.width, height: image.height, depthOrArrayLayers: 1 },
       );
+      if (mipLevelCount > 1) {
+        this.generateMipmaps(texture, mipLevelCount, format);
+      }
       image.close();
       return {
         texture,
@@ -7675,7 +7770,15 @@ export class WebGpuPostGraph {
     return group;
   }
 
-  private getSceneTransparentPipeline(blendMode: SceneBlendMode): GPURenderPipeline {
+  private getSceneTransparentPipeline(blendMode: SceneBlendMode, alwaysOnTop = false): GPURenderPipeline {
+    if (alwaysOnTop) {
+      let pipeline = this.sceneTransparentAlwaysOnTopExtras.get(blendMode);
+      if (!pipeline) {
+        pipeline = this.createScenePipeline(true, blendMode, true);
+        this.sceneTransparentAlwaysOnTopExtras.set(blendMode, pipeline);
+      }
+      return pipeline;
+    }
     if (blendMode === 'alpha') return this.sceneTransparentPipeline;
     let pipeline = this.sceneTransparentPipelineExtras.get(blendMode);
     if (!pipeline) {
@@ -7749,7 +7852,7 @@ export class WebGpuPostGraph {
     }
   }
 
-  private createScenePipeline(transparent: boolean, blendMode: SceneBlendMode = 'alpha'): GPURenderPipeline {
+  private createScenePipeline(transparent: boolean, blendMode: SceneBlendMode = 'alpha', alwaysOnTop = false): GPURenderPipeline {
     const mod = this.device.createShaderModule({ code: this.resolveShaderCode('scene', SCENE_SHADER) });
     return this.device.createRenderPipeline({
       layout: 'auto',
@@ -7821,8 +7924,8 @@ export class WebGpuPostGraph {
       },
       depthStencil: {
         format: 'depth24plus',
-        depthWriteEnabled: !transparent,
-        depthCompare: 'less',
+        depthWriteEnabled: !transparent && !alwaysOnTop,
+        depthCompare: alwaysOnTop ? 'always' : 'less',
       },
       multisample: { count: 1 },
       // Keep meshes visible across mixed winding conventions while scene data stabilizes.
