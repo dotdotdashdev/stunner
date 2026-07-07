@@ -779,7 +779,7 @@ fn sampleEnvironment(rayDir: vec3f, origin: vec3f, keyDir: vec3f, sunStrength: f
   let hardDisk = step(pow(0.5, 1.0 / sunExponent), sunCos);
   let softDisk = pow(sunCos, sunExponent);
   let edgeSoftness = clamp(frame.keyLightSourceEdgeSoftness, 0.0, 1.0);
-  let sunAmount = mix(hardDisk, softDisk, edgeSoftness);
+  let sunAmount = mix(hardDisk, softDisk, edgeSoftness) * step(0.5, frame.keyLightSourceVisible);
   env = env + vec3f(1.2, 1.05, 0.9) * sunAmount * 1.3 * max(0.0, sunStrength);
 
   if (frame.fogEnabled > 0.5) {
@@ -1492,7 +1492,7 @@ fn sampleEnvironment(rayDir: vec3f, origin: vec3f, keyDir: vec3f, sunStrength: f
   let hardDisk = step(pow(0.5, 1.0 / sunExponent), sunCos);
   let softDisk = pow(sunCos, sunExponent);
   let edgeSoftness = clamp(frame.keyLightSourceEdgeSoftness, 0.0, 1.0);
-  let sunAmount = mix(hardDisk, softDisk, edgeSoftness);
+  let sunAmount = mix(hardDisk, softDisk, edgeSoftness) * step(0.5, frame.keyLightSourceVisible);
   env = env + vec3f(1.2, 1.05, 0.9) * sunAmount * 1.3 * max(0.0, sunStrength);
 
   if (frame.fogEnabled > 0.5) {
