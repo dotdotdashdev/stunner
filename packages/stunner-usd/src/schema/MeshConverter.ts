@@ -16,7 +16,7 @@
 
 import type { ComposedPrim, ComposedProperty } from '../compose/PrimIndex';
 import type { Stage } from '../Stage';
-import type { MeshGeometry } from '@stunner/core';
+import type { MeshGeometry } from '@dotdotdash/stunner-core';
 import {
   asFloat32Array,
   asNumber,

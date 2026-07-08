@@ -1,8 +1,8 @@
-# `@stunner/usd` — USD/USDZ Loader
+# `@dotdotdash/stunner-usd` — USD/USDZ Loader
 
 Optional addon package that loads Pixar Universal Scene Description assets
 (`.usda`, `.usdc`, `.usdz`) into Stunner's `RenderScene` shape. Sits alongside
-`@stunner/draco` as a peer addon: opt-in, never imported by `@stunner/core`,
+`@dotdotdash/stunner-draco` as a peer addon: opt-in, never imported by `@dotdotdash/stunner-core`,
 and free of three.js or any other 3D dependency.
 
 - Source: `stunner/packages/stunner-usd/src/`
@@ -12,9 +12,9 @@ and free of three.js or any other 3D dependency.
 
 ## Package Boundaries
 
-- Depends only on `@stunner/core` (types) and `fflate` (peer, used by USDZ
+- Depends only on `@dotdotdash/stunner-core` (types) and `fflate` (peer, used by USDZ
   unpacking and gzip-compressed `.usdc`).
-- Does not import from `@stunner/react`, `@stunner/draco`, or any 3D engine.
+- Does not import from `@dotdotdash/stunner-react`, `@dotdotdash/stunner-draco`, or any 3D engine.
 - Emits `RenderScene`, `Camera`, and a typed `SkelData[]` — same shapes the
   glTF loader produces — so consumers never need USD-specific types.
 - All non-fatal issues encountered during composition or scene translation are
@@ -31,7 +31,7 @@ import {
   AssetResolver,
   type UsdLoadResult,
   type LoadUsdSceneOptions,
-} from '@stunner/usd';
+} from '@dotdotdash/stunner-usd';
 
 const result = await loadUsdSceneFromUrl('/models/foo/foo.usdz');
 // result.scene       — RenderScene (meshes, lights, textureLibrary, env, …)

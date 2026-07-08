@@ -16,8 +16,8 @@ import {
   type ReflectionsConfig,
   type ShadowConfig,
   type VisibilityConfig,
-} from '@stunner/core/renderer/config/RendererConfig';
-import { DEBUG_VIEWS, type DebugView } from '@stunner/core/renderer/debug/RuntimeControls';
+} from '@dotdotdash/stunner-core/renderer/config/RendererConfig';
+import { DEBUG_VIEWS, type DebugView } from '@dotdotdash/stunner-core/renderer/debug/RuntimeControls';
 
 export type SliderBounds = {
   min: number;
@@ -34,11 +34,18 @@ export type CameraSettings = {
    */
   fovDegrees?: number;
   /**
-   * Per-frame easing factor used by the camera when chasing the target
-   * pose. `1` = snap; `0.333` (default) reaches a third of the gap each
-   * 1/60 s. Optional for back-compat.
+   * Per-frame easing factor used by the camera's location when chasing
+   * the target pose. `1` = snap; `0.333` (default) reaches a third of the
+   * gap each 1/60 s. Optional for back-compat.
    */
-  interpolationSpeed?: number;
+  positionInterpolationSpeed?: number;
+  /**
+   * Per-frame easing factor used by the camera's rotation + vertical FOV
+   * (its "facing" state) when chasing the target pose. Same semantics as
+   * `positionInterpolationSpeed`, tracked independently. Optional for
+   * back-compat.
+   */
+  forwardInterpolationSpeed?: number;
   /**
    * When `true`, the host should bypass camera interpolation and snap the
    * displayed pose to the target after applying these values. Used by the
@@ -187,7 +194,8 @@ export const createDefaultSettingsPayload = (): Required<SettingsPayload> => {
       position: [0, 0, 0],
       forward: [0, 0, -1],
       fovDegrees: 60,
-      interpolationSpeed: 0.333,
+      positionInterpolationSpeed: 0.333,
+      forwardInterpolationSpeed: 0.333,
     },
   };
 };

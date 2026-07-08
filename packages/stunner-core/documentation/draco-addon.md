@@ -1,4 +1,4 @@
-# Draco Add-on (`@stunner/draco`)
+# Draco Add-on (`@dotdotdash/stunner-draco`)
 
 Agent target: load Draco-compressed assets (GLB or JSON glTF with external Draco buffers) into standard Stunner `SceneMeshInstance[]` output via an optional add-on package.
 
@@ -16,7 +16,7 @@ Agent target: load Draco-compressed assets (GLB or JSON glTF with external Draco
 
 Core loader currently rejects `KHR_draco_mesh_compression` payloads directly.
 
-`@stunner/draco` is an optional adapter that:
+`@dotdotdash/stunner-draco` is an optional adapter that:
 
 1. decodes Draco-compressed GLB data or URL-resolved JSON glTF assets,
 2. strips Draco extension requirements from serialized output,
@@ -41,7 +41,7 @@ This keeps core runtime lean while enabling Draco support when needed.
 ## Usage example
 
 ```ts
-import { loadDracoGltfSceneFromUrl } from '@stunner/draco';
+import { loadDracoGltfSceneFromUrl } from '@dotdotdash/stunner-draco';
 
 const result = await loadDracoGltfSceneFromUrl('/models/draco-scene.glb');
 

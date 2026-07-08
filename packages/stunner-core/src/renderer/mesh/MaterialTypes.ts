@@ -76,6 +76,13 @@ export type PbrMaterial = {
   /** Render back-faces in addition to front-faces. */
   twoSided: boolean;
   /**
+   * When true the surface ignores the depth buffer (depth test `always`, no
+   * depth writes) so it always renders on top of previously-drawn scene
+   * geometry. Intended for in-world HUDs / overlays. Only honored on
+   * transparent, non-instanced scene meshes today.
+   */
+  alwaysOnTop?: boolean;
+  /**
    * When true the fragment is blended using premultiplied-alpha.
    * baseColor.a drives opacity; 1 = fully opaque.
    */

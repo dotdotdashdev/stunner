@@ -1,7 +1,7 @@
 // Top-level USD loader API. Convenience wrappers around `openStage` +
 // `buildRenderScene` for the demo (and other consumers).
 
-import type { Camera, RenderScene } from '@stunner/core';
+import type { Camera, RenderScene } from '@dotdotdash/stunner-core';
 import { openStage, type StageOpenOptions, type Stage } from './Stage';
 import {
   buildRenderScene,

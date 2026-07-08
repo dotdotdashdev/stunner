@@ -29,7 +29,7 @@ from `PbrMaterial` and the deferred-PBR draw path:
 ## Public surface
 
 ```ts
-import { FluidSurface, createDefaultFluidMaterial } from '@stunner/core';
+import { FluidSurface, createDefaultFluidMaterial } from '@dotdotdash/stunner-core';
 
 const fluid = new FluidSurface({
   size: 160,                         // tile size in world units (XZ)
@@ -56,6 +56,10 @@ engineOptions.webGpuStages = [
   ...fluid.stages,           // injects: 'fluid-fft' (pre-scene),
                              //          'fluid-shading' (pre-post)
 ];
+
+// Supply the stage list before the engine starts. The current runtime takes
+// the stage array from RendererEngineOptions during initialization, so
+// changing it later will not retroactively inject additional stages.
 
 // Cheap mutation — does not require re-baking the spectrum unless wind
 // changes; amplitude is a post-FFT gain, foam/SSS live in the material.
@@ -211,7 +215,8 @@ Defined in `FluidTypes.ts`. All linear-space.
   `renderBindGroupLayout`, the bind-group entries in the render stage's
   `execute()`, and the WGSL `@group(0) @binding(N)` declarations.
 - Do not register FluidSurface meshes in `scene.meshes`. FluidSurface owns its own
-  draw via `pre-post` injection.
+  draw via `pre-post` injection and uses a separate `sceneCopy` / `sceneDepth`
+  resource path rather than the standard scene-mesh draw path.
 - Preserve the rule: **no backticks inside WGSL string templates**, even
   in comments — the host JS string is itself a template literal and a
   stray backtick will close it. Failures from the `skip-stage` policy

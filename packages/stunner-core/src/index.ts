@@ -1,4 +1,5 @@
-export const STUNNER_VERSION = '0.2.7';
+
+export const STUNNER_VERSION = '0.3.0';
 
 export { Camera, type CameraOptions, type CameraProjection, type CameraPhysicalAperture } from './camera/Camera';
 export { KeyboardController } from './camera/KeyboardController';
@@ -7,8 +8,6 @@ export { TouchController } from './camera/TouchController';
 export { TimelineController, type TimelineKeyframe, type TimelineControllerOptions, type CameraPose, type TimelineInterpolation } from './camera/TimelineController';
 export { DollyController, type DollyControllerOptions } from './camera/DollyController';
 
-// Mesh / material / light / scene types — public surface used by addon
-// packages such as @stunner/usd to assemble scenes.
 export {
   type MeshGeometry,
   type VertexAttribute,
@@ -33,17 +32,41 @@ export {
   type SceneNode,
   type SceneEnvironment,
   type LodChainEntry,
-  type Mat4,
   type DynamicTextureSource,
   type DynamicRenderTargetSource,
   type DynamicCanvasSource,
   type DynamicTextureFormat,
+} from './renderer/mesh/SceneTypes';
+export {
+  clamp01,
+  hash,
+  lerp,
+} from './math/Math';
+export {
   mat4Identity,
   mat4Translation,
   mat4Scale,
   mat4RotationY,
   mat4RotationX,
-} from './renderer/mesh/SceneTypes';
+  mat4RotationZ,
+  mat4Multiply,
+  multiplyMat4,
+  rotateVec3ByMat4,
+  transformPointMat4,
+  type Mat4,
+} from './math/Matrix';
+export {
+  normalize,
+  dot,
+  cross, 
+  scale,
+  add,
+  subtract,
+  type Vec3,
+} from './math/Vector';
+export {
+  type Ray3,
+} from './math/Ray';
 export {
   selectLod,
   computeFadeAlpha,

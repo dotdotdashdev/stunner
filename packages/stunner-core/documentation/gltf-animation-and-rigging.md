@@ -42,5 +42,5 @@ Agent target: load animated/rigged glTF assets, drive playback, and support runt
 ## Asset notes
 
 - Core loaders explicitly reject Draco assets and emit guidance.
-- Optional add-on package `@stunner/draco` provides Draco GLB decode + handoff into core loader APIs.
+- Optional add-on package `@dotdotdash/stunner-draco` provides Draco GLB decode + handoff into core loader APIs.
 - See: `packages/stunner-core/documentation/draco-addon.md`.

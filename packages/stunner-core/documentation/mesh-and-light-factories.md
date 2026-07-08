@@ -15,6 +15,7 @@ Related topic docs:
 
 - `packages/stunner-core/documentation/sky-and-environment.md`
 - `packages/stunner-core/documentation/mesh-subdivision-and-displacement.md`
+- `packages/stunner-core/documentation/math-library.md`
 
 ## MeshFactory overview
 
@@ -74,7 +75,7 @@ Cylinder-specific behaviors:
 
 ## Sky-sphere factory
 
-`createSkySphere(options)` (from `@stunner/core/sky` or `@stunner/core`) returns a `SceneMeshInstance` for a giant inverted UV-sphere with an emissive equirectangular panorama material. Use it to attach a textured sky to `scene.meshes` alongside (or instead of) the renderer's procedural sky. Full options surface is documented in `sky-and-environment.md`.
+`createSkySphere(options)` (from `@dotdotdash/stunner-core/sky` or `@dotdotdash/stunner-core`) returns a `SceneMeshInstance` for a giant inverted UV-sphere with an emissive equirectangular panorama material. Use it to attach a textured sky to `scene.meshes` alongside (or instead of) the renderer's procedural sky. Full options surface is documented in `sky-and-environment.md`.
 
 ## CPU-side displacement
 
@@ -88,9 +89,9 @@ Cylinder-specific behaviors:
 4. Push into `scene.meshes` or `scene.instancedMeshes`.
 
 ```ts
-import { createSphere } from '@stunner/core/renderer/mesh/MeshFactory';
-import { createDefaultMaterial } from '@stunner/core/renderer/mesh/MaterialTypes';
-import { mat4Translation, type RenderScene } from '@stunner/core/renderer/mesh/SceneTypes';
+import { createSphere } from '@dotdotdash/stunner-core/renderer/mesh/MeshFactory';
+import { createDefaultMaterial } from '@dotdotdash/stunner-core/renderer/mesh/MaterialTypes';
+import { mat4Translation, type RenderScene } from '@dotdotdash/stunner-core/renderer/mesh/SceneTypes';
 
 const mesh = {
   geometry: createSphere({ radius: 1.2, widthSegments: 48, heightSegments: 24 }),
@@ -151,7 +152,7 @@ Use this for:
 ## LightFactory usage pattern
 
 ```ts
-import { createExampleLights } from '@stunner/core/renderer/lights/LightFactory';
+import { createExampleLights } from '@dotdotdash/stunner-core/renderer/lights/LightFactory';
 
 const lights = createExampleLights(rendererConfig);
 
@@ -166,8 +167,8 @@ applyScene({
 Use `createExampleLights` for quick defaults, then switch to explicit `RenderLight[]` definitions for deterministic authored scenes.
 
 ```ts
-import { createBox } from '@stunner/core/renderer/mesh/MeshFactory';
-import { createDefaultMaterial } from '@stunner/core/renderer/mesh/MaterialTypes';
+import { createBox } from '@dotdotdash/stunner-core/renderer/mesh/MeshFactory';
+import { createDefaultMaterial } from '@dotdotdash/stunner-core/renderer/mesh/MaterialTypes';
 
 const mesh = {
   geometry: createBox({ width: 1, height: 1, depth: 1 }),

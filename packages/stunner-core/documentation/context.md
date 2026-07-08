@@ -60,13 +60,14 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
 	- `packages/stunner-core/documentation/mesh-subdivision-and-displacement.md`
 	- `packages/stunner-core/documentation/sky-and-environment.md`
+	- `packages/stunner-core/documentation/math-library.md`
 - Dynamic textures (render-to-texture and 2D canvas drawing):
 	- `packages/stunner-core/documentation/dynamic-textures.md`
 - In-scene screens, security-camera monitors, picture-in-picture (RTT):
 	- `packages/stunner-core/documentation/dynamic-textures.md`
 - 3D text labels, Canvas 2D shapes drawn into geometry:
 	- `packages/stunner-core/documentation/dynamic-textures.md`
-- USD assets (`@stunner/usd` addon):
+- USD assets (`@dotdotdash/stunner-usd` addon):
 	- `packages/stunner-core/documentation/usd-package.md`
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
 	- `packages/stunner-core/documentation/light-buffers.md`

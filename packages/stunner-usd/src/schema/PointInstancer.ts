@@ -8,7 +8,7 @@
 
 import type { Stage } from '../Stage';
 import type { ComposedPrim } from '../compose/PrimIndex';
-import type { Mat4 as CoreMat4 } from '@stunner/core';
+import type { Mat4 as CoreMat4 } from '@dotdotdash/stunner-core';
 import { asFloat32Array, asUint32Array, getAttr } from './Values';
 
 const identity4 = (): CoreMat4 => {

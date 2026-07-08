@@ -40,16 +40,20 @@ Agent target: use these classes to drive camera pose in `CanvasStage` and to pla
 
   To bypass interpolation entirely (scene reload, teleport, settings
   import that should snap), call `snapToTarget()`. Configure with
-  `setInterpolationSpeed(speed)` / `getInterpolationSpeed()`; valid
-  range `0.001 … 1`, where `1` snaps instantly and the default
-  `0.333` (`DEFAULT_CAMERA_INTERPOLATION_SPEED`) reaches a third of
+  `setPositionInterpolationSpeed(speed)` / `getPositionInterpolationSpeed()`
+  (location) and `setForwardInterpolationSpeed(speed)` /
+  `getForwardInterpolationSpeed()` (rotation + vertical FOV) — tracked
+  independently so, e.g., position can snap while the look direction still
+  eases. Valid range for both: `0.001 … 1`, where `1` snaps instantly and the
+  default `0.333` (`DEFAULT_CAMERA_INTERPOLATION_SPEED`) reaches a third of
   the remaining gap each 1/60 s.
 
 `CameraOptions` / `CameraProjection`:
 
 - `projection?: CameraProjection` — `'perspective' | 'orthographic'`. Defaults to `'perspective'`.
 - `orthoHeight?: number` — vertical view extent in world units when `projection === 'orthographic'`.
-- `interpolationSpeed?: number` — per-frame easing factor in `[0.001, 1]`. Defaults to `0.333`.
+- `positionInterpolationSpeed?: number` — per-frame easing factor for location, in `[0.001, 1]`. Defaults to `0.333`.
+- `forwardInterpolationSpeed?: number` — per-frame easing factor for rotation + vertical FOV, in `[0.001, 1]`. Defaults to `0.333`.
 - `physicalAperture?: CameraPhysicalAperture` — optional film-camera metadata consulted by post stages (depth-of-field, exposure):
   - `focalLengthMm?`
   - `sensorWidthMm?`

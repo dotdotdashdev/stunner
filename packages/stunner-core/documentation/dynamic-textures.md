@@ -35,8 +35,8 @@ Render the scene from an alternate `Camera` into a sampleable GPU texture.
 Typical uses: security-camera monitors, in-scene screens, picture-in-picture.
 
 ```ts
-import { Camera } from '@stunner/core';
-import type { RenderScene, DynamicRenderTargetSource } from '@stunner/core';
+import { Camera } from '@dotdotdash/stunner-core';
+import type { RenderScene, DynamicRenderTargetSource } from '@dotdotdash/stunner-core';
 
 const monitorCam = new Camera();
 monitorCam.setLocation([5, 2, -3]);
@@ -86,11 +86,16 @@ Upload the contents of a CPU canvas to a GPU texture whenever `version` changes.
 `TextureCanvas` is a convenience wrapper that manages a 2D canvas, scales it
 for high-DPI rendering, and exposes ergonomic drawing helpers.
 
+The wrapper prefers an `HTMLCanvasElement` when `document` exists and falls back
+to `OffscreenCanvas` otherwise. This matches the current implementation's
+browser-side preference for a standard 2D canvas, which is important because
+some iOS Safari 2D backends are known to misbehave for one-shot pixel reads.
+
 ```ts
-import { TextureCanvas, createDynamicTextureMaterial } from '@stunner/core';
-import type { RenderScene } from '@stunner/core';
-import { createPlane } from '@stunner/core/renderer/mesh/MeshFactory';
-import { mat4Translation } from '@stunner/core';
+import { TextureCanvas, createDynamicTextureMaterial } from '@dotdotdash/stunner-core';
+import type { RenderScene } from '@dotdotdash/stunner-core';
+import { createPlane } from '@dotdotdash/stunner-core/renderer/mesh/MeshFactory';
+import { mat4Translation } from '@dotdotdash/stunner-core';
 
 const label = new TextureCanvas({ width: 512, height: 256, pixelScale: 2 });
 
@@ -190,7 +195,7 @@ scene.dynamicTextures!.myTex = { ...scene.dynamicTextures!.myTex, version };
 ## `createDynamicTextureMaterial()` — material helper
 
 ```ts
-import { createDynamicTextureMaterial } from '@stunner/core';
+import { createDynamicTextureMaterial } from '@dotdotdash/stunner-core';
 
 const mat = createDynamicTextureMaterial({
   textureId: 'myCanvas',       // id in RenderScene.dynamicTextures

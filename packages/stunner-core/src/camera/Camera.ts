@@ -1,8 +1,6 @@
-export type Vec3 = [number, number, number];
-export type Ray3 = {
-  origin: Vec3;
-  direction: Vec3;
-};
+import type { Ray3 } from '../math/Ray';
+import { add, cross, dot, normalize, scale, subtract, type Vec3 } from '../math/Vector';
+import { multiplyMat4, transformPointMat4 } from '../math/Matrix';
 
 /**
  * Optional physical-camera metadata. Stunner's existing image pipeline does
@@ -35,13 +33,19 @@ export type CameraOptions = {
   orthoHeight?: number;
   physicalAperture?: CameraPhysicalAperture;
   /**
-   * Per-frame easing factor used when the displayed location / rotation /
-   * vertical FOV chase their target values. `1` snaps instantly; `0.333`
-   * (the default) reaches ~33% of the remaining gap each 1/60 s using the
-   * frame-rate-independent formula `\u03b1 = 1 - (1 - speed)^(dt * 60)`.
-   * Allowed range: `0.001 \u2026 1`.
+   * Per-frame easing factor used when the displayed location chases its
+   * target value. `1` snaps instantly; `0.333` (the default) reaches ~33% of
+   * the remaining gap each 1/60 s using the frame-rate-independent formula
+   * `\u03b1 = 1 - (1 - speed)^(dt * 60)`. Allowed range: `0.001 \u2026 1`.
    */
-  interpolationSpeed?: number;
+  positionInterpolationSpeed?: number;
+  /**
+   * Per-frame easing factor used when the displayed rotation and vertical
+   * FOV (the camera's "facing" state) chase their target values. Same
+   * formula and range as `positionInterpolationSpeed`, tracked independently
+   * so a camera can, e.g., snap its position while easing its look direction.
+   */
+  forwardInterpolationSpeed?: number;
 };
 
 /** Default per-frame interpolation factor (1 = snap, 0.001 = very slow). */
@@ -63,62 +67,6 @@ const clampMagnitude = (value: number): number => {
     return 0;
   }
   return value;
-};
-
-const normalize = (value: Vec3): Vec3 => {
-  const length = Math.hypot(value[0], value[1], value[2]);
-  if (length < EPSILON) {
-    return [0, 0, 0];
-  }
-  return [value[0] / length, value[1] / length, value[2] / length];
-};
-
-const dot = (a: Vec3, b: Vec3): number => {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-};
-
-const cross = (a: Vec3, b: Vec3): Vec3 => {
-  return [
-    a[1] * b[2] - a[2] * b[1],
-    a[2] * b[0] - a[0] * b[2],
-    a[0] * b[1] - a[1] * b[0],
-  ];
-};
-
-const scale = (v: Vec3, s: number): Vec3 => {
-  return [v[0] * s, v[1] * s, v[2] * s];
-};
-
-const add = (a: Vec3, b: Vec3): Vec3 => {
-  return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-};
-
-const subtract = (a: Vec3, b: Vec3): Vec3 => {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-};
-
-const multiplyMat4 = (out: Float32Array, a: Float32Array, b: Float32Array): void => {
-  for (let column = 0; column < 4; column += 1) {
-    for (let row = 0; row < 4; row += 1) {
-      out[column * 4 + row] =
-        a[0 * 4 + row] * b[column * 4 + 0] +
-        a[1 * 4 + row] * b[column * 4 + 1] +
-        a[2 * 4 + row] * b[column * 4 + 2] +
-        a[3 * 4 + row] * b[column * 4 + 3];
-    }
-  }
-};
-
-const transformPointMat4 = (matrix: Float32Array, point: Vec3): [number, number, number, number] => {
-  const x = point[0];
-  const y = point[1];
-  const z = point[2];
-  return [
-    matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12],
-    matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13],
-    matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14],
-    matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15],
-  ];
 };
 
 const setPerspectiveWebGpu = (
@@ -179,13 +127,15 @@ export class Camera {
 
   // Displayed values: what the view / projection matrices actually use.
   // Each frame they ease toward the target according to
-  // `interpolationSpeed`. Equal to target on construction so first-frame
+  // `positionInterpolationSpeed` (location) or `forwardInterpolationSpeed`
+  // (rotation + FOV). Equal to target on construction so first-frame
   // matrices are exact.
   private displayLocation: Vec3;
   private displayRotationEuler: Vec3;
   private displayFovYRadians: number;
 
-  private interpolationSpeed: number;
+  private positionInterpolationSpeed: number;
+  private forwardInterpolationSpeed: number;
   private lastAdvanceMs: number | null = null;
   // When true, interpolation is being advanced by an external driver
   // (typically the renderer at the top of each frame using the rAF
@@ -222,8 +172,11 @@ export class Camera {
       this.rotationEuler[2],
     ];
     this.displayFovYRadians = this.fovYRadians;
-    this.interpolationSpeed = clampInterpolationSpeed(
-      options.interpolationSpeed ?? DEFAULT_CAMERA_INTERPOLATION_SPEED,
+    this.positionInterpolationSpeed = clampInterpolationSpeed(
+      options.positionInterpolationSpeed ?? DEFAULT_CAMERA_INTERPOLATION_SPEED,
+    );
+    this.forwardInterpolationSpeed = clampInterpolationSpeed(
+      options.forwardInterpolationSpeed ?? DEFAULT_CAMERA_INTERPOLATION_SPEED,
     );
 
     this.aspectRatio = options.aspectRatio ?? 1;
@@ -238,16 +191,16 @@ export class Camera {
 
   setLocation(location: Vec3): void {
     this.location = [location[0], location[1], location[2]];
-    if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
-      this.snapDisplayToTarget();
+    if (this.positionInterpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+      this.snapDisplayLocationToTarget();
     }
     this.markViewDirty();
   }
 
   setRotationEuler(rotationEuler: Vec3): void {
     this.rotationEuler = [rotationEuler[0], rotationEuler[1], rotationEuler[2]];
-    if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
-      this.snapDisplayToTarget();
+    if (this.forwardInterpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+      this.snapDisplayForwardToTarget();
     }
     this.markViewDirty();
   }
@@ -257,8 +210,8 @@ export class Camera {
       throw new Error('Camera fovYRadians must be finite and between 0 and PI radians.');
     }
     this.fovYRadians = fovYRadians;
-    if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
-      this.snapDisplayToTarget();
+    if (this.forwardInterpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+      this.snapDisplayForwardToTarget();
     }
     this.markProjectionDirty();
   }
@@ -298,33 +251,50 @@ export class Camera {
     const right = normalize(cross(forward, up));
     if (Math.hypot(right[0], right[1], right[2]) < EPSILON) {
       this.rotationEuler = [pitch, yaw, roll];
-      if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
-        this.snapDisplayToTarget();
+      if (this.forwardInterpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+        this.snapDisplayForwardToTarget();
       }
       this.markViewDirty();
       return;
     }
 
     this.rotationEuler = [pitch, yaw, roll];
-    if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
-      this.snapDisplayToTarget();
+    if (this.forwardInterpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+      this.snapDisplayForwardToTarget();
     }
     this.markViewDirty();
   }
 
   /**
-   * Per-frame interpolation factor. `1` snaps; the default `0.333` reaches
-   * about a third of the remaining distance each 1/60 s.
+   * Per-frame interpolation factor for the camera's location. `1` snaps;
+   * the default `0.333` reaches about a third of the remaining distance
+   * each 1/60 s.
    */
-  setInterpolationSpeed(speed: number): void {
-    this.interpolationSpeed = clampInterpolationSpeed(speed);
-    if (this.interpolationSpeed >= MAX_INTERPOLATION_SPEED) {
-      this.snapDisplayToTarget();
+  setPositionInterpolationSpeed(speed: number): void {
+    this.positionInterpolationSpeed = clampInterpolationSpeed(speed);
+    if (this.positionInterpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+      this.snapDisplayLocationToTarget();
     }
   }
 
-  getInterpolationSpeed(): number {
-    return this.interpolationSpeed;
+  getPositionInterpolationSpeed(): number {
+    return this.positionInterpolationSpeed;
+  }
+
+  /**
+   * Per-frame interpolation factor for the camera's rotation and vertical
+   * FOV (its "facing" state). Same semantics as
+   * `setPositionInterpolationSpeed`, tracked independently.
+   */
+  setForwardInterpolationSpeed(speed: number): void {
+    this.forwardInterpolationSpeed = clampInterpolationSpeed(speed);
+    if (this.forwardInterpolationSpeed >= MAX_INTERPOLATION_SPEED) {
+      this.snapDisplayForwardToTarget();
+    }
+  }
+
+  getForwardInterpolationSpeed(): number {
+    return this.forwardInterpolationSpeed;
   }
 
   /**
@@ -600,7 +570,18 @@ export class Camera {
   }
 
   private snapDisplayToTarget(): void {
+    this.snapDisplayLocationToTarget();
+    this.snapDisplayForwardToTarget();
+  }
+
+  private snapDisplayLocationToTarget(): void {
     this.displayLocation = [this.location[0], this.location[1], this.location[2]];
+    this.lastAdvanceMs = null;
+    this.viewDirty = true;
+    this.viewProjectionDirty = true;
+  }
+
+  private snapDisplayForwardToTarget(): void {
     this.displayRotationEuler = [
       this.rotationEuler[0],
       this.rotationEuler[1],
@@ -650,17 +631,23 @@ export class Camera {
 
   private applyInterpolationStep(dt: number): void {
     // Frame-rate-independent exponential easing: at the reference 60 Hz
-    // each frame moves `interpolationSpeed` of the remaining gap; longer
-    // dt naturally accumulates more easing through the power.
-    const alpha =
-      this.interpolationSpeed >= MAX_INTERPOLATION_SPEED
+    // each frame moves `positionInterpolationSpeed` / `forwardInterpolationSpeed`
+    // of the remaining gap; longer dt naturally accumulates more easing
+    // through the power. Position and forward (rotation + FOV) ease
+    // independently, since they're driven by separate speeds.
+    const positionAlpha =
+      this.positionInterpolationSpeed >= MAX_INTERPOLATION_SPEED
         ? 1
-        : 1 - Math.pow(1 - this.interpolationSpeed, dt * REFERENCE_FRAME_HZ);
+        : 1 - Math.pow(1 - this.positionInterpolationSpeed, dt * REFERENCE_FRAME_HZ);
+    const forwardAlpha =
+      this.forwardInterpolationSpeed >= MAX_INTERPOLATION_SPEED
+        ? 1
+        : 1 - Math.pow(1 - this.forwardInterpolationSpeed, dt * REFERENCE_FRAME_HZ);
 
     let changed = false;
     for (let i = 0; i < 3; i += 1) {
       if (this.displayLocation[i] === this.location[i]) continue;
-      const next = this.displayLocation[i] + (this.location[i] - this.displayLocation[i]) * alpha;
+      const next = this.displayLocation[i] + (this.location[i] - this.displayLocation[i]) * positionAlpha;
       const settled = Math.abs(this.location[i] - next) < SETTLE_EPSILON;
       this.displayLocation[i] = settled ? this.location[i] : next;
       changed = true;
@@ -669,14 +656,14 @@ export class Camera {
       if (this.displayRotationEuler[i] === this.rotationEuler[i]) continue;
       const next =
         this.displayRotationEuler[i] +
-        (this.rotationEuler[i] - this.displayRotationEuler[i]) * alpha;
+        (this.rotationEuler[i] - this.displayRotationEuler[i]) * forwardAlpha;
       const settled = Math.abs(this.rotationEuler[i] - next) < SETTLE_EPSILON;
       this.displayRotationEuler[i] = settled ? this.rotationEuler[i] : next;
       changed = true;
     }
     if (this.displayFovYRadians !== this.fovYRadians) {
       const next =
-        this.displayFovYRadians + (this.fovYRadians - this.displayFovYRadians) * alpha;
+        this.displayFovYRadians + (this.fovYRadians - this.displayFovYRadians) * forwardAlpha;
       const settled = Math.abs(this.fovYRadians - next) < SETTLE_EPSILON;
       this.displayFovYRadians = settled ? this.fovYRadians : next;
       changed = true;

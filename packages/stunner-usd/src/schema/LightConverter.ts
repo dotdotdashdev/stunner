@@ -3,7 +3,7 @@
 
 import type { Stage } from '../Stage';
 import type { ComposedPrim } from '../compose/PrimIndex';
-import type { RenderLight, SceneEnvironment } from '@stunner/core';
+import type { RenderLight, SceneEnvironment } from '@dotdotdash/stunner-core';
 import { asAssetPath, asBool, asNumber, asVec3, getAttr } from './Values';
 import type { Mat4 } from './Xformable';
 

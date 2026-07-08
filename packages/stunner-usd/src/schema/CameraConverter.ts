@@ -4,7 +4,7 @@
 
 import type { Stage } from '../Stage';
 import type { ComposedPrim } from '../compose/PrimIndex';
-import { Camera } from '@stunner/core';
+import { Camera } from '@dotdotdash/stunner-core';
 import { asNumber, asString, asTuple, getAttr } from './Values';
 import type { Mat4 } from './Xformable';
 
