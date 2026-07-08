@@ -27,8 +27,9 @@ type SettingsPayload = {
    * `getCurrentCamera`/`onCameraChange` to `RendererHud`. The renderer
    * applies whichever fields are present \u2014 `position`/`forward` snap or
    * interpolate the pose, `fovDegrees` updates vertical FOV, and
-   * `interpolationSpeed` configures the per-frame easing factor used by
-   * the camera while chasing future targets.
+   * `positionInterpolationSpeed`/`forwardInterpolationSpeed` configure the
+   * per-frame easing factors used by the camera's location and rotation +
+   * FOV, respectively, while chasing future targets.
    */
   camera?: CameraSettings;
 };
@@ -36,8 +37,9 @@ type SettingsPayload = {
 type CameraSettings = {
   position: [number, number, number];
   forward: [number, number, number];
-  fovDegrees?: number;          // default 60
-  interpolationSpeed?: number;  // default 0.333; 1 = snap
+  fovDegrees?: number;                    // default 60
+  positionInterpolationSpeed?: number;    // default 0.333; 1 = snap
+  forwardInterpolationSpeed?: number;     // default 0.333; 1 = snap
 };
 ```
 

@@ -3,6 +3,8 @@ import {
   mat4Identity,
   mat4Multiply,
   type Mat4,
+} from '../../math/Matrix';
+import {
   type SceneMeshInstance,
 } from './SceneTypes';
 

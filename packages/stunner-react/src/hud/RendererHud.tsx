@@ -35,8 +35,10 @@ export type CameraTelemetry = {
   forward: [number, number, number];
   /** Vertical field-of-view in degrees. */
   fovDegrees: number;
-  /** Per-frame interpolation factor (`1` = snap, `0.333` = default ease). */
-  interpolationSpeed: number;
+  /** Per-frame interpolation factor for location (`1` = snap, `0.333` = default ease). */
+  positionInterpolationSpeed: number;
+  /** Per-frame interpolation factor for rotation + vertical FOV (`1` = snap, `0.333` = default ease). */
+  forwardInterpolationSpeed: number;
 };
 
 export type PerformanceTelemetry = {
@@ -92,7 +94,8 @@ type RendererHudProps = {
 
 const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   cameraFovDegrees: { min: 30, max: 120, step: 0.25 },
-  cameraInterpolationSpeed: { min: 0.001, max: 1, step: 0.001 },
+  cameraPositionInterpolationSpeed: { min: 0.001, max: 1, step: 0.001 },
+  cameraForwardInterpolationSpeed: { min: 0.001, max: 1, step: 0.001 },
   clusteredTileSizeX: { min: 8, max: 64, step: 1 },
   clusteredTileSizeY: { min: 8, max: 64, step: 1 },
   clusteredZSlices: { min: 4, max: 64, step: 1 },
@@ -340,7 +343,8 @@ const INPUT_TOOLTIPS: Record<string, string> = {
   'bloom-mips': 'Number of bloom blur iterations.',
   // Camera
   'camera-fov': 'Vertical field of view (degrees).',
-  'camera-interpolation': 'Camera movement smoothing (1 = snap).',
+  'camera-position-interpolation': 'Camera position movement smoothing (1 = snap).',
+  'camera-forward-interpolation': 'Camera rotation + FOV movement smoothing (1 = snap).',
   // Clustering
   'clustered-tile-size-x': 'Cluster grid size (X axis).',
   'clustered-tile-size-y': 'Cluster grid size (Y axis).',
@@ -911,10 +915,17 @@ export const RendererHud = ({
       await saveJsonPayload({ camera: { fovDegrees: cameraTelemetry.fovDegrees } }, 'stunner-camera-fov.json');
       return;
     }
-    if (id === 'camera-interpolation') {
+    if (id === 'camera-position-interpolation') {
       await saveJsonPayload(
-        { camera: { interpolationSpeed: cameraTelemetry.interpolationSpeed } },
-        'stunner-camera-interpolation.json',
+        { camera: { positionInterpolationSpeed: cameraTelemetry.positionInterpolationSpeed } },
+        'stunner-camera-position-interpolation.json',
+      );
+      return;
+    }
+    if (id === 'camera-forward-interpolation') {
+      await saveJsonPayload(
+        { camera: { forwardInterpolationSpeed: cameraTelemetry.forwardInterpolationSpeed } },
+        'stunner-camera-forward-interpolation.json',
       );
       return;
     }
@@ -1321,7 +1332,8 @@ export const RendererHud = ({
               position: cameraTelemetry.location,
               forward: cameraTelemetry.forward,
               fovDegrees: cameraTelemetry.fovDegrees,
-              interpolationSpeed: cameraTelemetry.interpolationSpeed,
+              positionInterpolationSpeed: cameraTelemetry.positionInterpolationSpeed,
+              forwardInterpolationSpeed: cameraTelemetry.forwardInterpolationSpeed,
             },
           },
           'stunner-camera.json',
@@ -1596,14 +1608,32 @@ export const RendererHud = ({
           />
           <ExportableSliderControl
             onExportSlider={exportSliderById}
-            id="camera-interpolation"
-            label="Interpolation speed (1 = snap)"
-            value={cameraTelemetry.interpolationSpeed}
-            bounds={sliderBounds.cameraInterpolationSpeed}
-            onBoundsChange={(side, value) => setBoundsValue('cameraInterpolationSpeed', side, value)}
+            id="camera-position-interpolation"
+            label="Position interpolation speed (1 = snap)"
+            value={cameraTelemetry.positionInterpolationSpeed}
+            bounds={sliderBounds.cameraPositionInterpolationSpeed}
+            onBoundsChange={(side, value) => setBoundsValue('cameraPositionInterpolationSpeed', side, value)}
             onValueChange={(value) => {
-              const clamped = Math.max(0.001, Math.min(1, value));
-              onCameraChange?.({ interpolationSpeed: clamped });
+              const clamped = Math.max(
+                sliderBounds.cameraPositionInterpolationSpeed.min,
+                Math.min(sliderBounds.cameraPositionInterpolationSpeed.max, value),
+              );
+              onCameraChange?.({ positionInterpolationSpeed: clamped });
+            }}
+          />
+          <ExportableSliderControl
+            onExportSlider={exportSliderById}
+            id="camera-forward-interpolation"
+            label="Forward interpolation speed (1 = snap)"
+            value={cameraTelemetry.forwardInterpolationSpeed}
+            bounds={sliderBounds.cameraForwardInterpolationSpeed}
+            onBoundsChange={(side, value) => setBoundsValue('cameraForwardInterpolationSpeed', side, value)}
+            onValueChange={(value) => {
+              const clamped = Math.max(
+                sliderBounds.cameraForwardInterpolationSpeed.min,
+                Math.min(sliderBounds.cameraForwardInterpolationSpeed.max, value),
+              );
+              onCameraChange?.({ forwardInterpolationSpeed: clamped });
             }}
           />
         </div>

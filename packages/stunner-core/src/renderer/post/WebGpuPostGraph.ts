@@ -15,7 +15,7 @@ import type {
   SceneMeshInstance,
   DynamicTextureSource,
 } from '../mesh/SceneTypes';
-import { mat4Identity } from '../mesh/SceneTypes';
+import { mat4Identity } from '../../math/Matrix';
 import { VERTEX_STRIDE_BYTES, type MeshGeometry } from '../mesh/MeshTypes';
 
 type TextureHandle = {

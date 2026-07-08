@@ -1,8 +1,8 @@
 import type { MeshGeometry } from '../renderer/mesh/MeshTypes';
 import { VERTEX_STRIDE_BYTES } from '../renderer/mesh/MeshTypes';
 import type { PbrMaterial } from '../renderer/mesh/MaterialTypes';
-import type { SceneMeshInstance, Mat4 } from '../renderer/mesh/SceneTypes';
-import { mat4Identity } from '../renderer/mesh/SceneTypes';
+import type { SceneMeshInstance } from '../renderer/mesh/SceneTypes';
+import { mat4Identity, type Mat4 } from '../math/Matrix';
 
 const F32_PER_VERTEX = VERTEX_STRIDE_BYTES / 4;
 
