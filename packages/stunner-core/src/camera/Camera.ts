@@ -2,6 +2,8 @@ import type { Ray3 } from '../math/Ray';
 import { add, cross, dot, normalize, scale, subtract, type Vec3 } from '../math/Vector';
 import { multiplyMat4, transformPointMat4 } from '../math/Matrix';
 
+export type { Vec3 } from '../math/Vector';
+
 /**
  * Optional physical-camera metadata. Stunner's existing image pipeline does
  * not yet read these fields directly; loaders (e.g. USD `UsdGeomCamera`) and

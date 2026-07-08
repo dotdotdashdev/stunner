@@ -1,6 +1,6 @@
 import type { MeshGeometry } from './MeshTypes';
 import { VERTEX_STRIDE_BYTES } from './MeshTypes';
-import type { Mat4 } from './SceneTypes';
+import type { Mat4 } from '../../math/Matrix';
 
 // ── Utility functions ─────────────────────────────────────────────────────────
 
