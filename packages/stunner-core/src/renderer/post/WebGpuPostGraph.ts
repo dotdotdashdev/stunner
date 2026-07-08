@@ -121,6 +121,7 @@ type GpuInstancedMesh = {
   riggedMeshBindGroup: GPUBindGroup | null;
   transparent: boolean;
   transparentBlendMode: SceneBlendMode;
+  alwaysOnTop: boolean;
   castsShadows: boolean;
   localBoundsCenter: [number, number, number];
   localBoundsRadius: number;
@@ -3156,6 +3157,8 @@ export class WebGpuPostGraph {
   // Depth-test-disabled ("always on top") transparent pipelines, keyed by blend mode.
   private readonly sceneTransparentAlwaysOnTopExtras = new Map<SceneBlendMode, GPURenderPipeline>();
   private readonly sceneInstancedTransparentPipelineExtras = new Map<SceneBlendMode, GPURenderPipeline>();
+  // Depth-test-disabled ("always on top") instanced transparent pipelines, keyed by blend mode.
+  private readonly sceneInstancedTransparentAlwaysOnTopExtras = new Map<SceneBlendMode, GPURenderPipeline>();
   private readonly sceneInstancedRiggedTransparentPipelineExtras = new Map<SceneBlendMode, GPURenderPipeline>();
   private readonly shadowMapPipeline: GPURenderPipeline;
   private readonly shadowMapInstancedPipeline: GPURenderPipeline;
@@ -4405,111 +4408,27 @@ export class WebGpuPostGraph {
         pass.setBindGroup(0, this.skyBindGroup);
         pass.draw(3);
       }
-      if (this.gpuMeshes.length > 0) {
-        if (this.sceneFrameGroupVersion !== this.clusterBufferVersion) {
-          const sceneEntries: GPUBindGroupEntry[] = [
-            { binding: 0, resource: { buffer: this.sceneUniformBuffer } },
-            { binding: 1, resource: { buffer: this.shadowCasterBuffer } },
-            { binding: 2, resource: { buffer: this.pointLightBuffer } },
-            { binding: 3, resource: { buffer: this.clusterUniformBuffer } },
-            { binding: 4, resource: { buffer: this.clusterRecordBuffer } },
-            { binding: 5, resource: { buffer: this.clusterLightIndexBuffer } },
-            { binding: 6, resource: { buffer: this.shadowMapUniformBuffer } },
-            { binding: 7, resource: this.shadowMapTexture.view },
-          ];
-          this.sceneFrameGroupOpaque = this.device.createBindGroup({
-            layout: this.scenePipeline.getBindGroupLayout(0),
-            entries: sceneEntries,
-          });
-          this.sceneFrameGroupTransparent = this.device.createBindGroup({
-            layout: this.sceneTransparentPipeline.getBindGroupLayout(0),
-            entries: sceneEntries,
-          });
-          this.sceneFrameGroupTransparentEntries = sceneEntries;
-          this.sceneFrameGroupTransparentExtras.clear();
-          this.sceneFrameGroupVersion = this.clusterBufferVersion;
+      // Draws a batch of instanced meshes (already filtered to a single
+      // transparency bucket by the caller). Extracted so opaque and
+      // transparent instanced meshes can be interleaved with the regular
+      // (non-instanced) opaque/transparent passes below: all opaque geometry
+      // (regular *and* instanced) must be drawn before any transparent
+      // geometry, otherwise a later opaque instanced draw (e.g. terrain) can
+      // paint over an already-drawn transparent `alwaysOnTop` mesh (e.g. an
+      // in-world HUD) despite its depth-test bypass, since that bypass only
+      // affects how the HUD's own fragments are tested/written — it doesn't
+      // stop subsequent opaque draws from overwriting the color buffer.
+      const drawInstancedMeshBatch = (meshes: GpuInstancedMesh[]): void => {
+        if (meshes.length === 0) {
+          return;
         }
-        const frameGroupOpaque = this.sceneFrameGroupOpaque!;
-        const visibleOpaqueMeshes: GpuMesh[] = [];
-        const visibleTransparentMeshes: GpuMesh[] = [];
-        for (const m of this.gpuMeshes) {
-          if (frustumCullingEnabled) {
-            const worldCenter = this.computeWorldBoundsCenter(m.worldTransform, m.boundsCenter);
-            const scaleX = Math.hypot(m.worldTransform[0], m.worldTransform[1], m.worldTransform[2]);
-            const scaleY = Math.hypot(m.worldTransform[4], m.worldTransform[5], m.worldTransform[6]);
-            const scaleZ = Math.hypot(m.worldTransform[8], m.worldTransform[9], m.worldTransform[10]);
-            const worldRadius = m.boundsRadius * Math.max(scaleX, scaleY, scaleZ);
-            const visible = this.isSphereVisibleInFrustum(
-              worldCenter,
-              worldRadius * frustumPadding,
-              cp,
-              cf,
-              cr,
-              cu,
-              tanHalfFovX,
-              tanHalfFovY,
-              cameraNear,
-              cameraFar,
-            );
-            if (!visible) {
-              continue;
-            }
-          }
-          if (m.transparent) {
-            visibleTransparentMeshes.push(m);
-          } else {
-            visibleOpaqueMeshes.push(m);
-          }
-        }
-
-        pass.setPipeline(this.scenePipeline);
-        pass.setBindGroup(0, frameGroupOpaque);
-        for (const m of visibleOpaqueMeshes) {
-          pass.setBindGroup(1, m.meshBindGroup);
-          pass.setVertexBuffer(0, m.vertexBuffer);
-          pass.setIndexBuffer(m.indexBuffer, 'uint32');
-          pass.drawIndexed(m.indexCount);
-        }
-
-        visibleTransparentMeshes.sort((left, right) => {
-          const leftCenter = this.computeWorldBoundsCenter(left.worldTransform, left.boundsCenter);
-          const rightCenter = this.computeWorldBoundsCenter(right.worldTransform, right.boundsCenter);
-          const leftDistanceSq =
-            (leftCenter[0] - cp[0]) * (leftCenter[0] - cp[0]) +
-            (leftCenter[1] - cp[1]) * (leftCenter[1] - cp[1]) +
-            (leftCenter[2] - cp[2]) * (leftCenter[2] - cp[2]);
-          const rightDistanceSq =
-            (rightCenter[0] - cp[0]) * (rightCenter[0] - cp[0]) +
-            (rightCenter[1] - cp[1]) * (rightCenter[1] - cp[1]) +
-            (rightCenter[2] - cp[2]) * (rightCenter[2] - cp[2]);
-          return rightDistanceSq - leftDistanceSq;
-        });
-
-        if (visibleTransparentMeshes.length > 0) {
-          let currentTransparentPipeline: GPURenderPipeline | null = null;
-          for (const m of visibleTransparentMeshes) {
-            const transparentPipeline = this.getSceneTransparentPipeline(m.transparentBlendMode, m.alwaysOnTop);
-            if (currentTransparentPipeline !== transparentPipeline) {
-              pass.setPipeline(transparentPipeline);
-              pass.setBindGroup(0, this.getSceneFrameGroupForTransparent(transparentPipeline));
-              currentTransparentPipeline = transparentPipeline;
-            }
-            pass.setBindGroup(1, this.getTransparentMeshBindGroup(m, transparentPipeline));
-            pass.setVertexBuffer(0, m.vertexBuffer);
-            pass.setIndexBuffer(m.indexBuffer, 'uint32');
-            pass.drawIndexed(m.indexCount);
-          }
-        }
-      }
-
-      if (this.gpuInstancedMeshes.length > 0) {
         if (this.instancedFrameGroupVersion !== this.clusterBufferVersion) {
           this.instancedFrameGroupCache.clear();
           this.instancedFrameGroupVersion = this.clusterBufferVersion;
         }
         const frameGroupCache = this.instancedFrameGroupCache;
         let currentInstancedPipeline: GPURenderPipeline | null = null;
-        for (const m of this.gpuInstancedMeshes) {
+        for (const m of meshes) {
           if (m.instanceCount <= 0) {
             continue;
           }
@@ -4531,7 +4450,7 @@ export class WebGpuPostGraph {
             }
           }
           let activeInstancedPipeline = m.transparent
-            ? this.getSceneInstancedTransparentPipeline(m.transparentBlendMode)
+            ? this.getSceneInstancedTransparentPipeline(m.transparentBlendMode, m.alwaysOnTop)
             : this.sceneInstancedPipeline;
           if (m.drawSourceMode === 'gpuExternal') {
             if (!m.externalPipelineSignature) {
@@ -4641,7 +4560,112 @@ export class WebGpuPostGraph {
           pass.setIndexBuffer(m.indexBuffer, 'uint32');
           pass.drawIndexed(m.indexCount, m.instanceCount);
         }
+      };
+
+      // Opaque instanced meshes (e.g. terrain) must land in the depth/color
+      // buffers before any transparent draw below, regular or instanced.
+      drawInstancedMeshBatch(this.gpuInstancedMeshes.filter((m) => !m.transparent));
+
+      if (this.gpuMeshes.length > 0) {
+        if (this.sceneFrameGroupVersion !== this.clusterBufferVersion) {
+          const sceneEntries: GPUBindGroupEntry[] = [
+            { binding: 0, resource: { buffer: this.sceneUniformBuffer } },
+            { binding: 1, resource: { buffer: this.shadowCasterBuffer } },
+            { binding: 2, resource: { buffer: this.pointLightBuffer } },
+            { binding: 3, resource: { buffer: this.clusterUniformBuffer } },
+            { binding: 4, resource: { buffer: this.clusterRecordBuffer } },
+            { binding: 5, resource: { buffer: this.clusterLightIndexBuffer } },
+            { binding: 6, resource: { buffer: this.shadowMapUniformBuffer } },
+            { binding: 7, resource: this.shadowMapTexture.view },
+          ];
+          this.sceneFrameGroupOpaque = this.device.createBindGroup({
+            layout: this.scenePipeline.getBindGroupLayout(0),
+            entries: sceneEntries,
+          });
+          this.sceneFrameGroupTransparent = this.device.createBindGroup({
+            layout: this.sceneTransparentPipeline.getBindGroupLayout(0),
+            entries: sceneEntries,
+          });
+          this.sceneFrameGroupTransparentEntries = sceneEntries;
+          this.sceneFrameGroupTransparentExtras.clear();
+          this.sceneFrameGroupVersion = this.clusterBufferVersion;
+        }
+        const frameGroupOpaque = this.sceneFrameGroupOpaque!;
+        const visibleOpaqueMeshes: GpuMesh[] = [];
+        const visibleTransparentMeshes: GpuMesh[] = [];
+        for (const m of this.gpuMeshes) {
+          if (frustumCullingEnabled) {
+            const worldCenter = this.computeWorldBoundsCenter(m.worldTransform, m.boundsCenter);
+            const scaleX = Math.hypot(m.worldTransform[0], m.worldTransform[1], m.worldTransform[2]);
+            const scaleY = Math.hypot(m.worldTransform[4], m.worldTransform[5], m.worldTransform[6]);
+            const scaleZ = Math.hypot(m.worldTransform[8], m.worldTransform[9], m.worldTransform[10]);
+            const worldRadius = m.boundsRadius * Math.max(scaleX, scaleY, scaleZ);
+            const visible = this.isSphereVisibleInFrustum(
+              worldCenter,
+              worldRadius * frustumPadding,
+              cp,
+              cf,
+              cr,
+              cu,
+              tanHalfFovX,
+              tanHalfFovY,
+              cameraNear,
+              cameraFar,
+            );
+            if (!visible) {
+              continue;
+            }
+          }
+          if (m.transparent) {
+            visibleTransparentMeshes.push(m);
+          } else {
+            visibleOpaqueMeshes.push(m);
+          }
+        }
+
+        pass.setPipeline(this.scenePipeline);
+        pass.setBindGroup(0, frameGroupOpaque);
+        for (const m of visibleOpaqueMeshes) {
+          pass.setBindGroup(1, m.meshBindGroup);
+          pass.setVertexBuffer(0, m.vertexBuffer);
+          pass.setIndexBuffer(m.indexBuffer, 'uint32');
+          pass.drawIndexed(m.indexCount);
+        }
+
+        visibleTransparentMeshes.sort((left, right) => {
+          const leftCenter = this.computeWorldBoundsCenter(left.worldTransform, left.boundsCenter);
+          const rightCenter = this.computeWorldBoundsCenter(right.worldTransform, right.boundsCenter);
+          const leftDistanceSq =
+            (leftCenter[0] - cp[0]) * (leftCenter[0] - cp[0]) +
+            (leftCenter[1] - cp[1]) * (leftCenter[1] - cp[1]) +
+            (leftCenter[2] - cp[2]) * (leftCenter[2] - cp[2]);
+          const rightDistanceSq =
+            (rightCenter[0] - cp[0]) * (rightCenter[0] - cp[0]) +
+            (rightCenter[1] - cp[1]) * (rightCenter[1] - cp[1]) +
+            (rightCenter[2] - cp[2]) * (rightCenter[2] - cp[2]);
+          return rightDistanceSq - leftDistanceSq;
+        });
+
+        if (visibleTransparentMeshes.length > 0) {
+          let currentTransparentPipeline: GPURenderPipeline | null = null;
+          for (const m of visibleTransparentMeshes) {
+            const transparentPipeline = this.getSceneTransparentPipeline(m.transparentBlendMode, m.alwaysOnTop);
+            if (currentTransparentPipeline !== transparentPipeline) {
+              pass.setPipeline(transparentPipeline);
+              pass.setBindGroup(0, this.getSceneFrameGroupForTransparent(transparentPipeline));
+              currentTransparentPipeline = transparentPipeline;
+            }
+            pass.setBindGroup(1, this.getTransparentMeshBindGroup(m, transparentPipeline));
+            pass.setVertexBuffer(0, m.vertexBuffer);
+            pass.setIndexBuffer(m.indexBuffer, 'uint32');
+            pass.drawIndexed(m.indexCount);
+          }
+        }
       }
+
+      // Transparent instanced meshes are drawn last, after every opaque draw
+      // (regular and instanced) and the regular transparent pass above.
+      drawInstancedMeshBatch(this.gpuInstancedMeshes.filter((m) => m.transparent));
       pass.end();
     });
 
@@ -6042,6 +6066,7 @@ export class WebGpuPostGraph {
         : null,
       transparent: inst.material.transparent,
       transparentBlendMode: resolveSceneBlendMode(inst.material),
+      alwaysOnTop: inst.material.alwaysOnTop === true,
       castsShadows: inst.material.castsShadows,
       localBoundsCenter: geometryBounds.center,
       localBoundsRadius: geometryBounds.radius,
@@ -6277,6 +6302,7 @@ export class WebGpuPostGraph {
 
     gpuMesh.transparent = inst.material.transparent;
     gpuMesh.transparentBlendMode = resolveSceneBlendMode(inst.material);
+    gpuMesh.alwaysOnTop = inst.material.alwaysOnTop === true;
     gpuMesh.castsShadows = inst.material.castsShadows;
     const drawSource = this.resolveInstancedDrawSource(inst);
     const drawProfile = this.resolveInstancedDrawProfile(inst);
@@ -7788,7 +7814,15 @@ export class WebGpuPostGraph {
     return pipeline;
   }
 
-  private getSceneInstancedTransparentPipeline(blendMode: SceneBlendMode): GPURenderPipeline {
+  private getSceneInstancedTransparentPipeline(blendMode: SceneBlendMode, alwaysOnTop = false): GPURenderPipeline {
+    if (alwaysOnTop) {
+      let pipeline = this.sceneInstancedTransparentAlwaysOnTopExtras.get(blendMode);
+      if (!pipeline) {
+        pipeline = this.createSceneInstancedPipeline(true, blendMode, true);
+        this.sceneInstancedTransparentAlwaysOnTopExtras.set(blendMode, pipeline);
+      }
+      return pipeline;
+    }
     if (blendMode === 'alpha') return this.sceneInstancedTransparentPipeline;
     let pipeline = this.sceneInstancedTransparentPipelineExtras.get(blendMode);
     if (!pipeline) {
@@ -7933,7 +7967,11 @@ export class WebGpuPostGraph {
     });
   }
 
-  private createSceneInstancedPipeline(transparent: boolean, blendMode: SceneBlendMode = 'alpha'): GPURenderPipeline {
+  private createSceneInstancedPipeline(
+    transparent: boolean,
+    blendMode: SceneBlendMode = 'alpha',
+    alwaysOnTop = false,
+  ): GPURenderPipeline {
     const mod = this.device.createShaderModule({ code: this.resolveShaderCode('sceneInstanced', SCENE_INSTANCED_SHADER) });
     return this.device.createRenderPipeline({
       layout: 'auto',
@@ -8019,8 +8057,8 @@ export class WebGpuPostGraph {
       },
       depthStencil: {
         format: 'depth24plus',
-        depthWriteEnabled: !transparent,
-        depthCompare: 'less',
+        depthWriteEnabled: !transparent && !alwaysOnTop,
+        depthCompare: alwaysOnTop ? 'always' : 'less',
       },
       multisample: { count: 1 },
       primitive: { topology: 'triangle-list', cullMode: transparent ? 'back' : 'none' },

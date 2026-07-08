@@ -1,9 +1,105 @@
 import type { MeshGeometry } from './MeshTypes';
 import { VERTEX_STRIDE_BYTES } from './MeshTypes';
+import type { Mat4 } from './SceneTypes';
 
 // ── Utility functions ─────────────────────────────────────────────────────────
 
 const F32_PER_VERTEX = VERTEX_STRIDE_BYTES / 4; // 12
+
+/** Axis-aligned bounding box, in whatever space its vertices were expressed. */
+export type MeshBounds = {
+  min: [number, number, number];
+  max: [number, number, number];
+  /** `(min + max) / 2`, provided for convenience. */
+  center: [number, number, number];
+  /** `max - min`, provided for convenience. */
+  size: [number, number, number];
+};
+
+/**
+ * Compute the local-space axis-aligned bounding box of `geometry` by scanning
+ * its `position` attribute. Returns a degenerate (all-zero) box for empty
+ * geometry.
+ */
+export const computeMeshGeometryBounds = (geometry: MeshGeometry): MeshBounds => {
+  const { vertices, vertexCount } = geometry;
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < vertexCount; i += 1) {
+    const base = i * F32_PER_VERTEX;
+    const x = vertices[base]!, y = vertices[base + 1]!, z = vertices[base + 2]!;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  if (vertexCount === 0) {
+    minX = minY = minZ = maxX = maxY = maxZ = 0;
+  }
+  return {
+    min: [minX, minY, minZ],
+    max: [maxX, maxY, maxZ],
+    center: [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2],
+    size: [maxX - minX, maxY - minY, maxZ - minZ],
+  };
+};
+
+/**
+ * Re-express `bounds` in the space produced by transforming it through
+ * `transform`. Transforms all 8 corners of the box and re-fits an
+ * axis-aligned box around them — exact for the box itself, though it may be
+ * a looser fit than re-scanning the source vertices when `transform`
+ * includes rotation.
+ */
+export const transformMeshBounds = (bounds: MeshBounds, transform: Mat4): MeshBounds => {
+  const [minX, minY, minZ] = bounds.min;
+  const [maxX, maxY, maxZ] = bounds.max;
+  let outMinX = Infinity, outMinY = Infinity, outMinZ = Infinity;
+  let outMaxX = -Infinity, outMaxY = -Infinity, outMaxZ = -Infinity;
+  for (const x of [minX, maxX]) {
+    for (const y of [minY, maxY]) {
+      for (const z of [minZ, maxZ]) {
+        const wx = transform[0]! * x + transform[4]! * y + transform[8]! * z + transform[12]!;
+        const wy = transform[1]! * x + transform[5]! * y + transform[9]! * z + transform[13]!;
+        const wz = transform[2]! * x + transform[6]! * y + transform[10]! * z + transform[14]!;
+        if (wx < outMinX) outMinX = wx;
+        if (wx > outMaxX) outMaxX = wx;
+        if (wy < outMinY) outMinY = wy;
+        if (wy > outMaxY) outMaxY = wy;
+        if (wz < outMinZ) outMinZ = wz;
+        if (wz > outMaxZ) outMaxZ = wz;
+      }
+    }
+  }
+  return {
+    min: [outMinX, outMinY, outMinZ],
+    max: [outMaxX, outMaxY, outMaxZ],
+    center: [(outMinX + outMaxX) / 2, (outMinY + outMaxY) / 2, (outMinZ + outMaxZ) / 2],
+    size: [outMaxX - outMinX, outMaxY - outMinY, outMaxZ - outMinZ],
+  };
+};
+
+/** Merge two bounding boxes into the smallest box that contains both. */
+export const mergeMeshBounds = (a: MeshBounds, b: MeshBounds): MeshBounds => {
+  const min: [number, number, number] = [
+    Math.min(a.min[0], b.min[0]),
+    Math.min(a.min[1], b.min[1]),
+    Math.min(a.min[2], b.min[2]),
+  ];
+  const max: [number, number, number] = [
+    Math.max(a.max[0], b.max[0]),
+    Math.max(a.max[1], b.max[1]),
+    Math.max(a.max[2], b.max[2]),
+  ];
+  return {
+    min,
+    max,
+    center: [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2],
+    size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
+  };
+};
 /**
  * Scale an authored segment count by `RendererConfig.performance.lod
  * .tessellationFactor`, clamped to a per-factory minimum so degenerate
