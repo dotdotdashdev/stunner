@@ -1,6 +1,6 @@
 {
   "name": "@dotdotdash/stunner-core",
-  "version": "0.2.7",
+  "version": "0.3.0",
   "description": "High-performance cinematic WebGPU renderer for the web",
   "license": "MIT",
   "type": "module",

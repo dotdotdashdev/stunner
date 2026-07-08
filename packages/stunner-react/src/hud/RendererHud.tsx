@@ -88,7 +88,7 @@ type RendererHudProps = {
   getCurrentCamera?: () => CameraSettings | null;
   /** Optional callback invoked when imported settings include a camera pose. */
   onCameraChange?: (camera: CameraSettings) => void;
-  /** Optional version label rendered next to the HUD title (e.g. "0.2.7"). */
+  /** Optional version label rendered next to the HUD title (e.g. "0.3.0"). */
   version?: string;
 };
 
