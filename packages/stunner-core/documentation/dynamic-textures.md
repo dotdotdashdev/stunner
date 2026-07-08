@@ -86,6 +86,11 @@ Upload the contents of a CPU canvas to a GPU texture whenever `version` changes.
 `TextureCanvas` is a convenience wrapper that manages a 2D canvas, scales it
 for high-DPI rendering, and exposes ergonomic drawing helpers.
 
+The wrapper prefers an `HTMLCanvasElement` when `document` exists and falls back
+to `OffscreenCanvas` otherwise. This matches the current implementation's
+browser-side preference for a standard 2D canvas, which is important because
+some iOS Safari 2D backends are known to misbehave for one-shot pixel reads.
+
 ```ts
 import { TextureCanvas, createDynamicTextureMaterial } from '@dotdotdash/stunner-core';
 import type { RenderScene } from '@dotdotdash/stunner-core';

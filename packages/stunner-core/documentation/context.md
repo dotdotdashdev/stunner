@@ -60,6 +60,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
 	- `packages/stunner-core/documentation/mesh-subdivision-and-displacement.md`
 	- `packages/stunner-core/documentation/sky-and-environment.md`
+	- `packages/stunner-core/documentation/math-library.md`
 - Dynamic textures (render-to-texture and 2D canvas drawing):
 	- `packages/stunner-core/documentation/dynamic-textures.md`
 - In-scene screens, security-camera monitors, picture-in-picture (RTT):

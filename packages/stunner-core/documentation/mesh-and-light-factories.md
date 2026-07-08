@@ -15,6 +15,7 @@ Related topic docs:
 
 - `packages/stunner-core/documentation/sky-and-environment.md`
 - `packages/stunner-core/documentation/mesh-subdivision-and-displacement.md`
+- `packages/stunner-core/documentation/math-library.md`
 
 ## MeshFactory overview
 
