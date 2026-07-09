@@ -47,6 +47,16 @@ export type CameraSettings = {
    */
   forwardInterpolationSpeed?: number;
   /**
+   * Maximum remaining positional distance before the display pose snaps to the
+   * target. `0` disables the threshold. Optional for back-compat.
+   */
+  positionInterpolationDistanceThreshold?: number;
+  /**
+   * Maximum remaining forward-state difference before the display pose snaps to
+   * the target. `0` disables the threshold. Optional for back-compat.
+   */
+  forwardInterpolationDistanceThreshold?: number;
+  /**
    * When `true`, the host should bypass camera interpolation and snap the
    * displayed pose to the target after applying these values. Used by the
    * HUD's settings-import path so loading an example does not animate the
@@ -196,6 +206,8 @@ export const createDefaultSettingsPayload = (): Required<SettingsPayload> => {
       fovDegrees: 60,
       positionInterpolationSpeed: 0.333,
       forwardInterpolationSpeed: 0.333,
+      positionInterpolationDistanceThreshold: 0,
+      forwardInterpolationDistanceThreshold: 0,
     },
   };
 };

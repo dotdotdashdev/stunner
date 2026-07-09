@@ -48,12 +48,24 @@ export type CameraOptions = {
    * so a camera can, e.g., snap its position while easing its look direction.
    */
   forwardInterpolationSpeed?: number;
+  /**
+   * Maximum remaining world-space distance before the displayed location snaps
+   * to the target. `0` disables the threshold.
+   */
+  positionInterpolationDistanceThreshold?: number;
+  /**
+   * Maximum remaining difference before the displayed forward state (rotation
+   * + FOV) snaps to the target. `0` disables the threshold.
+   */
+  forwardInterpolationDistanceThreshold?: number;
 };
 
 /** Default per-frame interpolation factor (1 = snap, 0.001 = very slow). */
 export const DEFAULT_CAMERA_INTERPOLATION_SPEED = 0.333;
+export const DEFAULT_CAMERA_INTERPOLATION_DISTANCE_THRESHOLD = 0;
 const MIN_INTERPOLATION_SPEED = 0.001;
 const MAX_INTERPOLATION_SPEED = 1;
+const MAX_INTERPOLATION_DISTANCE_THRESHOLD = 1;
 
 const EPSILON = 1e-6;
 const SETTLE_EPSILON = 1e-5;
@@ -62,6 +74,11 @@ const REFERENCE_FRAME_HZ = 60;
 const clampInterpolationSpeed = (value: number): number => {
   if (!Number.isFinite(value)) return DEFAULT_CAMERA_INTERPOLATION_SPEED;
   return Math.max(MIN_INTERPOLATION_SPEED, Math.min(MAX_INTERPOLATION_SPEED, value));
+};
+
+const clampInterpolationDistanceThreshold = (value: number): number => {
+  if (!Number.isFinite(value)) return DEFAULT_CAMERA_INTERPOLATION_DISTANCE_THRESHOLD;
+  return Math.max(0, Math.min(MAX_INTERPOLATION_DISTANCE_THRESHOLD, value));
 };
 
 const clampMagnitude = (value: number): number => {
@@ -138,6 +155,8 @@ export class Camera {
 
   private positionInterpolationSpeed: number;
   private forwardInterpolationSpeed: number;
+  private positionInterpolationDistanceThreshold: number;
+  private forwardInterpolationDistanceThreshold: number;
   private lastAdvanceMs: number | null = null;
   // When true, interpolation is being advanced by an external driver
   // (typically the renderer at the top of each frame using the rAF
@@ -179,6 +198,12 @@ export class Camera {
     );
     this.forwardInterpolationSpeed = clampInterpolationSpeed(
       options.forwardInterpolationSpeed ?? DEFAULT_CAMERA_INTERPOLATION_SPEED,
+    );
+    this.positionInterpolationDistanceThreshold = clampInterpolationDistanceThreshold(
+      options.positionInterpolationDistanceThreshold ?? DEFAULT_CAMERA_INTERPOLATION_DISTANCE_THRESHOLD,
+    );
+    this.forwardInterpolationDistanceThreshold = clampInterpolationDistanceThreshold(
+      options.forwardInterpolationDistanceThreshold ?? DEFAULT_CAMERA_INTERPOLATION_DISTANCE_THRESHOLD,
     );
 
     this.aspectRatio = options.aspectRatio ?? 1;
@@ -297,6 +322,22 @@ export class Camera {
 
   getForwardInterpolationSpeed(): number {
     return this.forwardInterpolationSpeed;
+  }
+
+  setPositionInterpolationDistanceThreshold(distance: number): void {
+    this.positionInterpolationDistanceThreshold = clampInterpolationDistanceThreshold(distance);
+  }
+
+  getPositionInterpolationDistanceThreshold(): number {
+    return this.positionInterpolationDistanceThreshold;
+  }
+
+  setForwardInterpolationDistanceThreshold(distance: number): void {
+    this.forwardInterpolationDistanceThreshold = clampInterpolationDistanceThreshold(distance);
+  }
+
+  getForwardInterpolationDistanceThreshold(): number {
+    return this.forwardInterpolationDistanceThreshold;
   }
 
   /**
@@ -647,28 +688,55 @@ export class Camera {
         : 1 - Math.pow(1 - this.forwardInterpolationSpeed, dt * REFERENCE_FRAME_HZ);
 
     let changed = false;
-    for (let i = 0; i < 3; i += 1) {
-      if (this.displayLocation[i] === this.location[i]) continue;
-      const next = this.displayLocation[i] + (this.location[i] - this.displayLocation[i]) * positionAlpha;
-      const settled = Math.abs(this.location[i] - next) < SETTLE_EPSILON;
-      this.displayLocation[i] = settled ? this.location[i] : next;
+    const positionDistance = Math.hypot(
+      this.location[0] - this.displayLocation[0],
+      this.location[1] - this.displayLocation[1],
+      this.location[2] - this.displayLocation[2],
+    );
+    if (this.positionInterpolationDistanceThreshold > 0 && positionDistance <= this.positionInterpolationDistanceThreshold) {
+      this.displayLocation = [this.location[0], this.location[1], this.location[2]];
       changed = true;
+    } else {
+      for (let i = 0; i < 3; i += 1) {
+        if (this.displayLocation[i] === this.location[i]) continue;
+        const next = this.displayLocation[i] + (this.location[i] - this.displayLocation[i]) * positionAlpha;
+        const settled = Math.abs(this.location[i] - next) < SETTLE_EPSILON;
+        this.displayLocation[i] = settled ? this.location[i] : next;
+        changed = true;
+      }
     }
-    for (let i = 0; i < 3; i += 1) {
-      if (this.displayRotationEuler[i] === this.rotationEuler[i]) continue;
-      const next =
-        this.displayRotationEuler[i] +
-        (this.rotationEuler[i] - this.displayRotationEuler[i]) * forwardAlpha;
-      const settled = Math.abs(this.rotationEuler[i] - next) < SETTLE_EPSILON;
-      this.displayRotationEuler[i] = settled ? this.rotationEuler[i] : next;
+
+    const forwardDistance = Math.max(
+      Math.abs(this.rotationEuler[0] - this.displayRotationEuler[0]),
+      Math.abs(this.rotationEuler[1] - this.displayRotationEuler[1]),
+      Math.abs(this.rotationEuler[2] - this.displayRotationEuler[2]),
+      Math.abs(this.fovYRadians - this.displayFovYRadians),
+    );
+    if (this.forwardInterpolationDistanceThreshold > 0 && forwardDistance <= this.forwardInterpolationDistanceThreshold) {
+      this.displayRotationEuler = [
+        this.rotationEuler[0],
+        this.rotationEuler[1],
+        this.rotationEuler[2],
+      ];
+      this.displayFovYRadians = this.fovYRadians;
       changed = true;
-    }
-    if (this.displayFovYRadians !== this.fovYRadians) {
-      const next =
-        this.displayFovYRadians + (this.fovYRadians - this.displayFovYRadians) * forwardAlpha;
-      const settled = Math.abs(this.fovYRadians - next) < SETTLE_EPSILON;
-      this.displayFovYRadians = settled ? this.fovYRadians : next;
-      changed = true;
+    } else {
+      for (let i = 0; i < 3; i += 1) {
+        if (this.displayRotationEuler[i] === this.rotationEuler[i]) continue;
+        const next =
+          this.displayRotationEuler[i] +
+          (this.rotationEuler[i] - this.displayRotationEuler[i]) * forwardAlpha;
+        const settled = Math.abs(this.rotationEuler[i] - next) < SETTLE_EPSILON;
+        this.displayRotationEuler[i] = settled ? this.rotationEuler[i] : next;
+        changed = true;
+      }
+      if (this.displayFovYRadians !== this.fovYRadians) {
+        const next =
+          this.displayFovYRadians + (this.fovYRadians - this.displayFovYRadians) * forwardAlpha;
+        const settled = Math.abs(this.fovYRadians - next) < SETTLE_EPSILON;
+        this.displayFovYRadians = settled ? this.fovYRadians : next;
+        changed = true;
+      }
     }
 
     if (!changed) return;

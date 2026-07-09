@@ -11,7 +11,7 @@ and an ergonomic settings I/O API.
 npm install @dotdotdash/stunner-react @dotdotdash/stunner-core
 ```
 
-Peer dependencies: `@dotdotdash/stunner-core ^0.3.1`, `react ^19.0.0`.
+Peer dependencies: `@dotdotdash/stunner-core ^0.3.2`, `react ^19.0.0`.
 
 ## Usage
 

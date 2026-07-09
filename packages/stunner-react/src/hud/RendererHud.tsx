@@ -39,6 +39,10 @@ export type CameraTelemetry = {
   positionInterpolationSpeed: number;
   /** Per-frame interpolation factor for rotation + vertical FOV (`1` = snap, `0.333` = default ease). */
   forwardInterpolationSpeed: number;
+  /** Maximum remaining positional distance before the display pose snaps to the target. */
+  positionInterpolationDistanceThreshold: number;
+  /** Maximum remaining forward-state difference before the display pose snaps to the target. */
+  forwardInterpolationDistanceThreshold: number;
 };
 
 export type PerformanceTelemetry = {
@@ -88,7 +92,7 @@ type RendererHudProps = {
   getCurrentCamera?: () => CameraSettings | null;
   /** Optional callback invoked when imported settings include a camera pose. */
   onCameraChange?: (camera: CameraSettings) => void;
-  /** Optional version label rendered next to the HUD title (e.g. "0.3.1"). */
+  /** Optional version label rendered next to the HUD title (e.g. "0.3.2"). */
   version?: string;
 };
 
@@ -96,6 +100,8 @@ const DEFAULT_SLIDER_BOUNDS: Record<string, SliderBounds> = {
   cameraFovDegrees: { min: 30, max: 120, step: 0.25 },
   cameraPositionInterpolationSpeed: { min: 0.001, max: 1, step: 0.001 },
   cameraForwardInterpolationSpeed: { min: 0.001, max: 1, step: 0.001 },
+  cameraPositionInterpolationDistanceThreshold: { min: 0, max: 1, step: 0.0000000001 },
+  cameraForwardInterpolationDistanceThreshold: { min: 0, max: 1, step: 0.0000000001 },
   clusteredTileSizeX: { min: 8, max: 64, step: 1 },
   clusteredTileSizeY: { min: 8, max: 64, step: 1 },
   clusteredZSlices: { min: 4, max: 64, step: 1 },
@@ -344,7 +350,9 @@ const INPUT_TOOLTIPS: Record<string, string> = {
   // Camera
   'camera-fov': 'Vertical field of view (degrees).',
   'camera-position-interpolation': 'Camera position movement smoothing (1 = snap).',
+  'camera-position-interpolation-threshold': 'Camera position snap threshold in world units.',
   'camera-forward-interpolation': 'Camera rotation + FOV movement smoothing (1 = snap).',
+  'camera-forward-interpolation-threshold': 'Camera forward snap threshold in radians / FOV units.',
   // Clustering
   'clustered-tile-size-x': 'Cluster grid size (X axis).',
   'clustered-tile-size-y': 'Cluster grid size (Y axis).',
@@ -926,6 +934,20 @@ export const RendererHud = ({
       await saveJsonPayload(
         { camera: { forwardInterpolationSpeed: cameraTelemetry.forwardInterpolationSpeed } },
         'stunner-camera-forward-interpolation.json',
+      );
+      return;
+    }
+    if (id === 'camera-position-interpolation-threshold') {
+      await saveJsonPayload(
+        { camera: { positionInterpolationDistanceThreshold: cameraTelemetry.positionInterpolationDistanceThreshold } },
+        'stunner-camera-position-threshold.json',
+      );
+      return;
+    }
+    if (id === 'camera-forward-interpolation-threshold') {
+      await saveJsonPayload(
+        { camera: { forwardInterpolationDistanceThreshold: cameraTelemetry.forwardInterpolationDistanceThreshold } },
+        'stunner-camera-forward-threshold.json',
       );
       return;
     }
@@ -1634,6 +1656,36 @@ export const RendererHud = ({
                 Math.min(sliderBounds.cameraForwardInterpolationSpeed.max, value),
               );
               onCameraChange?.({ forwardInterpolationSpeed: clamped });
+            }}
+          />
+          <ExportableSliderControl
+            onExportSlider={exportSliderById}
+            id="camera-position-interpolation-threshold"
+            label="Position snap threshold"
+            value={cameraTelemetry.positionInterpolationDistanceThreshold}
+            bounds={sliderBounds.cameraPositionInterpolationDistanceThreshold}
+            onBoundsChange={(side, value) => setBoundsValue('cameraPositionInterpolationDistanceThreshold', side, value)}
+            onValueChange={(value) => {
+              const clamped = Math.max(
+                sliderBounds.cameraPositionInterpolationDistanceThreshold.min,
+                Math.min(sliderBounds.cameraPositionInterpolationDistanceThreshold.max, value),
+              );
+              onCameraChange?.({ positionInterpolationDistanceThreshold: clamped });
+            }}
+          />
+          <ExportableSliderControl
+            onExportSlider={exportSliderById}
+            id="camera-forward-interpolation-threshold"
+            label="Forward snap threshold"
+            value={cameraTelemetry.forwardInterpolationDistanceThreshold}
+            bounds={sliderBounds.cameraForwardInterpolationDistanceThreshold}
+            onBoundsChange={(side, value) => setBoundsValue('cameraForwardInterpolationDistanceThreshold', side, value)}
+            onValueChange={(value) => {
+              const clamped = Math.max(
+                sliderBounds.cameraForwardInterpolationDistanceThreshold.min,
+                Math.min(sliderBounds.cameraForwardInterpolationDistanceThreshold.max, value),
+              );
+              onCameraChange?.({ forwardInterpolationDistanceThreshold: clamped });
             }}
           />
         </div>
