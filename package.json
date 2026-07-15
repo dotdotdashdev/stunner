@@ -9,5 +9,12 @@
   "scripts": {
     "lint": "echo \"No root lint configured yet\"",
     "build": "echo \"Package source-only repo; integrate your preferred build pipeline\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dotdotdashdev/stunner.git"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
