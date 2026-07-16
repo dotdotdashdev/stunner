@@ -28,6 +28,7 @@ Optional addons:
 
 ```bash
 npm install @dotdotdash/stunner-draco       # Draco-compressed glTF
+npm install @dotdotdash/stunner-gsplat      # Gaussian splat load and render
 npm install @dotdotdash/stunner-usd fflate  # USD / USDZ loader
 npm install @dotdotdash/stunner-react       # React HUD component
 ```

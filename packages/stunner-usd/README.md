@@ -24,7 +24,7 @@ compressed USDC layers).
 import { loadUsdSceneFromUrl } from '@dotdotdash/stunner-usd';
 
 const { scene, cameras, warnings } = await loadUsdSceneFromUrl(
-  '/models/world-of-metal/world_of_metal.usdz',
+  '/models/usd/Train.usdz',
 );
 
 for (const w of warnings) console.warn('[usd]', w);
