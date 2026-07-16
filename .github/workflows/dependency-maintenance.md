@@ -164,12 +164,21 @@ Work only in this repository.
 
    If no files changed, call `noop`.
 
-   If files changed, increment the package patch version without creating a
-   tag:
+   If files changed, increment the patch version everywhere it must stay in
+   lockstep by running:
 
-       npm version patch --no-git-tag-version
+       node scripts/sync-version.mjs patch
 
-   Confirm that `package.json` and the lockfile contain the same new version.
+   Do not bump the version any other way (for example `npm version`), and do
+   not hand-edit version fields or the `STUNNER_VERSION` /
+   `STUNNER_USD_VERSION` constants. This script is the single source of truth
+   for the version bump: it updates the root `package.json`, every
+   `packages/*/package.json`, the `STUNNER_VERSION` and `STUNNER_USD_VERSION`
+   exports, every internal `@dotdotdash/*` peer/dev dependency reference, and
+   the root `package-lock.json`.
+
+   Confirm via `git diff` that all of the above files changed to the same new
+   version and that no other version strings were left behind.
 
 9. Rerun the complete validation suite after the version change.
 
