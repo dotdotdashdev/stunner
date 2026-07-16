@@ -1,6 +1,6 @@
 # @dotdotdash/stunner-gsplat
 
-A lightweight Gaussian-splat addon for Stunner that loads SOG assets and renders them through a custom WebGPU stage without modifying the core renderer.
+A lightweight Gaussian-splat addon for Stunner that loads SOG, PLY, or zipped PLY assets and renders them through a custom WebGPU stage.
 
 ## Quick start
 
