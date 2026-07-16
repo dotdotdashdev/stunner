@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v6
+
+      # Replace Node 24 with your supported version or a version matrix.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Security audit
+        run: npm audit --audit-level=high
+
+      - name: Lint
+        run: npm run lint --if-present
+
+      - name: Type-check
+        run: npm run typecheck --if-present
+
+      - name: Test
+        run: npm run test --if-present
+
+      - name: Build
+        run: npm run build --if-present
+
+      - name: Verify package contents
+        run: npm pack --dry-run
+
+  report-agent-failure:
+    name: report agent failure
+    needs: verify
+    if: >-
+      always() &&
+      needs.verify.result == 'failure' &&
+      github.event_name == 'pull_request' &&
+      contains(
+        github.event.pull_request.labels.*.name,
+        'agent-dependencies'
+      )
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+
+    steps:
+      - name: Open or update failure issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: >-
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          set -euo pipefail
+
+          title="[dependency-maintenance] CI failed for PR #${PR_NUMBER}"
+
+          body="$(cat <<EOF
+          Automated dependency maintenance failed its required CI checks.
+
+          - Pull request: #${PR_NUMBER}
+          - Head SHA: \`${HEAD_SHA}\`
+          - Workflow run: ${RUN_URL}
+
+          Review the workflow logs before retrying or applying the update
+          manually.
+          EOF
+          )"
+
+          issues="$(
+            gh issue list \
+              --repo "$GITHUB_REPOSITORY" \
+              --state open \
+              --label automation-failure \
+              --limit 100 \
+              --json number,title
+          )"
+
+          issue_number="$(
+            jq -r \
+              --arg title "$title" \
+              '.[] | select(.title == $title) | .number' \
+              <<<"$issues" |
+              sed -n '1p'
+          )"
+
+          if [[ -n "${issue_number:-}" ]]; then
+            gh issue comment \
+              "$issue_number" \
+              --repo "$GITHUB_REPOSITORY" \
+              --body "$body"
+          else
+            gh issue create \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$title" \
+              --body "$body" \
+              --label automation-failure \
+              --label dependencies
+          fi
