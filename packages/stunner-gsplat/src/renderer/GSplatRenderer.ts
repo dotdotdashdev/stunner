@@ -3,8 +3,16 @@ import type { WebGpuStage, WebGpuStageContext } from '@dotdotdash/stunner-core/r
 import { loadSogFromUrl, type GSplatLoadResult } from '../sog/SogLoader';
 import { disposeGSplatBuffers } from './GSplatBuffers';
 
-/** A GPU-resident bitonic-sort pass: one fixed (j, k) network stage. */
-type SortPass = {
+/** Number of depth buckets used by the back-to-front counting sort (see the
+ * module doc comment above the sort shaders below). A power of two so the
+ * Hillis-Steele prefix scan has a clean, fixed pass count
+ * (`log2(BUCKET_COUNT)`); 65536 gives 16-bit depth precision, matching the
+ * sort-key precision used by common real-time Gaussian splat viewers. */
+const BUCKET_COUNT = 65536;
+
+/** One fixed-offset step of the Hillis-Steele prefix scan over the bucket
+ * counts, ping-ponging between two GPU buffers. */
+type ScanStep = {
   paramsBuffer: GPUBuffer;
   bindGroup: GPUBindGroup;
 };
@@ -28,19 +36,37 @@ type GSplatRuntime = {
   frameUniformData: Float32Array;
 
   // Per-frame projection (3D covariance -> screen-space conic + clip pos +
-  // depth sort key).
+  // per-splat depth).
   projectPipeline: GPUComputePipeline;
   projectBindGroup: GPUBindGroup;
   conicBuffer: GPUBuffer;
   clipPosBuffer: GPUBuffer;
-  depthKeysBuffer: GPUBuffer;
-  sortedIndicesBuffer: GPUBuffer;
-  paddedCount: number;
+  depthBuffer: GPUBuffer;
+  depthRangeBuffer: GPUBuffer;
 
-  // Per-frame back-to-front depth sort (GPU bitonic sort network, fixed set
-  // of passes precomputed once from `paddedCount`).
-  sortPipeline: GPUComputePipeline;
-  sortPasses: SortPass[];
+  // Per-frame back-to-front depth sort via GPU counting sort: bucketize by
+  // depth, prefix-scan the per-bucket counts into starting offsets, then
+  // place each splat into its claimed slot. See the shader doc comment
+  // below for the full algorithm description.
+  clearPipeline: GPUComputePipeline;
+  clearBindGroup: GPUBindGroup;
+  clearParamsBuffer: GPUBuffer;
+  bucketizePipeline: GPUComputePipeline;
+  bucketizeBindGroup: GPUBindGroup;
+  bucketizeParamsBuffer: GPUBuffer;
+  bucketCountsBuffer: GPUBuffer;
+  bucketIndexBuffer: GPUBuffer;
+  scanShiftPipeline: GPUComputePipeline;
+  scanShiftBindGroup: GPUBindGroup;
+  scanShiftParamsBuffer: GPUBuffer;
+  scanStepPipeline: GPUComputePipeline;
+  scanSteps: ScanStep[];
+  scanBufferA: GPUBuffer;
+  scanBufferB: GPUBuffer;
+  placementPipeline: GPUComputePipeline;
+  placementBindGroup: GPUBindGroup;
+  placementParamsBuffer: GPUBuffer;
+  sortedIndicesBuffer: GPUBuffer;
 
   // Render (screen-space conic Gaussian, indexed through the sorted order).
   renderPipeline: GPURenderPipeline;
@@ -52,10 +78,6 @@ type GSplatRuntime = {
   targetHeight: number;
   targetFormat: GPUTextureFormat | null;
 };
-
-/** Sentinel sort key (larger than any real view-space depth) used to push
- * culled/invalid/padding entries to the tail after a back-to-front sort. */
-const HIDE_DEPTH_KEY = 3.4e38;
 
 // Shared quaternion -> 3x3 rotation matrix helper, textually included in
 // both the decode and project compute shader modules (WGSL has no #include,
@@ -217,7 +239,7 @@ struct FrameUniforms {
   focalPx: f32,
   nearClip: f32,
   splatCount: u32,
-  paddedCount: u32,
+  _reserved0: u32,
   _pad0: u32,
   _pad1: u32,
   // Caller-supplied corrective rotation (x, y, z, w quaternion) applied to
@@ -238,10 +260,11 @@ struct FrameUniforms {
 // center and pixel-space bounding radius used by the vertex shader to build
 // an axis-aligned screen-space quad (no per-splat geometry rotation is
 // needed -- the conic in the fragment shader entirely captures the
-// ellipse's orientation and elongation). Also writes each splat's
-// view-space depth as a back-to-front sort key (see the bitonic sort
-// shader below), and resets the sorted-index buffer to identity so this
-// frame's sort starts from a clean permutation.
+// ellipse's orientation and elongation). Also writes each splat's positive
+// view-space depth (for the counting sort below) and atomically tracks the
+// min/max depth across all splats, so the sort can bucket with full
+// precision over the *actual* depth range rather than the camera's full
+// (often much larger) near/far range.
 const GSPLAT_PROJECT_SHADER = /* wgsl */ `
 ${FRAME_UNIFORMS_WGSL}
 ${QUAT_TO_MAT3_WGSL}
@@ -252,13 +275,18 @@ ${QUAT_TO_MAT3_WGSL}
 @group(0) @binding(3) var<storage, read> rotations: array<vec4f>;
 @group(0) @binding(4) var<storage, read_write> conicOut: array<vec4f>;
 @group(0) @binding(5) var<storage, read_write> clipPosOut: array<vec4f>;
-@group(0) @binding(6) var<storage, read_write> depthKeysOut: array<f32>;
-@group(0) @binding(7) var<storage, read_write> sortedIndicesOut: array<u32>;
+@group(0) @binding(6) var<storage, read_write> depthOut: array<f32>;
+@group(0) @binding(7) var<storage, read_write> depthRange: array<atomic<u32>>;
 
-const HIDE_DEPTH_KEY: f32 = 3.4e38;
-
+// Splats hidden here (behind-camera / degenerate covariance) get a
+// negative depth sentinel (real depths are always positive: depth is
+// -viewPos.z and valid splats are always in front of the near plane) so
+// the later bucketize pass can detect and route them to bucket 0 without
+// perturbing the min/max depth range; their conic/radius stay at zero, so
+// they never rasterize any fragments regardless of which slot they end up
+// in after sorting.
 fn hide(index: u32) {
-  depthKeysOut[index] = HIDE_DEPTH_KEY;
+  depthOut[index] = -1.0;
   conicOut[index] = vec4f(0.0, 0.0, 0.0, 0.0);
   clipPosOut[index] = vec4f(0.0, 0.0, -2.0, 1.0);
 }
@@ -269,7 +297,6 @@ fn csMain(@builtin(global_invocation_id) globalId: vec3u) {
   if (index >= frame.splatCount) {
     return;
   }
-  sortedIndicesOut[index] = index;
 
   let modelRot = quatToMat3(frame.modelQuat);
   let center = modelRot * positions[index].xyz;
@@ -281,7 +308,14 @@ fn csMain(@builtin(global_invocation_id) globalId: vec3u) {
     hide(index);
     return;
   }
-  depthKeysOut[index] = viewPos.z;
+  let depth = -viewPos.z;
+  depthOut[index] = depth;
+  // Positive f32 bit patterns are monotonically ordered when reinterpreted
+  // as u32, so plain atomicMin/atomicMax on the bitcast value works
+  // directly -- no sign-flip trick needed since depth is always positive
+  // here (behind-camera splats are already routed through hide() above).
+  atomicMin(&depthRange[0], bitcast<u32>(depth));
+  atomicMax(&depthRange[1], bitcast<u32>(depth));
 
   // 3D world-space covariance: Sigma = R * diag(s^2) * R^T. Build it via
   // M = R * diag(s) (columns scaled by each axis's sigma) so Sigma = M*M^T.
@@ -349,50 +383,176 @@ fn csMain(@builtin(global_invocation_id) globalId: vec3u) {
 }
 `;
 
-// Standard GPU bitonic sort network stage: one (j, k) comparator pass over
-// the (depthKey, splatIndex) pairs. The full per-frame sort issues one
-// dispatch per precomputed (j, k) pair (see `buildBitonicPasses` below);
-// consecutive dispatches within a single WebGPU compute pass are guaranteed
-// to observe each other's storage-buffer writes, so no additional
-// synchronization is required between passes.
-const GSPLAT_SORT_SHADER = /* wgsl */ `
-struct SortParams {
-  j: u32,
-  k: u32,
-  count: u32,
-  _pad: u32,
+// --- Back-to-front counting sort ---
+//
+// A naive per-frame GPU bitonic sort over the full splat count needs
+// O(n log^2 n) comparator passes (e.g. ~190 sequential dispatches for
+// ~270k splats), which dominates frame time even on capable GPUs. Instead,
+// this stage sorts by bucketing each splat's depth into `BUCKET_COUNT`
+// (65536) buckets spanning the *actual* min/max depth seen this frame
+// (computed by the project pass above), then uses a classic parallel
+// counting sort:
+//
+//   1. clear      - zero the per-bucket counts and reset the depth range.
+//   2. project    - (previous shader) computes each splat's depth and
+//                   atomically widens the min/max depth range.
+//   3. bucketize  - maps each splat's depth into a bucket index and
+//                   atomically increments that bucket's count.
+//   4. scan-shift - right-shifts the bucket counts by one slot (bucket 0
+//                   becomes 0; bucket i becomes the *original* count of
+//                   bucket i-1), which turns the following inclusive scan
+//                   into an *exclusive* prefix sum of the original counts
+//                   -- i.e. each bucket's starting offset in the final
+//                   sorted order.
+//   5. scan-step  - `log2(BUCKET_COUNT)` Hillis-Steele inclusive-scan
+//                   passes (offsets 1, 2, 4, ..., BUCKET_COUNT/2),
+//                   ping-ponging between two buffers.
+//   6. placement  - each splat atomically claims the next free slot in its
+//                   bucket (starting from that bucket's scanned offset)
+//                   and writes its own index there.
+//
+// Total per-frame dispatches: clear + bucketize + scan-shift +
+// log2(65536) scan-steps + placement = 1 + 1 + 1 + 16 + 1 = 20, over
+// buffers of at most `max(splatCount, BUCKET_COUNT)` elements -- a small
+// fraction of the bitonic approach's cost, with full 16-bit depth ordering
+// precision since the bucket range adapts to the scene every frame.
+const GSPLAT_CLEAR_SHADER = /* wgsl */ `
+struct ClearParams {
+  bucketCount: u32,
+  _pad0: u32,
+  _pad1: u32,
+  _pad2: u32,
 }
 
-@group(0) @binding(0) var<uniform> params: SortParams;
-@group(0) @binding(1) var<storage, read_write> keys: array<f32>;
-@group(0) @binding(2) var<storage, read_write> indices: array<u32>;
+@group(0) @binding(0) var<uniform> params: ClearParams;
+@group(0) @binding(1) var<storage, read_write> bucketCounts: array<atomic<u32>>;
+@group(0) @binding(2) var<storage, read_write> depthRange: array<atomic<u32>>;
 
 @compute @workgroup_size(256)
 fn csMain(@builtin(global_invocation_id) globalId: vec3u) {
   let i = globalId.x;
-  if (i >= params.count) {
+  if (i < params.bucketCount) {
+    atomicStore(&bucketCounts[i], 0u);
+  }
+  if (i == 0u) {
+    // 0x7f7fffff is the bit pattern of the largest finite f32 -- used as
+    // "+infinity" for the running atomicMin so the first real depth always
+    // wins. 0u (0.0) is the smallest possible non-negative depth bit
+    // pattern, correct as the initial atomicMax value.
+    atomicStore(&depthRange[0], 0x7f7fffffu);
+    atomicStore(&depthRange[1], 0u);
+  }
+}
+`;
+
+const GSPLAT_BUCKETIZE_SHADER = /* wgsl */ `
+struct BucketizeParams {
+  splatCount: u32,
+  bucketCount: u32,
+  _pad0: u32,
+  _pad1: u32,
+}
+
+@group(0) @binding(0) var<uniform> params: BucketizeParams;
+@group(0) @binding(1) var<storage, read> depthIn: array<f32>;
+@group(0) @binding(2) var<storage, read> depthRange: array<u32>;
+@group(0) @binding(3) var<storage, read_write> bucketCounts: array<atomic<u32>>;
+@group(0) @binding(4) var<storage, read_write> bucketIndexOut: array<u32>;
+
+@compute @workgroup_size(64)
+fn csMain(@builtin(global_invocation_id) globalId: vec3u) {
+  let index = globalId.x;
+  if (index >= params.splatCount) {
     return;
   }
-  let ixj = i ^ params.j;
-  if (ixj <= i || ixj >= params.count) {
+  let depth = depthIn[index];
+  var bucket = 0u;
+  if (depth >= 0.0) {
+    let minDepth = bitcast<f32>(depthRange[0]);
+    let maxDepth = bitcast<f32>(depthRange[1]);
+    let range = max(1e-6, maxDepth - minDepth);
+    let t = clamp((depth - minDepth) / range, 0.0, 1.0);
+    bucket = min(params.bucketCount - 1u, u32(t * f32(params.bucketCount - 1u)));
+  }
+  bucketIndexOut[index] = bucket;
+  atomicAdd(&bucketCounts[bucket], 1u);
+}
+`;
+
+const GSPLAT_SCAN_SHIFT_SHADER = /* wgsl */ `
+struct ScanShiftParams {
+  bucketCount: u32,
+  _pad0: u32,
+  _pad1: u32,
+  _pad2: u32,
+}
+
+@group(0) @binding(0) var<uniform> params: ScanShiftParams;
+@group(0) @binding(1) var<storage, read> countsIn: array<u32>;
+@group(0) @binding(2) var<storage, read_write> scanOut: array<u32>;
+
+@compute @workgroup_size(256)
+fn csMain(@builtin(global_invocation_id) globalId: vec3u) {
+  let i = globalId.x;
+  if (i >= params.bucketCount) {
     return;
   }
-  let ascending = (i & params.k) == 0u;
-  let ki = keys[i];
-  let kj = keys[ixj];
-  var doSwap = false;
-  if (ascending) {
-    doSwap = ki > kj;
+  if (i == 0u) {
+    scanOut[i] = 0u;
   } else {
-    doSwap = ki < kj;
+    scanOut[i] = countsIn[i - 1u];
   }
-  if (doSwap) {
-    keys[i] = kj;
-    keys[ixj] = ki;
-    let tmpIndex = indices[i];
-    indices[i] = indices[ixj];
-    indices[ixj] = tmpIndex;
+}
+`;
+
+const GSPLAT_SCAN_STEP_SHADER = /* wgsl */ `
+struct ScanStepParams {
+  offset: u32,
+  bucketCount: u32,
+  _pad0: u32,
+  _pad1: u32,
+}
+
+@group(0) @binding(0) var<uniform> params: ScanStepParams;
+@group(0) @binding(1) var<storage, read> scanIn: array<u32>;
+@group(0) @binding(2) var<storage, read_write> scanOut: array<u32>;
+
+@compute @workgroup_size(256)
+fn csMain(@builtin(global_invocation_id) globalId: vec3u) {
+  let i = globalId.x;
+  if (i >= params.bucketCount) {
+    return;
   }
+  if (i >= params.offset) {
+    scanOut[i] = scanIn[i] + scanIn[i - params.offset];
+  } else {
+    scanOut[i] = scanIn[i];
+  }
+}
+`;
+
+const GSPLAT_PLACEMENT_SHADER = /* wgsl */ `
+struct PlacementParams {
+  splatCount: u32,
+  _pad0: u32,
+  _pad1: u32,
+  _pad2: u32,
+}
+
+@group(0) @binding(0) var<uniform> params: PlacementParams;
+@group(0) @binding(1) var<storage, read> bucketIndexIn: array<u32>;
+@group(0) @binding(2) var<storage, read_write> bucketCursor: array<atomic<u32>>;
+@group(0) @binding(3) var<storage, read_write> sortedIndicesOut: array<u32>;
+
+@compute @workgroup_size(64)
+fn csMain(@builtin(global_invocation_id) globalId: vec3u) {
+  let index = globalId.x;
+  if (index >= params.splatCount) {
+    return;
+  }
+  let bucket = bucketIndexIn[index];
+  let slot = atomicAdd(&bucketCursor[bucket], 1u);
+  sortedIndicesOut[slot] = index;
 }
 `;
 
@@ -460,26 +620,14 @@ struct VertexOutput {
 }
 `;
 
-/** Smallest power of two >= `value` (minimum 2, so the bitonic network is
- * always well-defined even for tiny splat counts). */
-function nextPowerOfTwo(value: number): number {
-  let result = 2;
-  while (result < value) {
-    result *= 2;
+/** Precompute the fixed sequence of Hillis-Steele scan offsets
+ * (1, 2, 4, ..., BUCKET_COUNT / 2) for the counting-sort prefix scan. */
+function buildScanStepOffsets(bucketCount: number): number[] {
+  const offsets: number[] = [];
+  for (let offset = 1; offset < bucketCount; offset *= 2) {
+    offsets.push(offset);
   }
-  return result;
-}
-
-/** Precompute the full (j, k) comparator schedule for a bitonic sort over
- * `count` elements (count must be a power of two). */
-function buildBitonicPassSchedule(count: number): Array<{ j: number; k: number }> {
-  const passes: Array<{ j: number; k: number }> = [];
-  for (let k = 2; k <= count; k *= 2) {
-    for (let j = Math.floor(k / 2); j > 0; j = Math.floor(j / 2)) {
-      passes.push({ j, k });
-    }
-  }
-  return passes;
+  return offsets;
 }
 
 export type GSplatWebGpuStage = WebGpuStage & {
@@ -532,7 +680,6 @@ export function createGSplatWebGpuStage(
         ? await loadSogFromUrl(sourceOrLoadResult, device)
         : sourceOrLoadResult;
       const numSplats = loadResult.buffers.numSplats;
-      const paddedCount = nextPowerOfTwo(Math.max(2, numSplats));
 
       const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
 
@@ -614,34 +761,21 @@ export function createGSplatWebGpuStage(
 
       // --- Project (per frame) ---
       const conicBuffer = device.createBuffer({
-        size: paddedCount * 16,
+        size: numSplats * 16,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       });
       const clipPosBuffer = device.createBuffer({
-        size: paddedCount * 16,
+        size: numSplats * 16,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       });
-      const depthKeysBuffer = device.createBuffer({
-        size: paddedCount * 4,
+      const depthBuffer = device.createBuffer({
+        size: numSplats * 4,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       });
-      const sortedIndicesBuffer = device.createBuffer({
-        size: paddedCount * 4,
+      const depthRangeBuffer = device.createBuffer({
+        size: 8,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       });
-
-      // Initialize the full (padded) range once: padding entries (index >=
-      // numSplats) get the "hide" sentinel key and are never touched again
-      // (the project pass only writes index < splatCount), so after every
-      // per-frame sort they always end up in the tail past the first
-      // `numSplats` slots -- exactly the ones actually drawn.
-      const initialKeys = new Float32Array(paddedCount).fill(HIDE_DEPTH_KEY);
-      device.queue.writeBuffer(depthKeysBuffer, 0, initialKeys);
-      const initialIndices = new Uint32Array(paddedCount);
-      for (let i = 0; i < paddedCount; i += 1) {
-        initialIndices[i] = i;
-      }
-      device.queue.writeBuffer(sortedIndicesBuffer, 0, initialIndices);
 
       const projectBindGroupLayout = device.createBindGroupLayout({
         entries: [
@@ -669,44 +803,184 @@ export function createGSplatWebGpuStage(
           { binding: 3, resource: { buffer: loadResult.buffers.rotationsBuffer } },
           { binding: 4, resource: { buffer: conicBuffer } },
           { binding: 5, resource: { buffer: clipPosBuffer } },
-          { binding: 6, resource: { buffer: depthKeysBuffer } },
-          { binding: 7, resource: { buffer: sortedIndicesBuffer } },
+          { binding: 6, resource: { buffer: depthBuffer } },
+          { binding: 7, resource: { buffer: depthRangeBuffer } },
         ],
       });
 
-      // --- Sort (per frame): precompute the full bitonic pass schedule and
-      // its bind groups once; each pass gets its own tiny, write-once
-      // uniform buffer (avoids any read-after-write hazard from repeatedly
-      // rewriting a single shared params buffer before the encoder submits,
-      // since `queue.writeBuffer` calls do not interleave with compute
-      // dispatches recorded into the same not-yet-submitted encoder). ---
-      const sortBindGroupLayout = device.createBindGroupLayout({
+      // --- Counting sort (per frame): clear -> bucketize -> scan-shift ->
+      // scan-steps -> placement. See the shader doc comment above
+      // GSPLAT_CLEAR_SHADER for the full algorithm description. All bind
+      // groups are precomputed once here (buffer sizes are fixed for the
+      // lifetime of this stage), so per-frame execution is just a fixed
+      // sequence of dispatches with no further setup. ---
+      const bucketCountsBuffer = device.createBuffer({
+        size: BUCKET_COUNT * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      const bucketIndexBuffer = device.createBuffer({
+        size: numSplats * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      const scanBufferA = device.createBuffer({
+        size: BUCKET_COUNT * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      const scanBufferB = device.createBuffer({
+        size: BUCKET_COUNT * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      const sortedIndicesBuffer = device.createBuffer({
+        size: numSplats * 4,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+
+      const clearParamsBuffer = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(clearParamsBuffer, 0, new Uint32Array([BUCKET_COUNT, 0, 0, 0]));
+      const clearBindGroupLayout = device.createBindGroupLayout({
         entries: [
           { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
           { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
           { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
         ],
       });
-      const sortModule = device.createShaderModule({ code: GSPLAT_SORT_SHADER });
-      const sortPipeline = device.createComputePipeline({
-        layout: device.createPipelineLayout({ bindGroupLayouts: [sortBindGroupLayout] }),
-        compute: { module: sortModule, entryPoint: 'csMain' },
+      const clearModule = device.createShaderModule({ code: GSPLAT_CLEAR_SHADER });
+      const clearPipeline = device.createComputePipeline({
+        layout: device.createPipelineLayout({ bindGroupLayouts: [clearBindGroupLayout] }),
+        compute: { module: clearModule, entryPoint: 'csMain' },
       });
-      const sortPasses: SortPass[] = buildBitonicPassSchedule(paddedCount).map(({ j, k }) => {
+      const clearBindGroup = device.createBindGroup({
+        layout: clearBindGroupLayout,
+        entries: [
+          { binding: 0, resource: { buffer: clearParamsBuffer } },
+          { binding: 1, resource: { buffer: bucketCountsBuffer } },
+          { binding: 2, resource: { buffer: depthRangeBuffer } },
+        ],
+      });
+
+      const bucketizeParamsBuffer = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(bucketizeParamsBuffer, 0, new Uint32Array([numSplats, BUCKET_COUNT, 0, 0]));
+      const bucketizeBindGroupLayout = device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+          { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+          { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+          { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+          { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        ],
+      });
+      const bucketizeModule = device.createShaderModule({ code: GSPLAT_BUCKETIZE_SHADER });
+      const bucketizePipeline = device.createComputePipeline({
+        layout: device.createPipelineLayout({ bindGroupLayouts: [bucketizeBindGroupLayout] }),
+        compute: { module: bucketizeModule, entryPoint: 'csMain' },
+      });
+      const bucketizeBindGroup = device.createBindGroup({
+        layout: bucketizeBindGroupLayout,
+        entries: [
+          { binding: 0, resource: { buffer: bucketizeParamsBuffer } },
+          { binding: 1, resource: { buffer: depthBuffer } },
+          { binding: 2, resource: { buffer: depthRangeBuffer } },
+          { binding: 3, resource: { buffer: bucketCountsBuffer } },
+          { binding: 4, resource: { buffer: bucketIndexBuffer } },
+        ],
+      });
+
+      const scanShiftParamsBuffer = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(scanShiftParamsBuffer, 0, new Uint32Array([BUCKET_COUNT, 0, 0, 0]));
+      const scanShiftBindGroupLayout = device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+          { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+          { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        ],
+      });
+      const scanShiftModule = device.createShaderModule({ code: GSPLAT_SCAN_SHIFT_SHADER });
+      const scanShiftPipeline = device.createComputePipeline({
+        layout: device.createPipelineLayout({ bindGroupLayouts: [scanShiftBindGroupLayout] }),
+        compute: { module: scanShiftModule, entryPoint: 'csMain' },
+      });
+      // Shift reads the finalized bucketCounts and writes the shifted
+      // sequence into scanBufferA (the first ping-pong buffer).
+      const scanShiftBindGroup = device.createBindGroup({
+        layout: scanShiftBindGroupLayout,
+        entries: [
+          { binding: 0, resource: { buffer: scanShiftParamsBuffer } },
+          { binding: 1, resource: { buffer: bucketCountsBuffer } },
+          { binding: 2, resource: { buffer: scanBufferA } },
+        ],
+      });
+
+      const scanStepBindGroupLayout = device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+          { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+          { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        ],
+      });
+      const scanStepModule = device.createShaderModule({ code: GSPLAT_SCAN_STEP_SHADER });
+      const scanStepPipeline = device.createComputePipeline({
+        layout: device.createPipelineLayout({ bindGroupLayouts: [scanStepBindGroupLayout] }),
+        compute: { module: scanStepModule, entryPoint: 'csMain' },
+      });
+      // Hillis-Steele ping-pong: step i reads from A and writes to B when i
+      // is even (0-based), and vice versa when odd. `BUCKET_SCAN_STEP_COUNT`
+      // (16 for BUCKET_COUNT=65536) is even, so the final step (index 15,
+      // odd) writes back into scanBufferA -- i.e. the finished exclusive
+      // prefix sum always ends up in scanBufferA, which `placementBindGroup`
+      // below relies on.
+      const scanSteps: ScanStep[] = buildScanStepOffsets(BUCKET_COUNT).map((offset, stepIndex) => {
         const paramsBuffer = device.createBuffer({
           size: 16,
           usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
-        device.queue.writeBuffer(paramsBuffer, 0, new Uint32Array([j, k, paddedCount, 0]));
+        device.queue.writeBuffer(paramsBuffer, 0, new Uint32Array([offset, BUCKET_COUNT, 0, 0]));
+        const readFromA = stepIndex % 2 === 0;
         const bindGroup = device.createBindGroup({
-          layout: sortBindGroupLayout,
+          layout: scanStepBindGroupLayout,
           entries: [
             { binding: 0, resource: { buffer: paramsBuffer } },
-            { binding: 1, resource: { buffer: depthKeysBuffer } },
-            { binding: 2, resource: { buffer: sortedIndicesBuffer } },
+            { binding: 1, resource: { buffer: readFromA ? scanBufferA : scanBufferB } },
+            { binding: 2, resource: { buffer: readFromA ? scanBufferB : scanBufferA } },
           ],
         });
         return { paramsBuffer, bindGroup };
+      });
+
+      const placementParamsBuffer = device.createBuffer({
+        size: 16,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      device.queue.writeBuffer(placementParamsBuffer, 0, new Uint32Array([numSplats, 0, 0, 0]));
+      const placementBindGroupLayout = device.createBindGroupLayout({
+        entries: [
+          { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+          { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+          { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+          { binding: 3, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+        ],
+      });
+      const placementModule = device.createShaderModule({ code: GSPLAT_PLACEMENT_SHADER });
+      const placementPipeline = device.createComputePipeline({
+        layout: device.createPipelineLayout({ bindGroupLayouts: [placementBindGroupLayout] }),
+        compute: { module: placementModule, entryPoint: 'csMain' },
+      });
+      const placementBindGroup = device.createBindGroup({
+        layout: placementBindGroupLayout,
+        entries: [
+          { binding: 0, resource: { buffer: placementParamsBuffer } },
+          { binding: 1, resource: { buffer: bucketIndexBuffer } },
+          { binding: 2, resource: { buffer: scanBufferA } },
+          { binding: 3, resource: { buffer: sortedIndicesBuffer } },
+        ],
       });
 
       // --- Render ---
@@ -766,11 +1040,27 @@ export function createGSplatWebGpuStage(
         projectBindGroup,
         conicBuffer,
         clipPosBuffer,
-        depthKeysBuffer,
+        depthBuffer,
+        depthRangeBuffer,
+        clearPipeline,
+        clearBindGroup,
+        clearParamsBuffer,
+        bucketizePipeline,
+        bucketizeBindGroup,
+        bucketizeParamsBuffer,
+        bucketCountsBuffer,
+        bucketIndexBuffer,
+        scanShiftPipeline,
+        scanShiftBindGroup,
+        scanShiftParamsBuffer,
+        scanStepPipeline,
+        scanSteps,
+        scanBufferA,
+        scanBufferB,
+        placementPipeline,
+        placementBindGroup,
+        placementParamsBuffer,
         sortedIndicesBuffer,
-        paddedCount,
-        sortPipeline,
-        sortPasses,
         renderPipeline,
         renderBindGroup,
         targetTexture: null,
@@ -806,7 +1096,7 @@ export function createGSplatWebGpuStage(
     runtimeState.device.queue.writeBuffer(
       runtimeState.frameUniformBuffer,
       144,
-      new Uint32Array([runtimeState.loadResult.buffers.numSplats, runtimeState.paddedCount, 0, 0]),
+      new Uint32Array([runtimeState.loadResult.buffers.numSplats, 0, 0, 0]),
     );
     runtimeState.device.queue.writeBuffer(
       runtimeState.frameUniformBuffer,
@@ -853,11 +1143,20 @@ export function createGSplatWebGpuStage(
     rt.frameUniformBuffer.destroy();
     rt.conicBuffer.destroy();
     rt.clipPosBuffer.destroy();
-    rt.depthKeysBuffer.destroy();
-    rt.sortedIndicesBuffer.destroy();
-    for (const pass of rt.sortPasses) {
-      pass.paramsBuffer.destroy();
+    rt.depthBuffer.destroy();
+    rt.depthRangeBuffer.destroy();
+    rt.clearParamsBuffer.destroy();
+    rt.bucketizeParamsBuffer.destroy();
+    rt.bucketCountsBuffer.destroy();
+    rt.bucketIndexBuffer.destroy();
+    rt.scanShiftParamsBuffer.destroy();
+    for (const step of rt.scanSteps) {
+      step.paramsBuffer.destroy();
     }
+    rt.scanBufferA.destroy();
+    rt.scanBufferB.destroy();
+    rt.placementParamsBuffer.destroy();
+    rt.sortedIndicesBuffer.destroy();
     rt.targetTexture?.destroy();
     runtime = null;
     loadPromise = null;
@@ -901,16 +1200,38 @@ export function createGSplatWebGpuStage(
         runtime.decoded = true;
       }
 
+      // Counting sort: clear -> project -> bucketize -> scan-shift ->
+      // scan-steps -> placement (see the doc comment above
+      // GSPLAT_CLEAR_SHADER). `clear` must run *before* `project`, since
+      // project's atomicMin/atomicMax calls widen `depthRange` from
+      // whatever clear just reset it to; running clear any later would
+      // wipe out project's freshly computed depth range.
+      const bucketWorkgroups = Math.ceil(BUCKET_COUNT / 256);
+      computePass.setPipeline(runtime.clearPipeline);
+      computePass.setBindGroup(0, runtime.clearBindGroup);
+      computePass.dispatchWorkgroups(bucketWorkgroups);
+
       computePass.setPipeline(runtime.projectPipeline);
       computePass.setBindGroup(0, runtime.projectBindGroup);
       computePass.dispatchWorkgroups(Math.ceil(numSplats / 64));
 
-      const sortWorkgroups = Math.ceil(runtime.paddedCount / 256);
-      computePass.setPipeline(runtime.sortPipeline);
-      for (const pass of runtime.sortPasses) {
-        computePass.setBindGroup(0, pass.bindGroup);
-        computePass.dispatchWorkgroups(sortWorkgroups);
+      computePass.setPipeline(runtime.bucketizePipeline);
+      computePass.setBindGroup(0, runtime.bucketizeBindGroup);
+      computePass.dispatchWorkgroups(Math.ceil(numSplats / 64));
+
+      computePass.setPipeline(runtime.scanShiftPipeline);
+      computePass.setBindGroup(0, runtime.scanShiftBindGroup);
+      computePass.dispatchWorkgroups(bucketWorkgroups);
+
+      computePass.setPipeline(runtime.scanStepPipeline);
+      for (const step of runtime.scanSteps) {
+        computePass.setBindGroup(0, step.bindGroup);
+        computePass.dispatchWorkgroups(bucketWorkgroups);
       }
+
+      computePass.setPipeline(runtime.placementPipeline);
+      computePass.setBindGroup(0, runtime.placementBindGroup);
+      computePass.dispatchWorkgroups(Math.ceil(numSplats / 64));
       computePass.end();
 
       const renderPass = context.encoder.beginRenderPass({
