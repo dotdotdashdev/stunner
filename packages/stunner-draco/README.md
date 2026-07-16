@@ -10,7 +10,7 @@ and returns a `RenderScene` ready for `engine.setScene()`.
 npm install @dotdotdash/stunner-draco @dotdotdash/stunner-core @gltf-transform/core @gltf-transform/extensions draco3dgltf
 ```
 
-Peer dependencies: `@dotdotdash/stunner-core ^0.3.2`, `@gltf-transform/core ^4.2.1`,
+Peer dependencies: `@dotdotdash/stunner-core ^0.3.3`, `@gltf-transform/core ^4.2.1`,
 `@gltf-transform/extensions ^4.2.1`, `draco3dgltf ^1.5.7`.
 
 ## Usage
