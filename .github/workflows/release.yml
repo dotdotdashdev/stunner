@@ -171,40 +171,22 @@ jobs:
             if [[ "$previous" == "$version" ]]; then
               should_release=false
             else
-              PREVIOUS_VERSION="$previous" \
-              CURRENT_VERSION="$version" \
-              node <<'NODE'
-              const previous = process.env.PREVIOUS_VERSION;
-              const current = process.env.CURRENT_VERSION;
-              const pattern = /^(\d+)\.(\d+)\.(\d+)$/;
+              if [[ ! "$previous" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "::error::Expected stable x.y.z versions, got $previous -> $version"
+                exit 1
+              fi
 
-              const oldMatch = pattern.exec(previous);
-              const newMatch = pattern.exec(current);
+              IFS='.' read -r old_major old_minor old_patch <<< "$previous"
+              IFS='.' read -r new_major new_minor new_patch <<< "$version"
 
-              if (!oldMatch || !newMatch) {
-                throw new Error(
-                  `Expected stable x.y.z versions, got ${previous} -> ${current}`
-                );
-              }
+              if [[ "$new_major" -ne "$old_major" ]] ||
+                 [[ "$new_minor" -ne "$old_minor" ]] ||
+                 [[ "$new_patch" -ne "$((old_patch + 1))" ]]; then
+                echo "::error::Expected exactly one patch increment, got $previous -> $version"
+                exit 1
+              fi
 
-              const oldVersion = oldMatch.slice(1).map(Number);
-              const newVersion = newMatch.slice(1).map(Number);
-
-              const valid =
-                newVersion[0] === oldVersion[0] &&
-                newVersion[1] === oldVersion[1] &&
-                newVersion[2] === oldVersion[2] + 1;
-
-              if (!valid) {
-                throw new Error(
-                  `Expected exactly one patch increment, got ${previous} -> ${current}`
-                );
-              }
-
-              console.log(
-                `Validated patch increment: ${previous} -> ${current}`
-              );
-              NODE
+              echo "Validated patch increment: $previous -> $version"
             fi
           fi
 
