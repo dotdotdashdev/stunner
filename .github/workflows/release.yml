@@ -32,6 +32,7 @@ jobs:
       PACKAGE_SPECS: |
         packages/stunner-core|@dotdotdash/stunner-core
         packages/stunner-draco|@dotdotdash/stunner-draco
+        packages/stunner-gsplat|@dotdotdash/stunner-gsplat
         packages/stunner-react|@dotdotdash/stunner-react
         packages/stunner-usd|@dotdotdash/stunner-usd
 
@@ -143,8 +144,8 @@ jobs:
               tr -d ' '
           )"
 
-          if [[ "$package_count" != 4 ]]; then
-            echo "::error::Expected exactly four publishable packages."
+          if [[ "$package_count" != 5 ]]; then
+            echo "::error::Expected exactly five publishable packages."
             exit 1
           fi
 

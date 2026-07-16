@@ -8,6 +8,7 @@ This repository contains the closed-source library packages:
 - `@dotdotdash/stunner-react` in `packages/stunner-react`
 - `@dotdotdash/stunner-draco` in `packages/stunner-draco` (optional Draco-compressed glTF addon)
 - `@dotdotdash/stunner-usd` in `packages/stunner-usd` (optional USD/USDZ loader addon)
+- `@dotdotdash/stunner-gsplat` in `packages/stunner-gsplat` (optional Gaussian-splat addon)
 
 ## Agent Context Documentation
 
@@ -21,6 +22,7 @@ npm install @dotdotdash/stunner-core
 # Optional addons
 npm install @dotdotdash/stunner-draco
 npm install @dotdotdash/stunner-usd fflate
+npm install @dotdotdash/stunner-gsplat
 npm install @dotdotdash/stunner-react
 ```
 
