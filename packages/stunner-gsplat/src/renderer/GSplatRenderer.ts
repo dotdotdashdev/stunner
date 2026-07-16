@@ -205,9 +205,9 @@ fn csMain(@builtin(global_invocation_id) globalId: vec3u) {
 `;
 
 // Shared per-frame uniform layout for both the project (compute) and render
-// (vertex) pipelines. Field order/size must match `writeFrameUniforms()`
-// below exactly (std140-ish packing: two mat4x4f, then four f32, then four
-// u32 = 160 bytes total).
+// (vertex) pipelines. Field order/size must match `updateFrameUniforms()`
+// below exactly (std140-ish packing: two mat4x4f, four f32, four u32, then
+// one vec4f = 176 bytes total).
 const FRAME_UNIFORMS_WGSL = /* wgsl */ `
 struct FrameUniforms {
   viewMatrix: mat4x4f,
@@ -220,6 +220,13 @@ struct FrameUniforms {
   paddedCount: u32,
   _pad0: u32,
   _pad1: u32,
+  // Caller-supplied corrective rotation (x, y, z, w quaternion) applied to
+  // every splat's position and orientation before projection. Defaults to
+  // the identity quaternion (0, 0, 0, 1); intentionally *not* baked into
+  // the SOG decode step, since it corrects for a specific asset's capture
+  // orientation rather than anything about the SOG format itself -- callers
+  // (e.g. a demo example) supply the value that matches their asset.
+  modelQuat: vec4f,
 }
 `;
 
@@ -264,7 +271,8 @@ fn csMain(@builtin(global_invocation_id) globalId: vec3u) {
   }
   sortedIndicesOut[index] = index;
 
-  let center = positions[index].xyz;
+  let modelRot = quatToMat3(frame.modelQuat);
+  let center = modelRot * positions[index].xyz;
   let viewPos4 = frame.viewMatrix * vec4f(center, 1.0);
   let viewPos = viewPos4.xyz;
   let clip = frame.projectionMatrix * viewPos4;
@@ -277,8 +285,10 @@ fn csMain(@builtin(global_invocation_id) globalId: vec3u) {
 
   // 3D world-space covariance: Sigma = R * diag(s^2) * R^T. Build it via
   // M = R * diag(s) (columns scaled by each axis's sigma) so Sigma = M*M^T.
+  // rot folds in the model-space corrective rotation ahead of each
+  // splat's own decoded orientation.
   let s = scales[index].xyz;
-  let rot = quatToMat3(rotations[index]);
+  let rot = modelRot * quatToMat3(rotations[index]);
   let m0 = rot[0] * s.x;
   let m1 = rot[1] * s.y;
   let m2 = rot[2] * s.z;
@@ -476,12 +486,38 @@ export type GSplatWebGpuStage = WebGpuStage & {
   /** Destroys every GPU resource this stage owns, including the decoded
    * SOG asset's textures/buffers. Safe to call multiple times. */
   dispose: () => void;
+  /**
+   * Replace the corrective/animation rotation (x, y, z, w quaternion)
+   * applied to every splat's position and orientation before projection.
+   * Safe to call every frame (e.g. from a host's `beforeFrame` hook to
+   * animate a slow yaw spin) -- the rotation math itself (accumulating an
+   * angle over time, combining it with any static corrective rotation,
+   * etc.) is the caller's responsibility; this stage only ever applies
+   * whatever quaternion it was last given.
+   */
+  setModelRotation: (quat: readonly [number, number, number, number]) => void;
 };
 
-export function createGSplatWebGpuStage(sourceOrLoadResult: string | GSplatLoadResult, options: { camera?: Camera; name?: string }): GSplatWebGpuStage {
+export function createGSplatWebGpuStage(
+  sourceOrLoadResult: string | GSplatLoadResult,
+  options: {
+    camera?: Camera;
+    name?: string;
+    /**
+     * Corrective rotation (x, y, z, w quaternion) applied to every splat's
+     * position and orientation before projection. Defaults to identity.
+     * Use this to fix a specific asset's capture orientation (e.g. a SOG
+     * export that came in "upside down" relative to the scene) -- it is
+     * intentionally a per-call option rather than baked into the SOG
+     * decode step, since it corrects for the asset, not the format.
+     */
+    modelRotation?: readonly [number, number, number, number];
+  },
+): GSplatWebGpuStage {
   let runtime: GSplatRuntime | null = null;
   let loadPromise: Promise<void> | null = null;
   let loadError: string | null = null;
+  let modelRotation: readonly [number, number, number, number] = options.modelRotation ?? [0, 0, 0, 1];
 
   const ensureRuntime = async (device: GPUDevice) => {
     if (runtime || loadError || loadPromise) {
@@ -568,9 +604,10 @@ export function createGSplatWebGpuStage(sourceOrLoadResult: string | GSplatLoadR
         loadResult.width, loadResult.height, numSplats, 0,
       ]));
 
-      // --- Per-frame shared uniform (view/projection/viewport/counts) ---
+      // --- Per-frame shared uniform (view/projection/viewport/counts/model
+      // rotation) ---
       const frameUniformBuffer = device.createBuffer({
-        size: 160,
+        size: 176,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
       const frameUniformData = new Float32Array(32);
@@ -771,6 +808,11 @@ export function createGSplatWebGpuStage(sourceOrLoadResult: string | GSplatLoadR
       144,
       new Uint32Array([runtimeState.loadResult.buffers.numSplats, runtimeState.paddedCount, 0, 0]),
     );
+    runtimeState.device.queue.writeBuffer(
+      runtimeState.frameUniformBuffer,
+      160,
+      new Float32Array([modelRotation[0], modelRotation[1], modelRotation[2], modelRotation[3]]),
+    );
   };
 
   const ensureRenderTarget = (runtimeState: GSplatRuntime, sceneHdr: { texture: GPUTexture; view: GPUTextureView; format: GPUTextureFormat }) => {
@@ -892,6 +934,9 @@ export function createGSplatWebGpuStage(sourceOrLoadResult: string | GSplatLoadR
       );
     },
     dispose: disposeRuntime,
+    setModelRotation: (quat) => {
+      modelRotation = quat;
+    },
   };
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "@dotdotdash/stunner-react",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "React bindings and HUD component for @stunner/core",
   "license": "MIT",
   "type": "module",
@@ -19,7 +19,7 @@
     "react": "^19.0.0"
   },
   "devDependencies": {
-    "@dotdotdash/stunner-core": "0.3.3",
+    "@dotdotdash/stunner-core": "0.4.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3"
   },

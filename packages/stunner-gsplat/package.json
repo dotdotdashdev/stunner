@@ -1,6 +1,6 @@
 {
   "name": "@dotdotdash/stunner-gsplat",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "Gaussian-splat addon for @dotdotdash/stunner-core",
   "license": "MIT",
   "type": "module",
@@ -18,7 +18,7 @@
     "@dotdotdash/stunner-core": "^0.3.3"
   },
   "devDependencies": {
-    "@dotdotdash/stunner-core": "0.3.3",
+    "@dotdotdash/stunner-core": "0.4.0",
     "@webgpu/types": "^0.1.69"
   },
   "repository": {
