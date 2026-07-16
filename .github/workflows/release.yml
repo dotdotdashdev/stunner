@@ -180,14 +180,35 @@ jobs:
               IFS='.' read -r old_major old_minor old_patch <<< "$previous"
               IFS='.' read -r new_major new_minor new_patch <<< "$version"
 
-              if [[ "$new_major" -ne "$old_major" ]] ||
-                 [[ "$new_minor" -ne "$old_minor" ]] ||
-                 [[ "$new_patch" -ne "$((old_patch + 1))" ]]; then
-                echo "::error::Expected exactly one patch increment, got $previous -> $version"
+              valid_bump=false
+
+              # Patch bump: x.y.z -> x.y.(z+1)
+              if [[ "$new_major" -eq "$old_major" ]] &&
+                 [[ "$new_minor" -eq "$old_minor" ]] &&
+                 [[ "$new_patch" -eq "$((old_patch + 1))" ]]; then
+                valid_bump=true
+              fi
+
+              # Minor bump: x.y.z -> x.(y+1).0
+              if [[ "$new_major" -eq "$old_major" ]] &&
+                 [[ "$new_minor" -eq "$((old_minor + 1))" ]] &&
+                 [[ "$new_patch" -eq 0 ]]; then
+                valid_bump=true
+              fi
+
+              # Major bump: x.y.z -> (x+1).0.0
+              if [[ "$new_major" -eq "$((old_major + 1))" ]] &&
+                 [[ "$new_minor" -eq 0 ]] &&
+                 [[ "$new_patch" -eq 0 ]]; then
+                valid_bump=true
+              fi
+
+              if [[ "$valid_bump" != true ]]; then
+                echo "::error::Expected a valid patch, minor, or major increment, got $previous -> $version"
                 exit 1
               fi
 
-              echo "Validated patch increment: $previous -> $version"
+              echo "Validated version increment: $previous -> $version"
             fi
           fi
 
