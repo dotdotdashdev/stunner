@@ -1,6 +1,6 @@
-import type { MeshGeometry } from './MeshTypes.ts';
-import { VERTEX_STRIDE_BYTES } from './MeshTypes.ts';
-import type { Mat4 } from '../../math/Matrix.ts';
+import type { MeshGeometry } from './MeshTypes';
+import { VERTEX_STRIDE_BYTES } from './MeshTypes';
+import type { Mat4 } from '../../math/Matrix';
 
 // ── Utility functions ─────────────────────────────────────────────────────────
 
