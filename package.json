@@ -13,7 +13,5 @@
     "type": "git",
     "url": "git+https://github.com/dotdotdashdev/stunner.git"
   },
-  "publishConfig": {
-    "access": "public"
-  }
+  "private": true
 }

@@ -27,5 +27,8 @@
     "type": "git",
     "url": "https://github.com/dotdotdashdev/stunner.git",
     "directory": "packages/stunner-react"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
