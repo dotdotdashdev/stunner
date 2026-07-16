@@ -1,0 +1,32 @@
+{
+  "name": "@dotdotdash/stunner-gsplat",
+  "version": "0.3.3",
+  "description": "Gaussian-splat addon for @dotdotdash/stunner-core",
+  "license": "MIT",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "@dotdotdash/stunner-core": "^0.3.3"
+  },
+  "devDependencies": {
+    "@dotdotdash/stunner-core": "0.3.3",
+    "@webgpu/types": "^0.1.69"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dotdotdashdev/stunner.git",
+    "directory": "packages/stunner-gsplat"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

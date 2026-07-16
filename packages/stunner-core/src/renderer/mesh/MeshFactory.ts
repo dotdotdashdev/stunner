@@ -632,7 +632,6 @@ export const createCapsule = (options: CapsuleOptions = {}): MeshGeometry => {
 
   const bodyHeight = Math.max(0, height - radius * 2);
   const halfHeight = bodyHeight / 2;
-  const capHeight = radius;
 
   const sideVerts = (radialSegments + 1) * (heightSegments + 1);
   const capVerts = radialSegments * 2 + 2;

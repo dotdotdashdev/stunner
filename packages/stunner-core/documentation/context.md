@@ -69,6 +69,8 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/dynamic-textures.md`
 - USD assets (`@dotdotdash/stunner-usd` addon):
 	- `packages/stunner-core/documentation/usd-package.md`
+- Gaussian splats (`@dotdotdash/stunner-gsplat` addon):
+	- `packages/stunner-core/documentation/gsplat-package.md`
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
 	- `packages/stunner-core/documentation/light-buffers.md`
 	- `packages/stunner-core/documentation/camera-and-controllers.md`
