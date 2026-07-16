@@ -33,6 +33,10 @@ Available builders:
 - `createPlane(options)`
 - `createCircle(options)`
 - `createCylinder(options)`
+- `createCapsule(options)`
+- `createCone(options)`
+- `createDome(options)`
+- `createTorus(options)`
 
 These geometries can be used for both:
 
@@ -59,6 +63,18 @@ Segment options are clamped internally to safe minimums:
 - cylinder:
   - `radialSegments >= 3`
   - `heightSegments >= 1`
+- capsule:
+  - `radialSegments >= 3`
+  - `heightSegments >= 1`
+- cone:
+  - `radialSegments >= 3`
+  - `heightSegments >= 1`
+- dome:
+  - `latitudeSegments >= 1`
+  - `longitudeSegments >= 3`
+- torus:
+  - `radialSegments >= 3`
+  - `tubularSegments >= 3`
 
 Every factory option type accepts an optional `tessellationFactor`
 (defaults to `1`). The factor is multiplied into each segment count
@@ -70,8 +86,30 @@ authored detail without dropping below the safe minimum. See
 
 Cylinder-specific behaviors:
 
-- `topRadius = 0` produces a cone.
+- `topRadius = 0` produces a cone (as an alternative to the dedicated
+  `createCone` builder below — both are valid; `createCylinder` with
+  `topRadius = 0` keeps a flat base/side seam consistent with a cylinder,
+  while `createCone` is a purpose-built builder with its own
+  `baseRadius`/`peakRadius` options).
 - `openEnded = true` skips cap generation.
+
+Additional primitive notes:
+
+- `createCapsule({ radius, height, heightSegments, radialSegments })` — a
+  cylindrical body of length `max(0, height - radius * 2)` capped by two
+  simplified (flattened, not true-sphere) hemispherical caps. `openEnded`
+  is not supported (a capsule is always closed).
+- `createCone({ baseRadius, peakRadius, height, heightSegments,
+  radialSegments })` — like `createCylinder`, but always capped; set
+  `peakRadius = 0` (the default) for a traditional pointed cone, or a
+  positive value for a frustum. No `openEnded` option.
+- `createDome({ radius, latitudeSegments, longitudeSegments })` — an
+  upward-facing hemisphere (`latitude` spans 0 to 90 degrees), distinct
+  from `createSkySphere` (a full inverted sphere for equirectangular sky
+  panoramas; see below).
+- `createTorus({ tubeRadius, ringRadius, sectorAngle, radialSegments,
+  tubularSegments })` — `sectorAngle` (degrees, default `360`) allows a
+  partial ring (e.g. a half-torus arc).
 
 ## Sky-sphere factory
 
