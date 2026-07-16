@@ -1,5 +1,5 @@
 
-export const STUNNER_VERSION = '0.3.3';
+export const STUNNER_VERSION = '0.4.2';
 
 export { Camera, type CameraOptions, type CameraProjection, type CameraPhysicalAperture } from './camera/Camera';
 export { KeyboardController } from './camera/KeyboardController';
