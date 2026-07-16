@@ -25,8 +25,7 @@ const length = (v: Vec3): number => Math.hypot(v[0], v[1], v[2]);
  *
  * Differs from `MouseController` in that it always tracks a focal `target`
  * and exposes truck (left/right along screen X) + pedestal (up/down along
- * screen Y) instead of strafing. Used by the USD `worldOfMetal` demo and any
- * other caller that wants film-style camera handling.
+ * screen Y) instead of strafing.
  *
  * Wire `attach(canvas)` to bind DOM listeners; call `update(camera)` once per
  * frame to apply the latest state. The controller never owns the `Camera`.
