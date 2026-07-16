@@ -1,0 +1,447 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - package.json
+      - package-lock.json
+      - npm-shrinkwrap.json
+
+  # Allows an administrator to repair a partially completed release.
+  # Do not run this manually until npm trusted publishing is configured.
+  workflow_dispatch:
+
+# Process releases serially so two versions cannot publish simultaneously.
+concurrency:
+  group: npm-production-release
+  queue: max
+
+# Deny all GITHUB_TOKEN permissions unless a job explicitly requests them.
+permissions: {}
+
+jobs:
+  release:
+    name: Publish, tag, and create release
+
+    # Prevent a manually dispatched run from another branch.
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    # This must exactly match the environment you created.
+    environment: npm-production
+
+    permissions:
+      # Needed to push the version tag and create the GitHub Release.
+      contents: write
+
+      # Required for npm trusted publishing through OIDC.
+      id-token: write
+
+    outputs:
+      package: ${{ steps.meta.outputs.package }}
+      version: ${{ steps.meta.outputs.version }}
+      should_release: ${{ steps.meta.outputs.should_release }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          # Full history and tags are required for version comparison
+          # and for checking existing release tags.
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Ensure a supported npm version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Trusted publishing requires npm 11.5.1 or newer.
+          # Installing the current npm 11 release satisfies that
+          # requirement while avoiding an unbounded major upgrade.
+          npm install --global npm@11
+
+          echo "Node version:"
+          node --version
+
+          echo "npm version:"
+          npm --version
+
+      - name: Read package and version metadata
+        id: meta
+        shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          package="$(
+            node -p 'require("./package.json").name'
+          )"
+
+          version="$(
+            node -p 'require("./package.json").version'
+          )"
+
+          previous=""
+          should_release=true
+
+          # For an ordinary push, compare package.json against the
+          # previous main-branch commit.
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            if [[ -n "${BEFORE_SHA:-}" ]] &&
+               [[ "$BEFORE_SHA" != \
+                  "0000000000000000000000000000000000000000" ]]; then
+              previous="$(
+                git show "${BEFORE_SHA}:package.json" 2>/dev/null |
+                  jq -r '.version // empty' ||
+                  true
+              )"
+            fi
+
+            # package.json may change for reasons other than a version
+            # increment. Do not release in that case.
+            if [[ -n "$previous" ]] &&
+               [[ "$previous" == "$version" ]]; then
+              should_release=false
+            fi
+          fi
+
+          {
+            echo "package=$package"
+            echo "version=$version"
+            echo "previous=$previous"
+            echo "should_release=$should_release"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Package: $package"
+          echo "Previous version: ${previous:-unknown}"
+          echo "Current version: $version"
+          echo "Should release: $should_release"
+
+      - name: Report unchanged package version
+        if: steps.meta.outputs.should_release != 'true'
+        shell: bash
+        run: |
+          echo "package.json changed, but its version did not change."
+          echo "No npm package, tag, or GitHub Release will be created."
+
+      - name: Require exactly one patch increment
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          github.event_name == 'push'
+        shell: bash
+        env:
+          PREVIOUS_VERSION: ${{ steps.meta.outputs.previous }}
+          CURRENT_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$PREVIOUS_VERSION" ]]; then
+            echo "::error::Could not determine the previous package version."
+            exit 1
+          fi
+
+          node <<'NODE'
+          const previous = process.env.PREVIOUS_VERSION;
+          const current = process.env.CURRENT_VERSION;
+          const pattern = /^(\d+)\.(\d+)\.(\d+)$/;
+
+          const oldMatch = pattern.exec(previous);
+          const newMatch = pattern.exec(current);
+
+          if (!oldMatch || !newMatch) {
+            throw new Error(
+              `Expected stable x.y.z versions, got ${previous} -> ${current}`
+            );
+          }
+
+          const oldVersion = oldMatch.slice(1).map(Number);
+          const newVersion = newMatch.slice(1).map(Number);
+
+          const isSinglePatchIncrement =
+            newVersion[0] === oldVersion[0] &&
+            newVersion[1] === oldVersion[1] &&
+            newVersion[2] === oldVersion[2] + 1;
+
+          if (!isSinglePatchIncrement) {
+            throw new Error(
+              `Expected one patch increment, got ${previous} -> ${current}`
+            );
+          }
+
+          console.log(
+            `Validated patch increment: ${previous} -> ${current}`
+          );
+          NODE
+
+      - name: Inspect existing external release state
+        id: state
+        if: steps.meta.outputs.should_release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_NAME: ${{ steps.meta.outputs.package }}
+          PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          npm_exists=false
+          tag_exists=false
+          release_exists=false
+
+          # Check whether this exact package version is already on npm.
+          # This makes a rerun safe when npm publishing succeeded but a
+          # later GitHub operation failed.
+          if npm view \
+            "${PACKAGE_NAME}@${PACKAGE_VERSION}" \
+            version \
+            --json \
+            >/dev/null 2>&1; then
+            npm_exists=true
+
+            published_sha="$(
+              npm view \
+                "${PACKAGE_NAME}@${PACKAGE_VERSION}" \
+                gitHead \
+                --json \
+                2>/dev/null |
+                jq -r '. // empty' ||
+                true
+            )"
+
+            if [[ -n "$published_sha" ]] &&
+               [[ "$published_sha" != "$GITHUB_SHA" ]]; then
+              echo "::error::npm version already exists from another commit."
+              echo "::error::Published commit: ${published_sha}"
+              echo "::error::Current commit:   ${GITHUB_SHA}"
+              exit 1
+            fi
+          fi
+
+          # Check whether the tag already exists and points at this commit.
+          if git rev-parse -q --verify \
+            "refs/tags/v${PACKAGE_VERSION}^{commit}" \
+            >/dev/null; then
+            tag_exists=true
+
+            tagged_sha="$(
+              git rev-list -n 1 "v${PACKAGE_VERSION}"
+            )"
+
+            if [[ "$tagged_sha" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag v${PACKAGE_VERSION} points at another commit."
+              echo "::error::Tagged commit:  ${tagged_sha}"
+              echo "::error::Current commit: ${GITHUB_SHA}"
+              exit 1
+            fi
+          fi
+
+          # Check whether the GitHub Release already exists.
+          if gh release view \
+            "v${PACKAGE_VERSION}" \
+            --repo "$GITHUB_REPOSITORY" \
+            >/dev/null 2>&1; then
+            release_exists=true
+          fi
+
+          complete=false
+
+          if [[ "$npm_exists" == true ]] &&
+             [[ "$tag_exists" == true ]] &&
+             [[ "$release_exists" == true ]]; then
+            complete=true
+          fi
+
+          {
+            echo "npm_exists=$npm_exists"
+            echo "tag_exists=$tag_exists"
+            echo "release_exists=$release_exists"
+            echo "complete=$complete"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Already published to npm: $npm_exists"
+          echo "Tag already exists:       $tag_exists"
+          echo "Release already exists:   $release_exists"
+          echo "Release already complete: $complete"
+
+      - name: Report already-complete release
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          steps.state.outputs.complete == 'true'
+        shell: bash
+        env:
+          PACKAGE_NAME: ${{ steps.meta.outputs.package }}
+          PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          echo "${PACKAGE_NAME}@${PACKAGE_VERSION} is already fully released."
+          echo "No additional action is required."
+
+      - name: Install locked dependencies
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          steps.state.outputs.complete != 'true'
+        run: npm ci
+
+      - name: Audit dependencies
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          steps.state.outputs.complete != 'true'
+        run: npm audit --audit-level=high
+
+      - name: Lint
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          steps.state.outputs.complete != 'true'
+        run: npm run lint --if-present
+
+      - name: Type-check
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          steps.state.outputs.complete != 'true'
+        run: npm run typecheck --if-present
+
+      - name: Test
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          steps.state.outputs.complete != 'true'
+        run: npm run test --if-present
+
+      - name: Build
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          steps.state.outputs.complete != 'true'
+        run: npm run build --if-present
+
+      - name: Inspect package contents
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          steps.state.outputs.complete != 'true'
+        run: npm pack --dry-run
+
+      - name: Publish package to npm
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          steps.state.outputs.npm_exists != 'true'
+        run: npm publish
+
+      - name: Create and push version tag
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          steps.state.outputs.tag_exists != 'true'
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config \
+            user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git tag \
+            --annotate \
+            "v${PACKAGE_VERSION}" \
+            "$GITHUB_SHA" \
+            --message "v${PACKAGE_VERSION}"
+
+          git push origin "refs/tags/v${PACKAGE_VERSION}"
+
+      - name: Create GitHub Release
+        if: >-
+          steps.meta.outputs.should_release == 'true' &&
+          steps.state.outputs.release_exists != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          gh release create \
+            "v${PACKAGE_VERSION}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --generate-notes \
+            --title "v${PACKAGE_VERSION}"
+
+  report-failure:
+    name: Report release failure
+    needs:
+      - release
+
+    if: always() && needs.release.result == 'failure'
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Create or update failure issue
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_NAME: ${{ needs.release.outputs.package }}
+          PACKAGE_VERSION: ${{ needs.release.outputs.version }}
+          RUN_URL: >-
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          set -euo pipefail
+
+          package="${PACKAGE_NAME:-unknown-package}"
+          version="${PACKAGE_VERSION:-unknown-version}"
+          title="[release] v${version} failed"
+
+          body="$(cat <<EOF
+          The automated npm release failed.
+
+          - Package: \`${package}\`
+          - Version: \`${version}\`
+          - Commit: \`${GITHUB_SHA}\`
+          - Workflow run: ${RUN_URL}
+
+          Review the failed step and logs. After correcting the underlying
+          problem, rerun the Release workflow from the Actions tab.
+          EOF
+          )"
+
+          issue_number="$(
+            gh issue list \
+              --repo "$GITHUB_REPOSITORY" \
+              --state open \
+              --label automation-failure \
+              --limit 100 \
+              --json number,title |
+              jq -r \
+                --arg title "$title" \
+                '.[] | select(.title == $title) | .number' |
+              head -n 1
+          )"
+
+          if [[ -n "${issue_number:-}" ]]; then
+            gh issue comment \
+              "$issue_number" \
+              --repo "$GITHUB_REPOSITORY" \
+              --body "$body"
+          else
+            gh issue create \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$title" \
+              --body "$body" \
+              --label automation-failure
+          fi
