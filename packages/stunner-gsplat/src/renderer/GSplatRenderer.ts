@@ -1,7 +1,13 @@
 import type { Camera } from '@dotdotdash/stunner-core/camera/Camera';
 import type { WebGpuStage, WebGpuStageContext } from '@dotdotdash/stunner-core/renderer/post/WebGpuPostGraph';
 import { loadSogFromUrl, type GSplatLoadResult } from '../sog/SogLoader';
+import { loadPlyFromUrl, type GSplatRawLoadResult } from '../ply/PlyLoader';
 import { disposeGSplatBuffers } from './GSplatBuffers';
+
+/** Either a SOG asset (texture-encoded, needs the one-time GPU decode pass
+ * below) or a "raw" asset (e.g. a parsed PLY file) whose per-splat
+ * attributes are already in canonical world-space form. */
+type GSplatSource = GSplatLoadResult | GSplatRawLoadResult;
 
 /** Number of depth buckets used by the back-to-front counting sort (see the
  * module doc comment above the sort shaders below). A power of two so the
@@ -19,15 +25,17 @@ type ScanStep = {
 
 type GSplatRuntime = {
   device: GPUDevice;
-  loadResult: GSplatLoadResult;
+  loadResult: GSplatSource;
   sampler: GPUSampler;
 
-  // One-time decode (SOG textures -> canonical world-space buffers).
-  decodeParamsBuffer: GPUBuffer;
-  scaleCodebookBuffer: GPUBuffer;
-  sh0CodebookBuffer: GPUBuffer;
-  decodePipeline: GPUComputePipeline;
-  decodeBindGroup: GPUBindGroup;
+  // One-time decode (SOG textures -> canonical world-space buffers). Null
+  // for raw sources (e.g. a parsed PLY asset), which need no GPU decode
+  // step -- their buffers are already in canonical form.
+  decodeParamsBuffer: GPUBuffer | null;
+  scaleCodebookBuffer: GPUBuffer | null;
+  sh0CodebookBuffer: GPUBuffer | null;
+  decodePipeline: GPUComputePipeline | null;
+  decodeBindGroup: GPUBindGroup | null;
   decoded: boolean;
 
   // Per-frame camera/viewport uniform, shared by the project and render
@@ -647,7 +655,7 @@ export type GSplatWebGpuStage = WebGpuStage & {
 };
 
 export function createGSplatWebGpuStage(
-  sourceOrLoadResult: string | GSplatLoadResult,
+  sourceOrLoadResult: string | GSplatSource,
   options: {
     camera?: Camera;
     name?: string;
@@ -677,79 +685,90 @@ export function createGSplatWebGpuStage(
 
     loadPromise = (async () => {
       const loadResult = typeof sourceOrLoadResult === 'string'
-        ? await loadSogFromUrl(sourceOrLoadResult, device)
+        ? await loadSourceUrl(sourceOrLoadResult, device)
         : sourceOrLoadResult;
       const numSplats = loadResult.buffers.numSplats;
 
       const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
 
-      // --- Decode (one-time) ---
-      const decodeParamsBuffer = device.createBuffer({
-        size: 64,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-      });
-      const scaleCodebookBuffer = device.createBuffer({
-        size: 256 * 4,
-        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-      });
-      const sh0CodebookBuffer = device.createBuffer({
-        size: 256 * 4,
-        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-      });
-      const decodeBindGroupLayout = device.createBindGroupLayout({
-        entries: [
-          { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
-          { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '2d' } },
-          { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '2d' } },
-          { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '2d' } },
-          { binding: 4, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '2d' } },
-          { binding: 5, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '2d' } },
-          { binding: 6, visibility: GPUShaderStage.COMPUTE, sampler: { type: 'filtering' } },
-          { binding: 7, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
-          { binding: 8, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
-          { binding: 9, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-          { binding: 10, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-          { binding: 11, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-          { binding: 12, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-        ],
-      });
-      const decodeModule = device.createShaderModule({ code: GSPLAT_DECODE_SHADER });
-      const decodePipeline = device.createComputePipeline({
-        layout: device.createPipelineLayout({ bindGroupLayouts: [decodeBindGroupLayout] }),
-        compute: { module: decodeModule, entryPoint: 'csMain' },
-      });
-      const decodeBindGroup = device.createBindGroup({
-        layout: decodeBindGroupLayout,
-        entries: [
-          { binding: 0, resource: { buffer: decodeParamsBuffer } },
-          { binding: 1, resource: loadResult.textures.meansL.createView() },
-          { binding: 2, resource: loadResult.textures.meansU.createView() },
-          { binding: 3, resource: loadResult.textures.quats.createView() },
-          { binding: 4, resource: loadResult.textures.scales.createView() },
-          { binding: 5, resource: loadResult.textures.sh0.createView() },
-          { binding: 6, resource: sampler },
-          { binding: 7, resource: { buffer: scaleCodebookBuffer } },
-          { binding: 8, resource: { buffer: sh0CodebookBuffer } },
-          { binding: 9, resource: { buffer: loadResult.buffers.positionsBuffer } },
-          { binding: 10, resource: { buffer: loadResult.buffers.rotationsBuffer } },
-          { binding: 11, resource: { buffer: loadResult.buffers.scalesBuffer } },
-          { binding: 12, resource: { buffer: loadResult.buffers.colorsBuffer } },
-        ],
-      });
+      // --- Decode (one-time; SOG sources only -- see `GSplatSource` and
+      // the nullable decode* fields on `GSplatRuntime`) ---
+      let decodeParamsBuffer: GPUBuffer | null = null;
+      let scaleCodebookBuffer: GPUBuffer | null = null;
+      let sh0CodebookBuffer: GPUBuffer | null = null;
+      let decodePipeline: GPUComputePipeline | null = null;
+      let decodeBindGroup: GPUBindGroup | null = null;
+      let decoded = loadResult.kind !== 'sog';
 
-      device.queue.writeBuffer(scaleCodebookBuffer, 0, new Float32Array(loadResult.meta.scales.codebook));
-      device.queue.writeBuffer(sh0CodebookBuffer, 0, new Float32Array(loadResult.meta.sh0.codebook));
-      device.queue.writeBuffer(decodeParamsBuffer, 0, new Float32Array([
-        loadResult.meta.means.mins[0], loadResult.meta.means.mins[1], loadResult.meta.means.mins[2], 0,
-        loadResult.meta.means.maxs[0], loadResult.meta.means.maxs[1], loadResult.meta.means.maxs[2], 0,
-      ]));
-      // `texWidth`/`texHeight`/`splatCount` are declared `u32` in the WGSL
-      // struct, so they must be written as actual 32-bit integers, not
-      // folded into the preceding Float32Array (which would store the
-      // IEEE-754 bit pattern of e.g. `522.0` instead of the integer `522`).
-      device.queue.writeBuffer(decodeParamsBuffer, 32, new Uint32Array([
-        loadResult.width, loadResult.height, numSplats, 0,
-      ]));
+      if (loadResult.kind === 'sog') {
+        const sogResult = loadResult;
+        decodeParamsBuffer = device.createBuffer({
+          size: 64,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
+        scaleCodebookBuffer = device.createBuffer({
+          size: 256 * 4,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+        });
+        sh0CodebookBuffer = device.createBuffer({
+          size: 256 * 4,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+        });
+        const decodeBindGroupLayout = device.createBindGroupLayout({
+          entries: [
+            { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+            { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '2d' } },
+            { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '2d' } },
+            { binding: 3, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '2d' } },
+            { binding: 4, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '2d' } },
+            { binding: 5, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float', viewDimension: '2d' } },
+            { binding: 6, visibility: GPUShaderStage.COMPUTE, sampler: { type: 'filtering' } },
+            { binding: 7, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+            { binding: 8, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'read-only-storage' } },
+            { binding: 9, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+            { binding: 10, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+            { binding: 11, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+            { binding: 12, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
+          ],
+        });
+        const decodeModule = device.createShaderModule({ code: GSPLAT_DECODE_SHADER });
+        decodePipeline = device.createComputePipeline({
+          layout: device.createPipelineLayout({ bindGroupLayouts: [decodeBindGroupLayout] }),
+          compute: { module: decodeModule, entryPoint: 'csMain' },
+        });
+        decodeBindGroup = device.createBindGroup({
+          layout: decodeBindGroupLayout,
+          entries: [
+            { binding: 0, resource: { buffer: decodeParamsBuffer } },
+            { binding: 1, resource: sogResult.textures.meansL.createView() },
+            { binding: 2, resource: sogResult.textures.meansU.createView() },
+            { binding: 3, resource: sogResult.textures.quats.createView() },
+            { binding: 4, resource: sogResult.textures.scales.createView() },
+            { binding: 5, resource: sogResult.textures.sh0.createView() },
+            { binding: 6, resource: sampler },
+            { binding: 7, resource: { buffer: scaleCodebookBuffer } },
+            { binding: 8, resource: { buffer: sh0CodebookBuffer } },
+            { binding: 9, resource: { buffer: sogResult.buffers.positionsBuffer } },
+            { binding: 10, resource: { buffer: sogResult.buffers.rotationsBuffer } },
+            { binding: 11, resource: { buffer: sogResult.buffers.scalesBuffer } },
+            { binding: 12, resource: { buffer: sogResult.buffers.colorsBuffer } },
+          ],
+        });
+
+        device.queue.writeBuffer(scaleCodebookBuffer, 0, new Float32Array(sogResult.meta.scales.codebook));
+        device.queue.writeBuffer(sh0CodebookBuffer, 0, new Float32Array(sogResult.meta.sh0.codebook));
+        device.queue.writeBuffer(decodeParamsBuffer, 0, new Float32Array([
+          sogResult.meta.means.mins[0], sogResult.meta.means.mins[1], sogResult.meta.means.mins[2], 0,
+          sogResult.meta.means.maxs[0], sogResult.meta.means.maxs[1], sogResult.meta.means.maxs[2], 0,
+        ]));
+        // `texWidth`/`texHeight`/`splatCount` are declared `u32` in the WGSL
+        // struct, so they must be written as actual 32-bit integers, not
+        // folded into the preceding Float32Array (which would store the
+        // IEEE-754 bit pattern of e.g. `522.0` instead of the integer `522`).
+        device.queue.writeBuffer(decodeParamsBuffer, 32, new Uint32Array([
+          sogResult.width, sogResult.height, numSplats, 0,
+        ]));
+      }
 
       // --- Per-frame shared uniform (view/projection/viewport/counts/model
       // rotation) ---
@@ -1033,7 +1052,7 @@ export function createGSplatWebGpuStage(
         sh0CodebookBuffer,
         decodePipeline,
         decodeBindGroup,
-        decoded: false,
+        decoded,
         frameUniformBuffer,
         frameUniformData,
         projectPipeline,
@@ -1137,9 +1156,9 @@ export function createGSplatWebGpuStage(
     }
     const rt = runtime;
     disposeGSplatRuntime(rt.loadResult);
-    rt.decodeParamsBuffer.destroy();
-    rt.scaleCodebookBuffer.destroy();
-    rt.sh0CodebookBuffer.destroy();
+    rt.decodeParamsBuffer?.destroy();
+    rt.scaleCodebookBuffer?.destroy();
+    rt.sh0CodebookBuffer?.destroy();
     rt.frameUniformBuffer.destroy();
     rt.conicBuffer.destroy();
     rt.clipPosBuffer.destroy();
@@ -1192,8 +1211,9 @@ export function createGSplatWebGpuStage(
 
       // Decode the SOG textures into canonical world-space buffers exactly
       // once; the result never changes across frames, unlike the
-      // camera-dependent projection below.
-      if (!runtime.decoded) {
+      // camera-dependent projection below. Raw (e.g. PLY) sources start
+      // with `decoded` already true, so this never runs for them.
+      if (!runtime.decoded && runtime.decodePipeline && runtime.decodeBindGroup) {
         computePass.setPipeline(runtime.decodePipeline);
         computePass.setBindGroup(0, runtime.decodeBindGroup);
         computePass.dispatchWorkgroups(Math.ceil(numSplats / 64));
@@ -1261,11 +1281,24 @@ export function createGSplatWebGpuStage(
   };
 }
 
-export function disposeGSplatRuntime(loadResult: GSplatLoadResult): void {
+export function disposeGSplatRuntime(loadResult: GSplatSource): void {
   disposeGSplatBuffers(loadResult.buffers);
-  loadResult.textures.meansL.destroy();
-  loadResult.textures.meansU.destroy();
-  loadResult.textures.quats.destroy();
-  loadResult.textures.scales.destroy();
-  loadResult.textures.sh0.destroy();
+  if (loadResult.kind === 'sog') {
+    loadResult.textures.meansL.destroy();
+    loadResult.textures.meansU.destroy();
+    loadResult.textures.quats.destroy();
+    loadResult.textures.scales.destroy();
+    loadResult.textures.sh0.destroy();
+  }
+}
+
+/** Loads a Gaussian splat asset from a URL, dispatching to the SOG or PLY
+ * loader based on file extension (`.ply`/`.zip` -> `loadPlyFromUrl`,
+ * everything else -> `loadSogFromUrl`). */
+async function loadSourceUrl(url: string, device: GPUDevice): Promise<GSplatSource> {
+  const lower = url.toLowerCase();
+  if (lower.endsWith('.ply') || lower.endsWith('.zip')) {
+    return loadPlyFromUrl(url, device);
+  }
+  return loadSogFromUrl(url, device);
 }

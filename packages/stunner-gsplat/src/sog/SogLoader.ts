@@ -3,6 +3,7 @@ import { parseSogMeta, type SogMeta } from './SogMeta';
 import type { GSplatBuffers } from '../renderer/GSplatBuffers';
 
 export type GSplatLoadResult = {
+  kind: 'sog';
   buffers: GSplatBuffers;
   bounds: {
     center: [number, number, number];
@@ -103,6 +104,7 @@ export async function loadSogFromUrl(url: string, device: GPUDevice): Promise<GS
 
   const bounds = computeBounds(meta);
   return {
+    kind: 'sog',
     buffers: {
       positionsBuffer,
       rotationsBuffer,
