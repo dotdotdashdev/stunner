@@ -8,7 +8,7 @@ and free of three.js or any other 3D dependency.
 - Source: `stunner/packages/stunner-usd/src/`
 - Public entry: `src/index.ts`
 - Demo examples (per-asset): `stunner-demo/src/examples/usd/porsche.ts`, `usd/train.ts`, `usd/city.ts`; shared helpers in `usd/shared.ts`
-- Demo assets: `stunner-demo/public/models/porsche/`, `train/`, `city/`, `world-of-metal/world_of_metal.usdz`, etc.
+- Demo assets: `stunner-demo/public/models/usd/*`
 
 ## Package Boundaries
 
