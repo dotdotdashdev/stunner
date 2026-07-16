@@ -15,6 +15,26 @@ export {
   VERTEX_ATTRIBUTES,
 } from './renderer/mesh/MeshTypes';
 export {
+  createBox,
+  createCapsule,
+  createCircle,
+  createCone,
+  createCylinder,
+  createDome,
+  createPlane,
+  createSphere,
+  createTorus,
+  type BoxOptions,
+  type CapsuleOptions,
+  type CircleOptions,
+  type ConeOptions,
+  type CylinderOptions,
+  type DomeOptions,
+  type PlaneOptions,
+  type SphereOptions,
+  type TorusOptions,
+} from './renderer/mesh/MeshFactory';
+export {
   type PbrMaterial,
   type Vec2 as MaterialVec2,
   type Vec3 as MaterialVec3,

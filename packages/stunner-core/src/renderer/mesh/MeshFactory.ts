@@ -1,6 +1,6 @@
-import type { MeshGeometry } from './MeshTypes';
-import { VERTEX_STRIDE_BYTES } from './MeshTypes';
-import type { Mat4 } from '../../math/Matrix';
+import type { MeshGeometry } from './MeshTypes.ts';
+import { VERTEX_STRIDE_BYTES } from './MeshTypes.ts';
+import type { Mat4 } from '../../math/Matrix.ts';
 
 // ── Utility functions ─────────────────────────────────────────────────────────
 
@@ -487,6 +487,39 @@ export type CylinderOptions = {
   tessellationFactor?: number;
 };
 
+export type CapsuleOptions = {
+  radius?: number;
+  height?: number;
+  heightSegments?: number;
+  radialSegments?: number;
+  tessellationFactor?: number;
+};
+
+export type ConeOptions = {
+  baseRadius?: number;
+  peakRadius?: number;
+  height?: number;
+  heightSegments?: number;
+  radialSegments?: number;
+  tessellationFactor?: number;
+};
+
+export type DomeOptions = {
+  radius?: number;
+  latitudeSegments?: number;
+  longitudeSegments?: number;
+  tessellationFactor?: number;
+};
+
+export type TorusOptions = {
+  tubeRadius?: number;
+  ringRadius?: number;
+  sectorAngle?: number;
+  radialSegments?: number;
+  tubularSegments?: number;
+  tessellationFactor?: number;
+};
+
 /**
  * Cylinder with independent top/bottom cap radii.
  * Setting topRadius = 0 produces a cone.
@@ -529,7 +562,6 @@ export const createCylinder = (options: CylinderOptions = {}): MeshGeometry => {
       const sinT = Math.sin(theta);
       const nx = cosT;
       const nz = sinT;
-      // Correct outward normal accounts for the taper slope
       const nLen = Math.hypot(1, slope);
       writeVertex(vertices, vi++,
         radius * cosT, y, radius * sinT,
@@ -551,7 +583,6 @@ export const createCylinder = (options: CylinderOptions = {}): MeshGeometry => {
   }
   baseIndex += (radSeg + 1) * (hSeg + 1);
 
-  // Caps
   const writeCap = (yPos: number, radius: number, normalY: number): void => {
     if (radius === 0) {
       return;
@@ -591,4 +622,243 @@ export const createCylinder = (options: CylinderOptions = {}): MeshGeometry => {
   }
 
   return { vertices, indices, vertexCount: totalVerts, indexCount: totalIndices };
+};
+
+export const createCapsule = (options: CapsuleOptions = {}): MeshGeometry => {
+  const radius = options.radius ?? 0.3;
+  const height = options.height ?? 1;
+  const heightSegments = applyTessellationFactor(options.heightSegments ?? 1, options.tessellationFactor, 1);
+  const radialSegments = applyTessellationFactor(options.radialSegments ?? 20, options.tessellationFactor, 3);
+
+  const bodyHeight = Math.max(0, height - radius * 2);
+  const halfHeight = bodyHeight / 2;
+  const capHeight = radius;
+
+  const sideVerts = (radialSegments + 1) * (heightSegments + 1);
+  const capVerts = radialSegments * 2 + 2;
+  const totalVerts = sideVerts + capVerts;
+  const sideTris = radialSegments * heightSegments * 2;
+  const capTris = radialSegments * 2;
+  const totalIndices = (sideTris + capTris) * 3;
+
+  const vertices = new Float32Array(totalVerts * F32_PER_VERTEX);
+  const indices = new Uint32Array(totalIndices);
+  let vi = 0;
+  let ii = 0;
+  let baseIndex = 0;
+
+  for (let s = 0; s <= heightSegments; s++) {
+    const t = s / heightSegments;
+    const y = -halfHeight + t * bodyHeight;
+    for (let r = 0; r <= radialSegments; r++) {
+      const theta = (r / radialSegments) * Math.PI * 2;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      writeVertex(vertices, vi++, radius * cosT, y, radius * sinT, cosT, 0, sinT, r / radialSegments, t, -sinT, 0, cosT, 1);
+    }
+  }
+
+  for (let s = 0; s < heightSegments; s++) {
+    for (let r = 0; r < radialSegments; r++) {
+      const a = baseIndex + s * (radialSegments + 1) + r;
+      const b = a + (radialSegments + 1);
+      indices[ii++] = a; indices[ii++] = a + 1; indices[ii++] = b;
+      indices[ii++] = b; indices[ii++] = a + 1; indices[ii++] = b + 1;
+    }
+  }
+  baseIndex += sideVerts;
+
+  const writeHemisphere = (yPos: number, normalY: number, offset: number): void => {
+    const centre = baseIndex + offset;
+    writeVertex(vertices, vi++, 0, yPos, 0, 0, normalY, 0, 0.5, 0.5, 1, 0, 0, 1);
+    for (let r = 0; r < radialSegments; r++) {
+      const theta = (r / radialSegments) * Math.PI * 2;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      writeVertex(vertices, vi++, radius * cosT, yPos + normalY * radius * 0.5, radius * sinT, 0, normalY, 0, 0.5 + 0.5 * cosT, 0.5 + 0.5 * sinT, 1, 0, 0, 1);
+    }
+    for (let r = 0; r < radialSegments; r++) {
+      const curr = centre + r + 1;
+      const next = centre + ((r + 1) % radialSegments) + 1;
+      if (normalY > 0) {
+        indices[ii++] = centre; indices[ii++] = curr; indices[ii++] = next;
+      } else {
+        indices[ii++] = centre; indices[ii++] = next; indices[ii++] = curr;
+      }
+    }
+  };
+
+  writeHemisphere(halfHeight, 1, 0);
+  writeHemisphere(-halfHeight, -1, 1);
+
+  return { vertices, indices, vertexCount: totalVerts, indexCount: totalIndices };
+};
+
+export const createCone = (options: ConeOptions = {}): MeshGeometry => {
+  const baseRadius = options.baseRadius ?? 0.5;
+  const peakRadius = options.peakRadius ?? 0;
+  const height = options.height ?? 1;
+  const heightSegments = applyTessellationFactor(options.heightSegments ?? 5, options.tessellationFactor, 1);
+  const radialSegments = applyTessellationFactor(options.radialSegments ?? 18, options.tessellationFactor, 3);
+
+  const sideVerts = (radialSegments + 1) * (heightSegments + 1);
+  const capVerts = radialSegments + 1;
+  const totalVerts = sideVerts + capVerts + (peakRadius > 0 ? radialSegments + 1 : 0);
+  const sideTris = radialSegments * heightSegments * 2;
+  const capTris = radialSegments;
+  const totalIndices = (sideTris + capTris * 2) * 3;
+
+  const vertices = new Float32Array(totalVerts * F32_PER_VERTEX);
+  const indices = new Uint32Array(totalIndices);
+  let vi = 0;
+  let ii = 0;
+  let baseIndex = 0;
+
+  for (let s = 0; s <= heightSegments; s++) {
+    const t = s / heightSegments;
+    const y = -height / 2 + t * height;
+    const radius = baseRadius + (peakRadius - baseRadius) * t;
+    for (let r = 0; r <= radialSegments; r++) {
+      const theta = (r / radialSegments) * Math.PI * 2;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      const nx = cosT;
+      const nz = sinT;
+      const nLen = Math.hypot(1, 0);
+      writeVertex(vertices, vi++, radius * cosT, y, radius * sinT, nx / nLen, 0, nz / nLen, r / radialSegments, t, -sinT, 0, cosT, 1);
+    }
+  }
+
+  for (let s = 0; s < heightSegments; s++) {
+    for (let r = 0; r < radialSegments; r++) {
+      const a = baseIndex + s * (radialSegments + 1) + r;
+      const b = a + (radialSegments + 1);
+      indices[ii++] = a; indices[ii++] = a + 1; indices[ii++] = b;
+      indices[ii++] = b; indices[ii++] = a + 1; indices[ii++] = b + 1;
+    }
+  }
+  baseIndex += sideVerts;
+
+  const writeCap = (yPos: number, radius: number, normalY: number): void => {
+    const centre = baseIndex;
+    writeVertex(vertices, vi++, 0, yPos, 0, 0, normalY, 0, 0.5, 0.5, 1, 0, 0, 1);
+    baseIndex += 1;
+    for (let r = 0; r < radialSegments; r++) {
+      const theta = (r / radialSegments) * Math.PI * 2;
+      writeVertex(vertices, vi++, radius * Math.cos(theta), yPos, radius * Math.sin(theta), 0, normalY, 0, 0.5 + 0.5 * Math.cos(theta), 0.5 + 0.5 * Math.sin(theta), 1, 0, 0, 1);
+    }
+    for (let r = 0; r < radialSegments; r++) {
+      const curr = centre + 1 + r;
+      const next = centre + 1 + ((r + 1) % radialSegments);
+      if (normalY > 0) {
+        indices[ii++] = centre; indices[ii++] = curr; indices[ii++] = next;
+      } else {
+        indices[ii++] = centre; indices[ii++] = next; indices[ii++] = curr;
+      }
+    }
+  };
+
+  writeCap(-height / 2, baseRadius, -1);
+  if (peakRadius > 0) {
+    writeCap(height / 2, peakRadius, 1);
+  }
+
+  return { vertices, indices, vertexCount: totalVerts, indexCount: totalIndices };
+};
+
+export const createDome = (options: DomeOptions = {}): MeshGeometry => {
+  const radius = options.radius ?? 0.5;
+  const latitudeSegments = applyTessellationFactor(options.latitudeSegments ?? 16, options.tessellationFactor, 1);
+  const longitudeSegments = applyTessellationFactor(options.longitudeSegments ?? 16, options.tessellationFactor, 3);
+
+  const vertexCount = (latitudeSegments + 1) * (longitudeSegments + 1);
+  const indexCount = latitudeSegments * longitudeSegments * 6;
+  const vertices = new Float32Array(vertexCount * F32_PER_VERTEX);
+  const indices = new Uint32Array(indexCount);
+  let vi = 0;
+  let ii = 0;
+
+  for (let lat = 0; lat <= latitudeSegments; lat++) {
+    const phi = (lat / latitudeSegments) * Math.PI / 2;
+    const sinPhi = Math.sin(phi);
+    const cosPhi = Math.cos(phi);
+    for (let lon = 0; lon <= longitudeSegments; lon++) {
+      const theta = (lon / longitudeSegments) * Math.PI * 2;
+      const sinTheta = Math.sin(theta);
+      const cosTheta = Math.cos(theta);
+      const x = sinPhi * cosTheta;
+      const z = sinPhi * sinTheta;
+      const y = cosPhi;
+      const nx = x;
+      const nz = z;
+      const ny = y;
+      const u = lon / longitudeSegments;
+      const v = lat / latitudeSegments;
+      writeVertex(vertices, vi++, x * radius, y * radius, z * radius, nx, ny, nz, u, v, -sinTheta, 0, cosTheta, 1);
+    }
+  }
+
+  for (let lat = 0; lat < latitudeSegments; lat++) {
+    for (let lon = 0; lon < longitudeSegments; lon++) {
+      const a = lat * (longitudeSegments + 1) + lon;
+      const b = a + 1;
+      const c = a + (longitudeSegments + 1);
+      const d = c + 1;
+      indices[ii++] = a; indices[ii++] = c; indices[ii++] = b;
+      indices[ii++] = b; indices[ii++] = c; indices[ii++] = d;
+    }
+  }
+
+  return { vertices, indices, vertexCount, indexCount };
+};
+
+export const createTorus = (options: TorusOptions = {}): MeshGeometry => {
+  const tubeRadius = options.tubeRadius ?? 0.2;
+  const ringRadius = options.ringRadius ?? 0.3;
+  const sectorAngle = ((options.sectorAngle ?? 360) * Math.PI) / 180;
+  const radialSegments = applyTessellationFactor(options.radialSegments ?? 30, options.tessellationFactor, 3);
+  const tubularSegments = applyTessellationFactor(options.tubularSegments ?? 20, options.tessellationFactor, 3);
+
+  const vertexCount = (radialSegments + 1) * (tubularSegments + 1);
+  const indexCount = radialSegments * tubularSegments * 6;
+  const vertices = new Float32Array(vertexCount * F32_PER_VERTEX);
+  const indices = new Uint32Array(indexCount);
+  let vi = 0;
+  let ii = 0;
+
+  for (let i = 0; i <= tubularSegments; i++) {
+    for (let j = 0; j <= radialSegments; j++) {
+      const ringTheta = (j / radialSegments) * sectorAngle;
+      const tubeTheta = (i / tubularSegments) * Math.PI * 2;
+      const cosRing = Math.cos(ringTheta);
+      const sinRing = Math.sin(ringTheta);
+      const cosTube = Math.cos(tubeTheta);
+      const sinTube = Math.sin(tubeTheta);
+
+      const px = cosRing * (ringRadius + tubeRadius * cosTube);
+      const py = sinTube * tubeRadius;
+      const pz = sinRing * (ringRadius + tubeRadius * cosTube);
+
+      const nx = cosRing * cosTube;
+      const ny = sinTube;
+      const nz = sinRing * cosTube;
+      const u = i / tubularSegments;
+      const v = 1 - j / radialSegments;
+
+      writeVertex(vertices, vi++, px, py, pz, nx, ny, nz, u, v, -sinTube, 0, cosTube, 1);
+    }
+  }
+
+  for (let i = 0; i < tubularSegments; i++) {
+    for (let j = 0; j < radialSegments; j++) {
+      const a = i * (radialSegments + 1) + j;
+      const b = a + 1;
+      const c = a + (radialSegments + 1);
+      const d = c + 1;
+      indices[ii++] = a; indices[ii++] = c; indices[ii++] = b;
+      indices[ii++] = b; indices[ii++] = c; indices[ii++] = d;
+    }
+  }
+
+  return { vertices, indices, vertexCount, indexCount };
 };
