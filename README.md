@@ -15,7 +15,7 @@ This repository contains the closed-source library packages:
 From your app project, install the Stunner skills and choose which coding agent to use:
 
 ```sh
-npx skills add dotdotdashdev/stunner --skill stunner-setup stunner-react stunner-load-assets stunner-cinematic stunner-gsplat stunner-diagnose stunner-landscape stunner-sky
+npx skills add dotdotdashdev/stunner --skill stunner-setup stunner-react stunner-load-assets stunner-cinematic stunner-gsplat stunner-diagnose stunner-landscape stunner-sky stunner-camera stunner-water
 ```
 
 Run `npx skills add dotdotdashdev/stunner --list` to list the repository's skills, including its GitHub workflow maintenance skills. To install only one Stunner skill, pass just its name. For a manual install, copy the skill folder with its references into your agent's project skills directory.
@@ -30,6 +30,8 @@ Run `npx skills add dotdotdashdev/stunner --list` to list the repository's skill
 | [`stunner-diagnose`](.agents/skills/stunner-diagnose/SKILL.md) | Use `stunner-diagnose` to find why this scene looks smooth in the tick counter but stutters on screen. |
 | [`stunner-landscape`](.agents/skills/stunner-landscape/SKILL.md) | Use `stunner-landscape` to build terrain from my heightmap and place props on its slopes. |
 | [`stunner-sky`](.agents/skills/stunner-sky/SKILL.md) | Use `stunner-sky` to add my panorama as a backdrop and match it in reflections. |
+| [`stunner-camera`](.agents/skills/stunner-camera/SKILL.md) | Use `stunner-camera` to switch from keyboard and touch navigation to a scripted camera shot and back. |
+| [`stunner-water`](.agents/skills/stunner-water/SKILL.md) | Use `stunner-water` to add animated water and shoreline foam to this scene. |
 
 For API and architecture docs, start with the [engine context index](packages/stunner-core/documentation/context.md). That documentation also ships with `@dotdotdash/stunner-core` on npm.
 

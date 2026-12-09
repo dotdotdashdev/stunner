@@ -87,7 +87,7 @@ Stunner ships TypeScript source. Import from `@dotdotdash/stunner-core` and let 
 
 ## Agent Skills
 
-The [Stunner skill catalog](https://github.com/dotdotdashdev/stunner#agent-skills) covers setup, React and the HUD, asset loading, cinematic rendering, Gaussian splats, rendering diagnostics, terrain, and skies. It includes example prompts and install commands.
+The [Stunner skill catalog](https://github.com/dotdotdashdev/stunner#agent-skills) provides example prompts and install commands for scene setup, React, asset loading, cinematic rendering, Gaussian splats, diagnostics, terrain, skies, camera controls, and water.
 
 ## Documentation
 
