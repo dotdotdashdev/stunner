@@ -15,39 +15,14 @@ Peer dependencies: `@dotdotdash/stunner-core ^0.5.0`, `react ^19.0.0`.
 
 ## Usage
 
-```tsx
-import { RendererHud } from '@dotdotdash/stunner-react';
-import { RendererEngine } from '@dotdotdash/stunner-core';
+The app owns the canvas and renderer. Pass camera and performance telemetry to `RendererHud`, then connect `onRendererConfigChange` to the existing engine. See `documentation/stunner-react-renderer-hud-integration.md` and `documentation/react-canvas-lifecycle.md` in the installed `@dotdotdash/stunner-core` package.
 
-function App() {
-  const engineRef = useRef<RendererEngine | null>(null);
+## Agent Skill
 
-  return (
-    <div style={{ position: 'relative', width: '100vw', height: '100vh' }}>
-      <canvas ref={/* attach engine to canvas */} style={{ width: '100%', height: '100%' }} />
-      <RendererHud engine={engineRef.current} />
-    </div>
-  );
-}
-```
+Use [the React skill](https://github.com/dotdotdashdev/stunner/tree/main/.agents/skills/stunner-react) for a minimal host, HUD wiring, settings import and export, and keeping the renderer stable across React updates.
 
-## Vite configuration
-
-Add aliases for both packages:
-
-```ts
-// vite.config.ts
-import path from 'node:path';
-
-export default {
-  resolve: {
-    alias: {
-      '@dotdotdash/stunner-core': path.resolve('./node_modules/@dotdotdash/stunner-core/src'),
-      '@dotdotdash/stunner-react': path.resolve('./node_modules/@dotdotdash/stunner-react/src/index.ts'),
-    },
-    dedupe: ['react', 'react-dom'],
-  },
-};
+```sh
+npx skills add dotdotdashdev/stunner --skill stunner-react
 ```
 
 ## License

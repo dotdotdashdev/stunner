@@ -2,6 +2,18 @@
 
 This document is the canonical entry point for agents. Use it to choose the right topic document.
 
+## Agent Skills
+
+Stunner 0.5.0 introduces a [catalog of 13 agent skills](https://github.com/dotdotdashdev/stunner#agent-skills). Use the skill named in the task index below for workflow guidance and open the corresponding topic docs for API details. Skills may include small references or runnable examples.
+
+In a Stunner source checkout, the skills live under `.agents/skills/`. In an app that installs Stunner from npm, install the relevant skill from GitHub in the app project. For example:
+
+```sh
+npx skills add dotdotdashdev/stunner --skill stunner-picking
+```
+
+If a skill is unavailable, use the topic docs directly. Prefer the docs shipped with the installed npm package when working in a consumer app, and verify version-sensitive APIs against that package's exports and types.
+
 ## Documentation Policy
 
 - Source of truth is the set of separate topic documents in `packages/stunner-core/documentation/` and `packages/stunner-core/documentation/advanced/`.
@@ -19,10 +31,12 @@ This document is the canonical entry point for agents. Use it to choose the righ
 
 Use this routing table before editing code:
 
-- Renderer setup and config:
+- Renderer setup and config (`stunner-setup`):
 	- `packages/stunner-core/documentation/renderer-configuration.md`
 	- `packages/stunner-core/documentation/renderer-lifecycle-and-notifications.md`
+- Rendering diagnostics and performance (`stunner-diagnose`):
 	- `packages/stunner-core/documentation/runtime-controls-and-debug-views.md`
+	- `packages/stunner-core/documentation/renderer-metrics.md`
 	- `packages/stunner-core/documentation/quality-matrix.md`
 	- `packages/stunner-core/documentation/failover-policy.md`
 	- `packages/stunner-core/documentation/performance-controls.md`
@@ -32,7 +46,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/render-graph.md`
 	- `packages/stunner-core/documentation/render-graph-post-processing-pipeline.md`
 	- `packages/stunner-core/documentation/material-transparency-refraction.md`
-- Post effects:
+- Post effects and cinematic look (`stunner-cinematic`):
 	- `packages/stunner-core/documentation/anti-aliasing.md`
 	- `packages/stunner-core/documentation/ambient-occlusion.md`
 	- `packages/stunner-core/documentation/bloom.md`
@@ -40,8 +54,9 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/depth-of-field.md`
 	- `packages/stunner-core/documentation/color-grading-tone-mapping.md`
 	- `packages/stunner-core/documentation/fog.md`
-	- `packages/stunner-core/documentation/sky-and-environment.md`
-	- `packages/stunner-core/documentation/fluid-simulation.md`
+- Custom fullscreen post-processing (`stunner-custom-post`):
+	- `packages/stunner-core/documentation/webgpu-production-frame-pipeline.md`
+	- `packages/stunner-core/documentation/advanced/pass-injection.md`
 - Lighting and clustering:
 	- `packages/stunner-core/documentation/light-buffers.md`
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
@@ -53,31 +68,34 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/directional-shadow-cascades.md`
 	- `packages/stunner-core/documentation/spot-point-shadow-mapping.md`
 	- `packages/stunner-core/documentation/shadow-filtering-overrides.md`
-- glTF assets, animation, and rigging:
+- glTF assets, animation, and rigging (`stunner-load-assets`):
 	- `packages/stunner-core/documentation/gltf-animation-and-rigging.md`
 	- `packages/stunner-core/documentation/draco-addon.md`
-- Mesh authoring helpers:
+- Landscape and mesh authoring (`stunner-landscape`):
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
 	- `packages/stunner-core/documentation/mesh-subdivision-and-displacement.md`
-	- `packages/stunner-core/documentation/sky-and-environment.md`
 	- `packages/stunner-core/documentation/math-library.md`
-- Dynamic textures (render-to-texture and 2D canvas drawing):
+	- [Terrain API source](../src/terrain/Terrain.ts)
+- Procedural sky, sky spheres, and environment reflections (`stunner-sky`):
+	- `packages/stunner-core/documentation/sky-and-environment.md`
+- Fluid surfaces, waves, and shoreline foam (`stunner-fluid`):
+	- `packages/stunner-core/documentation/fluid-simulation.md`
+- Dynamic textures for in-scene text, 2D drawing, camera monitors, and picture-in-picture (`stunner-dynamic-surfaces`):
 	- `packages/stunner-core/documentation/dynamic-textures.md`
-- In-scene screens, security-camera monitors, picture-in-picture (RTT):
-	- `packages/stunner-core/documentation/dynamic-textures.md`
-- 3D text labels, Canvas 2D shapes drawn into geometry:
-	- `packages/stunner-core/documentation/dynamic-textures.md`
-- USD assets (`@dotdotdash/stunner-usd` addon):
+- USD assets (`stunner-load-assets`, `@dotdotdash/stunner-usd` addon):
 	- `packages/stunner-core/documentation/usd-package.md`
-- Gaussian splats (`@dotdotdash/stunner-gsplat` addon):
+- Gaussian splats (`stunner-gsplat`, `@dotdotdash/stunner-gsplat` addon):
 	- `packages/stunner-core/documentation/gsplat-package.md`
 	- `packages/stunner-core/documentation/mesh-and-light-factories.md`
 	- `packages/stunner-core/documentation/light-buffers.md`
 	- `packages/stunner-core/documentation/camera-and-controllers.md`
 	- `packages/stunner-core/documentation/quality-matrix.md`
-- Camera/input:
+- Camera navigation and playback (`stunner-camera`):
 	- `packages/stunner-core/documentation/camera-and-controllers.md`
-- React integration:
+- Object picking and labels that follow a model (`stunner-picking`):
+	- `packages/stunner-core/documentation/camera-and-controllers.md`
+	- [Crowd picking and bubble implementation](https://github.com/dotdotdashdev/stunner-demo/blob/main/src/components/CanvasStage.tsx)
+- React integration (`stunner-react`):
 	- `packages/stunner-core/documentation/stunner-react-renderer-hud-integration.md`
 	- `packages/stunner-core/documentation/react-canvas-lifecycle.md`
 	- `packages/stunner-core/documentation/settings-io-api.md`

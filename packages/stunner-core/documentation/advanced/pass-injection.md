@@ -2,6 +2,8 @@
 
 Agent target: insert custom WebGPU work into deterministic points of the internal pipeline.
 
+For a fullscreen effect, start with the [`stunner-custom-post` skill](https://github.com/dotdotdashdev/stunner/tree/main/.agents/skills/stunner-custom-post). It uses the Crowd and City examples to show which textures the composite pass reads and how to send the effect's output there.
+
 ## Source of truth
 
 - `packages/stunner-core/src/renderer/post/WebGpuPostGraph.ts`

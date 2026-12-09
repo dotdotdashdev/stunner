@@ -87,7 +87,13 @@ Stunner ships TypeScript source. Import from `@dotdotdash/stunner-core` and let 
 
 ## Agent Skills
 
-The [Stunner skill catalog](https://github.com/dotdotdashdev/stunner#agent-skills) provides example prompts and install commands for scene setup, React, asset loading, cinematic rendering, Gaussian splats, diagnostics, terrain, skies, camera controls, fluid surfaces, dynamic displays, custom post-processing, and object picking with projected labels.
+Stunner 0.5.0 introduces 13 agent skills, including setup, React integration, asset loading, custom rendering, and picking with projected labels. Install skills from GitHub in the app project where your coding agent works. For a first scene:
+
+```sh
+npx skills add dotdotdashdev/stunner --skill stunner-setup
+```
+
+Then try “Use `stunner-setup` to add a lit Stunner scene to this project.” See the [full skill catalog](https://github.com/dotdotdashdev/stunner#agent-skills) to choose a workflow. The npm package includes the API docs and [engine context index](documentation/context.md) for the installed renderer version.
 
 ## Documentation
 

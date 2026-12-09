@@ -2,6 +2,8 @@
 
 Agent target: use these classes to drive camera pose in `CanvasStage` and to play back authored camera animation.
 
+For guided workflows, use [`stunner-camera`](https://github.com/dotdotdashdev/stunner/tree/main/.agents/skills/stunner-camera) to connect input and playback, or [`stunner-picking`](https://github.com/dotdotdashdev/stunner/tree/main/.agents/skills/stunner-picking) to select objects and attach labels. The [skill catalog](https://github.com/dotdotdashdev/stunner#agent-skills) has installation commands.
+
 ## Source of truth
 
 - `packages/stunner-core/src/camera/Camera.ts`
