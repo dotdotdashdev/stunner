@@ -4,6 +4,8 @@ Agent target: render the scene from an offline camera into a texture, or draw
 2D content (text, shapes) into a texture — then apply either to arbitrary scene
 geometry via `material.textureIds`.
 
+The [`stunner-dynamic-surfaces` skill](https://github.com/dotdotdashdev/stunner/tree/main/.agents/skills/stunner-dynamic-surfaces) walks through a Canvas 2D label and an alternate-camera monitor in the same scene.
+
 ## Source of truth
 
 - Types: `packages/stunner-core/src/renderer/mesh/SceneTypes.ts`

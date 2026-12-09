@@ -4,7 +4,7 @@
 // result (`renderer/`), a small container-format utility (`container/`),
 // and a thin public object wrapper (`GSplatObject`).
 
-export const STUNNER_GSPLAT_VERSION = '0.4.3';
+export const STUNNER_GSPLAT_VERSION = '0.5.0';
 
 export { GSplatObject } from './GSplatObject';
 export { loadSogFromUrl, type GSplatLoadResult } from './sog/SogLoader';

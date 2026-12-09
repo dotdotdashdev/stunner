@@ -28,8 +28,8 @@ const { scene, cameras, warnings } = await loadUsdSceneFromUrl(
 );
 
 for (const w of warnings) console.warn('[usd]', w);
+// To use an authored view, pass cameras[0]?.camera when constructing RendererEngine.
 engine.setScene(scene);
-if (cameras[0]) engine.setCamera(cameras[0].camera);
 ```
 
 For raw bytes:
@@ -71,7 +71,9 @@ type UsdLoadResult = {
 USDZ-internal texture references appear in `scene.textureLibrary` with the
 `usd:` prefix and the authored asset path. Resolve them to blob URLs (or your
 own URLs) before handing the scene to the renderer — see
-`stunner-demo/src/examples/usd.ts` for a concrete pattern.
+[the demo's USD helpers](https://github.com/dotdotdashdev/stunner-demo/blob/main/src/examples/usd/shared.ts) for a concrete pattern.
+
+Use [the `stunner-load-assets` skill](https://github.com/dotdotdashdev/stunner/tree/main/.agents/skills/stunner-load-assets) for USD loader selection, texture resolution, warnings, and scene cleanup. See [the catalog](https://github.com/dotdotdashdev/stunner#agent-skills) for installation.
 
 ## Supported Subset
 

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Stunner picking — Hover and follow</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #121821; color: #f3f7fa; }
+    body { margin: 0; }
+    main { max-width: 66rem; padding: 1.5rem; margin: auto; }
+    h1 { margin: 0; font-size: 1.55rem; }
+    p { margin: 0.45rem 0 1rem; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 1rem; }
+    .controls label { display: inline-flex; gap: 0.4rem; align-items: center; }
+    button, select { font: inherit; }
+    .viewer { position: relative; overflow: hidden; border-radius: 0.6rem; background: #17212a; }
+    canvas { display: block; width: 100%; height: clamp(19rem, 63vh, 34rem); }
+    .bubble { position: absolute; top: 0; left: 0; pointer-events: none; }
+    .bubble > span {
+      position: relative; display: block; transform: translate(-50%, calc(-100% - 0.55rem));
+      padding: 0.35rem 0.75rem; border-radius: 0.85rem; background: #f4f8f9;
+      color: #16212a; font-weight: 650; white-space: nowrap;
+      box-shadow: 0 0.25rem 0.9rem #0005;
+    }
+    .bubble > span::after {
+      content: ''; position: absolute; left: 50%; top: 100%; transform: translateX(-50%);
+      border: 0.35rem solid transparent; border-top-color: #f4f8f9;
+    }
+  </style>
+  <body>
+    <main>
+      <h1>Hover and follow</h1>
+      <p>Hover over a model to follow it. Click or tap to pin its label. Press Escape to clear it.</p>
+      <div class="controls">
+        <label><input id="strict-hover" type="checkbox" /> Recheck hover as objects move</label>
+        <label><input id="orbit" type="checkbox" /> Orbit camera</label>
+        <label><input id="pause-motion" type="checkbox" /> Pause models</label>
+        <label>Pinned label
+          <select id="pinned">
+            <option value="">None</option>
+            <option value="a">Model A</option>
+            <option value="b">Model B</option>
+          </select>
+        </label>
+      </div>
+      <div class="viewer">
+        <canvas id="scene" aria-label="Two moving model instances"></canvas>
+        <div id="bubble" class="bubble" aria-hidden="true" hidden><span></span></div>
+      </div>
+      <p id="error" role="alert" hidden></p>
+    </main>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

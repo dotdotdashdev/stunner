@@ -87,7 +87,7 @@ The demo examples resolve these to blob URLs before applying the scene; see
 | `UsdLuxRectLight`        | Full     | → `area`, `shape: 'rect'`.                               |
 | `UsdLuxDiskLight`        | Full     | → `area`, `shape: 'disk'`.                               |
 | `UsdLuxCylinderLight`    | Full     | → `area`, `shape: 'cylinder'`.                           |
-| `UsdLuxDomeLight`        | Full     | → `RenderScene.environment` IBL.                         |
+| `UsdLuxDomeLight`        | Full     | → `RenderScene.environment` metadata.                         |
 | `UsdShadeMaterial`       | Full     | Resolved via `material:binding` + variants.              |
 | `UsdPreviewSurface`      | Full     | PBR base/metallic/roughness/normal/emissive/AO/opacity.  |
 | `UsdUVTexture`           | Full     | Authored sampler config + `st` transform respected.      |

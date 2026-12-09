@@ -51,22 +51,20 @@ implementation):
    the latest `rendererConfig`, callbacks, and scene options; read
    from the ref inside the frame hook. The effect that builds the
    engine never sees those values change.
-5. **Memoize the canvas host.** Wrap the component that renders the
-   `<canvas>` in `React.memo` (the demo does this on `CanvasStage`)
-   and pass it stable props. A parent re-render that changes a prop
-   identity will otherwise reconcile through the canvas subtree and
-   may force a remount.
+5. **Keep the host's component type and key stable.** `React.memo`
+   and stable props can reduce re-renders, as in the demo's
+   `CanvasStage`. A changed component type or key can remount the
+   canvas and restart the renderer.
 6. **Keep the canvas DOM node mounted across "scene" or "example"
    changes.** Switch examples by calling an imperative
    `setExample(nextExample)` on the host, not by unmounting the
    canvas component and mounting a different one. The engine and
    device persist; only example-owned scene state is rebuilt.
-7. **Listen for `device-lost` invalidations and rebuild example
-   state, not the engine.** See
-   `renderer-lifecycle-and-notifications.md`. The engine recovers the
-   `GPUDevice` itself; your job is to recreate example-owned GPU
-   objects when the invalidation event fires with
-   `requiresSceneReinit: true`.
+7. **Handle device loss in the host.** On `device-lost`, stop and
+   dispose the engine, release references to example-owned GPU objects,
+   and start a fresh engine on the canvas or offer a retry. Reuse
+   CPU-side scene data and rebuild GPU objects with the new device.
+   See [Renderer lifecycle and notifications](renderer-lifecycle-and-notifications.md).
 
 ## React `StrictMode`
 
@@ -106,20 +104,10 @@ a missing cleanup, not a Stunner limitation.
   frequently (so a content edit elsewhere does not invalidate the
   canvas module). Keep the canvas host in its own file (e.g.
   `components/CanvasStage.tsx`).
-- For the engine module itself, accept that an HMR update of the host
-  component will dispose and re-create the engine. This is the
-  correct behavior in development and is identical to the StrictMode
-  remount path. If a particular module is too disruptive to hot-swap
-  (for example, a file that owns long-lived particle state),
-  opt out of HMR for it:
-
-  ```ts
-  if (import.meta.hot) {
-    import.meta.hot.invalidate(); // or: import.meta.hot.decline()
-  }
-  ```
-
-  Use sparingly — full reload is heavier than a clean dispose/rebuild.
+- Fast Refresh can rerun the canvas host effect. Its cleanup must
+  dispose the previous engine before the replacement starts. A
+  self-accepting module that needs to propagate an update can call
+  `hot.invalidate()` from its `hot.accept()` callback. [Vite HMR API](https://vite.dev/guide/api-hmr#hot-invalidate-message-string)
 - Do not place the canvas inside a component that is re-keyed on
   route changes (see "React Router" below).
 
@@ -144,9 +132,9 @@ a missing cleanup, not a Stunner limitation.
   canvas can update sibling slots without unmounting the layout
   child. If the canvas lives inside a `page.tsx` it will unmount on
   every route change.
-- Hard navigations (different layout boundary, full reload, or
-  `router.refresh()`) always rebuild the engine. Treat them as a
-  cold start.
+- Full page navigations, including moves between different root
+  layouts, rebuild the engine. `router.refresh()` can preserve an
+  unaffected canvas host while refreshing Server Components. [Next.js `useRouter`](https://nextjs.org/docs/app/api-reference/functions/use-router#routerrefresh)
 - Disable Next.js Fast Refresh's full-reload heuristic by keeping the
   canvas module's exports stable (default-export the component, do
   not co-export hooks or constants that the rest of the app imports).
@@ -186,16 +174,14 @@ unexpectedly, walk this list before filing a bug:
 3. Verify the engine effect's dependency array is `[]`. Anything
    else is the bug.
 4. Verify no ancestor of the canvas changes `key` between renders.
-5. Verify the canvas component is `React.memo`-wrapped and that its
-   props are stable (callbacks via `useCallback`, objects via
-   `useMemo`).
+5. If the canvas host is memoized, inspect changing prop identities
+   when diagnosing extra renders.
 6. In Next.js, verify the canvas is rendered from a layout, not a
    page, for any route group that needs persistence.
 7. Check the `RendererEngine` invalidation event log
    (`renderer-lifecycle-and-notifications.md`). A `device-lost`
    event with `requiresSceneReinit: true` means the device legitimately
-   went away; the engine will rebuild it and your example must
-   recreate its GPU resources. That is **not** a remount bug.
+   went away. Follow the host recovery flow in rule 7.
 
 ## Source-of-truth references
 

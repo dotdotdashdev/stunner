@@ -13,10 +13,7 @@
     "noFallthroughCasesInSwitch": true,
     "noEmit": true,
     "types": ["@webgpu/types"],
-    "ignoreDeprecations": "6.0",
-    "baseUrl": ".",
     "paths": {
-      "@dotdotdash/stunner-core": ["../stunner-core/src/index.ts"],
       "@dotdotdash/stunner-core/*": ["../stunner-core/src/*"]
     }
   },
