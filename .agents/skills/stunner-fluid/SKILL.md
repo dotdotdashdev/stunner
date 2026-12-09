@@ -1,9 +1,9 @@
 ---
-name: stunner-water
-description: Add, tune, or troubleshoot procedural water in a Stunner WebGPU scene using FluidSurface. Use for wave and wind settings, shoreline foam, water reflections and refraction, GPU stage registration, and water performance.
+name: stunner-fluid
+description: Add, tune, or troubleshoot procedural fluid surfaces such as water in a Stunner WebGPU scene using FluidSurface. Use for wave and wind settings, shoreline foam, reflections and refraction, GPU stage registration, and simulation performance.
 ---
 
-# Add water in Stunner
+# Add fluid surfaces in Stunner
 
 1. Use `FluidSurface` and `createDefaultFluidMaterial` from `@dotdotdash/stunner-core`. Choose a finite tile size and calm-water height in scene units. Start with the default three cascades and a modest power-of-two `gridResolution` such as `128`. Use the [minimal shoreline example](references/shoreline-example.md) to establish a baseline with simple geometry.
 2. Register `...fluid.stages` in `RendererEngineOptions.webGpuStages` before engine startup, keeping any other stages the scene needs. The `pre-scene` stage computes the waves and the `pre-post` stage shades the water from the scene color and depth. The renderer draws the water through those stages; `scene.meshes` should contain the banks, rocks, and other scene geometry.
