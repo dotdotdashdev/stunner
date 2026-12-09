@@ -35,50 +35,59 @@ npm install @dotdotdash/stunner-react       # React HUD component
 
 ## Quick start
 
+Add `<canvas id="scene" style="display: block; width: 100%; height: 400px"></canvas>` to your page, then run this TypeScript from a browser entry point:
+
 ```ts
-import { RendererEngine, Camera } from '@dotdotdash/stunner-core';
-import type { RenderScene } from '@dotdotdash/stunner-core';
-
-const canvas = document.querySelector('canvas') as HTMLCanvasElement;
-const engine = new RendererEngine();
-
-await engine.initialize(canvas);
-
-const camera = new Camera();
-camera.setLocation([0, 1, 5]);
-camera.lookAt([0, 0, 0]);
-engine.setCamera(camera);
+import {
+  Camera,
+  RendererEngine,
+  createBox,
+  createDefaultMaterial,
+  createRendererConfig,
+  type RenderScene,
+} from '@dotdotdash/stunner-core';
 
 const scene: RenderScene = {
-  meshes: [],
-  lights: [],
+  meshes: [{ geometry: createBox(), material: createDefaultMaterial({ baseColor: [0.15, 0.55, 0.9, 1] }) }],
+  lights: [{
+    id: 1,
+    type: 'directional',
+    direction: [-0.5, -1, -0.5],
+    color: [1, 1, 1],
+    intensity: 3,
+    castsShadows: false,
+    shadowIndex: -1,
+  }],
 };
+
+const canvas = document.querySelector<HTMLCanvasElement>('#scene');
+if (!canvas) throw new Error('Missing #scene canvas');
+
+const camera = new Camera({ location: [2, 1.5, 4] });
+camera.lookAt([0, 0, 0]);
+
+const engine = new RendererEngine(canvas, createRendererConfig('medium'), camera);
 engine.setScene(scene);
 
-function loop(t: number) {
-  engine.render({}, t / 1000, 16, 0);
-  requestAnimationFrame(loop);
+try {
+  await engine.start();
+} catch (error) {
+  engine.dispose();
+  const message = document.createElement('p');
+  message.setAttribute('role', 'alert');
+  message.textContent = 'Unable to start Stunner. Use a browser with WebGPU over HTTPS or localhost.';
+  canvas.replaceWith(message);
+  console.error(error);
 }
-requestAnimationFrame(loop);
+
+// In an app, call engine.dispose() before removing the canvas.
 ```
 
-## Vite configuration
+Stunner ships TypeScript source. Import from `@dotdotdash/stunner-core` and let your bundler compile it. In a TypeScript project, add `@webgpu/types` to the compiler's `types` if the browser GPU types are missing. Use an ES module target that supports top-level `await` for this example, or put startup in an async function.
 
-Stunner ships TypeScript source. Add path aliases so Vite transforms the
-package files as part of your app:
+## Agent Skills
 
-```ts
-// vite.config.ts
-import path from 'node:path';
-
-export default {
-  resolve: {
-    alias: {
-      '@dotdotdash/stunner-core': path.resolve('./node_modules/@dotdotdash/stunner-core/src'),
-    },
-  },
-};
-```
+The [Stunner skill catalog](https://github.com/dotdotdashdev/stunner#agent-skills) includes setup and React/HUD workflows, example prompts, and install commands.
 
 ## Documentation
 

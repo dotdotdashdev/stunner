@@ -10,9 +10,22 @@ This repository contains the closed-source library packages:
 - `@dotdotdash/stunner-usd` in `packages/stunner-usd` (optional USD/USDZ loader addon)
 - `@dotdotdash/stunner-gsplat` in `packages/stunner-gsplat` (optional Gaussian-splat addon)
 
-## Agent Context Documentation
+## Agent Skills
 
-If you are a coding agent, read `packages/stunner-core/documentation/context.md` first before making changes.
+From your app project, install the Stunner skills and choose which coding agent to use:
+
+```sh
+npx skills add dotdotdashdev/stunner --skill stunner-setup --skill stunner-react
+```
+
+Run `npx skills add dotdotdashdev/stunner --list` to list the repository's skills, including its GitHub workflow maintenance skills. To install only one Stunner skill, pass just its name. For a manual install, copy the skill folder with its references into your agent's project skills directory.
+
+| Skill | Example prompt |
+| --- | --- |
+| [`stunner-setup`](.agents/skills/stunner-setup/SKILL.md) | Use `stunner-setup` to build a lit first scene with Stunner in my Vite app and handle browsers without WebGPU. |
+| [`stunner-react`](.agents/skills/stunner-react/SKILL.md) | Use `stunner-react` to add the Stunner HUD and keep one renderer alive as I switch scenes. |
+
+For API and architecture docs, start with the [engine context index](packages/stunner-core/documentation/context.md). That documentation also ships with `@dotdotdash/stunner-core` on npm.
 
 ## Install From npm
 
