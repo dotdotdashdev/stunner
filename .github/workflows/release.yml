@@ -263,6 +263,7 @@ jobs:
               "${package_name}@${package_version}" \
               version \
               --json \
+              --prefer-online \
               >/dev/null 2>&1; then
 
               echo "${package_name}@${package_version} is already published."
@@ -272,6 +273,7 @@ jobs:
                   "${package_name}@${package_version}" \
                   gitHead \
                   --json \
+                  --prefer-online \
                   2>/dev/null |
                   jq -r '. // empty' ||
                   true
@@ -442,6 +444,7 @@ jobs:
               "${package_name}@${package_version}" \
               version \
               --json \
+              --prefer-online \
               >/dev/null 2>&1; then
 
               echo "${package_name}@${package_version} already exists; skipping."
@@ -462,36 +465,37 @@ jobs:
         run: |
           set -euo pipefail
 
+          # npm can accept a publish before it becomes visible to registry reads.
+          verification_deadline=$((SECONDS + 600))
           while IFS=$'\t' read -r \
             package_path package_name package_version; do
-
-            verified=false
-
-            for attempt in 1 2 3 4 5; do
+            while true; do
               published="$(
                 npm view \
                   "${package_name}@${package_version}" \
                   version \
                   --json \
+                  --prefer-online \
+                  --fetch-retries=0 \
+                  --fetch-timeout=10000 \
                   2>/dev/null |
                   jq -r '. // empty' ||
                   true
               )"
 
               if [[ "$published" == "$package_version" ]]; then
-                verified=true
+                echo "Verified ${package_name}@${package_version}."
                 break
               fi
 
-              sleep 3
+              if (( SECONDS >= verification_deadline )); then
+                echo "::error::Could not verify ${package_name}@${package_version} within the npm registry verification window."
+                exit 1
+              fi
+
+              echo "Waiting for ${package_name}@${package_version} to become visible on npm."
+              sleep 15
             done
-
-            if [[ "$verified" != true ]]; then
-              echo "::error::Could not verify ${package_name}@${package_version} on npm."
-              exit 1
-            fi
-
-            echo "Verified ${package_name}@${package_version}."
           done < "$RUNNER_TEMP/release-plan.tsv"
 
       - name: Create and push version tag
@@ -574,6 +578,7 @@ jobs:
           - Packages:
             - \`@dotdotdash/stunner-core\`
             - \`@dotdotdash/stunner-draco\`
+            - \`@dotdotdash/stunner-gsplat\`
             - \`@dotdotdash/stunner-react\`
             - \`@dotdotdash/stunner-usd\`
 
