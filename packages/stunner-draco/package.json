@@ -1,6 +1,6 @@
 {
   "name": "@dotdotdash/stunner-draco",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Draco-compressed glTF loader addon for @stunner/core",
   "license": "MIT",
   "type": "module",
@@ -15,16 +15,16 @@
     "README.md"
   ],
   "peerDependencies": {
-    "@dotdotdash/stunner-core": "^0.4.2",
-    "@gltf-transform/core": "^4.2.1",
-    "@gltf-transform/extensions": "^4.2.1",
-    "draco3dgltf": "^1.5.7"
+    "@dotdotdash/stunner-core": "^0.4.3",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "draco3dgltf": "^1.5.9"
   },
   "devDependencies": {
-    "@dotdotdash/stunner-core": "0.4.2",
-    "@gltf-transform/core": "^4.2.1",
-    "@gltf-transform/extensions": "^4.2.1",
-    "draco3dgltf": "^1.5.7"
+    "@dotdotdash/stunner-core": "0.4.3",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "draco3dgltf": "^1.5.9"
   },
   "repository": {
     "type": "git",
