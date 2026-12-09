@@ -12,7 +12,7 @@ This repository contains the closed-source library packages:
 
 ## Agent Skills
 
-Stunner **0.5.0** introduces a library of 13 agent skills for building and debugging Stunner apps. Start with the workflow that matches your task. Each skill points to relevant engine docs and includes examples where they help.
+Stunner **0.5.0** introduces a library of 14 agent skills for building and debugging Stunner apps. Start with the workflow that matches your task. Each skill points to relevant engine docs and includes examples where they help.
 
 From your app project, install the skills you need from this repository. For example, to start with a Stunner canvas and add a React HUD:
 
@@ -23,7 +23,7 @@ npx skills add dotdotdashdev/stunner --skill stunner-setup stunner-react
 To install the full Stunner catalog:
 
 ```sh
-npx skills add dotdotdashdev/stunner --skill stunner-setup stunner-react stunner-load-assets stunner-cinematic stunner-gsplat stunner-diagnose stunner-landscape stunner-sky stunner-camera stunner-fluid stunner-dynamic-surfaces stunner-custom-post stunner-picking
+npx skills add dotdotdashdev/stunner --skill stunner-setup stunner-react stunner-load-assets stunner-cinematic stunner-gsplat stunner-diagnose stunner-landscape stunner-sky stunner-camera stunner-fluid stunner-dynamic-surfaces stunner-custom-post stunner-picking stunner-compute
 ```
 
 Run `npx skills add dotdotdashdev/stunner --list` to see all the available skills, including the repository's GitHub workflow maintenance skills. For manual installation, copy a skill folder with its references and example assets from [`.agents/skills`](.agents/skills) into your agent's project skills directory.
@@ -43,6 +43,7 @@ Run `npx skills add dotdotdashdev/stunner --list` to see all the available skill
 | [`stunner-dynamic-surfaces`](.agents/skills/stunner-dynamic-surfaces/SKILL.md) | Use `stunner-dynamic-surfaces` to add a live status label and an in-scene monitor with a second camera. |
 | [`stunner-custom-post`](.agents/skills/stunner-custom-post/SKILL.md) | Use `stunner-custom-post` to inject a toggleable cel-shading pass like the Crowd demo. |
 | [`stunner-picking`](.agents/skills/stunner-picking/SKILL.md) | Use `stunner-picking` to show a speech bubble that follows the model instance under my pointer. |
+| [`stunner-compute`](.agents/skills/stunner-compute/SKILL.md) | Use `stunner-compute` to render a fountain of up to 100,000 GPU-simulated particles. |
 
 Installing the renderer from npm provides the runtime and its API docs. Installing skills from GitHub adds the workflows to your coding agent. For the mapping from tasks to API docs, start with the [engine context index](packages/stunner-core/documentation/context.md), which also ships with `@dotdotdash/stunner-core`.
 

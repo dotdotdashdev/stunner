@@ -2,6 +2,8 @@
 
 Agent target: integrate bespoke compute simulation with renderer-owned presentation.
 
+The [`stunner-compute` skill](https://github.com/dotdotdashdev/stunner/tree/main/.agents/skills/stunner-compute) includes a runnable particle fountain that uses one compute step and a `gpuExternal` draw source for up to 100,000 instances.
+
 ## Core pattern
 
 1. Register frame hooks for timing/state sync.

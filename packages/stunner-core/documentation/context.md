@@ -4,7 +4,7 @@ This document is the canonical entry point for agents. Use it to choose the righ
 
 ## Agent Skills
 
-Stunner 0.5.0 introduces a [catalog of 13 agent skills](https://github.com/dotdotdashdev/stunner#agent-skills). Use the skill named in the task index below for workflow guidance and open the corresponding topic docs for API details. Skills may include small references or runnable examples.
+Stunner 0.5.0 introduces a [catalog of 14 agent skills](https://github.com/dotdotdashdev/stunner#agent-skills). Use the skill named in the task index below for workflow guidance and open the corresponding topic docs for API details. Skills may include small references or runnable examples.
 
 In a Stunner source checkout, the skills live under `.agents/skills/`. In an app that installs Stunner from npm, install the relevant skill from GitHub in the app project. For example:
 
@@ -99,7 +99,7 @@ Use this routing table before editing code:
 	- `packages/stunner-core/documentation/stunner-react-renderer-hud-integration.md`
 	- `packages/stunner-core/documentation/react-canvas-lifecycle.md`
 	- `packages/stunner-core/documentation/settings-io-api.md`
-- Advanced external compute integration:
+- GPU compute and external instance buffers (`stunner-compute`):
 	- `packages/stunner-core/documentation/advanced/frame-hooks.md`
 	- `packages/stunner-core/documentation/advanced/pass-injection.md`
 	- `packages/stunner-core/documentation/advanced/compute-integration.md`

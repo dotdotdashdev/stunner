@@ -87,7 +87,7 @@ Stunner ships TypeScript source. Import from `@dotdotdash/stunner-core` and let 
 
 ## Agent Skills
 
-Stunner 0.5.0 introduces 13 agent skills, including setup, React integration, asset loading, custom rendering, and picking with projected labels. Install skills from GitHub in the app project where your coding agent works. For a first scene:
+Stunner 0.5.0 introduces 14 agent skills, including setup, React integration, asset loading, custom rendering, picking with projected labels, and GPU compute. Install skills from GitHub in the app project where your coding agent works. For a first scene:
 
 ```sh
 npx skills add dotdotdashdev/stunner --skill stunner-setup
