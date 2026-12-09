@@ -15,7 +15,7 @@ This repository contains the closed-source library packages:
 From your app project, install the Stunner skills and choose which coding agent to use:
 
 ```sh
-npx skills add dotdotdashdev/stunner --skill stunner-setup stunner-react stunner-load-assets stunner-cinematic stunner-gsplat stunner-diagnose stunner-landscape stunner-sky stunner-camera stunner-fluid stunner-dynamic-surfaces stunner-custom-post
+npx skills add dotdotdashdev/stunner --skill stunner-setup stunner-react stunner-load-assets stunner-cinematic stunner-gsplat stunner-diagnose stunner-landscape stunner-sky stunner-camera stunner-fluid stunner-dynamic-surfaces stunner-custom-post stunner-picking
 ```
 
 Run `npx skills add dotdotdashdev/stunner --list` to list the repository's skills, including its GitHub workflow maintenance skills. To install only one Stunner skill, pass just its name. For a manual install, copy the skill folder with its references into your agent's project skills directory.
@@ -34,6 +34,7 @@ Run `npx skills add dotdotdashdev/stunner --list` to list the repository's skill
 | [`stunner-fluid`](.agents/skills/stunner-fluid/SKILL.md) | Use `stunner-fluid` to add animated water and shoreline foam to this scene. |
 | [`stunner-dynamic-surfaces`](.agents/skills/stunner-dynamic-surfaces/SKILL.md) | Use `stunner-dynamic-surfaces` to add a live status label and an in-scene monitor with a second camera. |
 | [`stunner-custom-post`](.agents/skills/stunner-custom-post/SKILL.md) | Use `stunner-custom-post` to inject a toggleable cel-shading pass like the Crowd demo. |
+| [`stunner-picking`](.agents/skills/stunner-picking/SKILL.md) | Use `stunner-picking` to show a speech bubble that follows the model instance under my pointer. |
 
 For API and architecture docs, start with the [engine context index](packages/stunner-core/documentation/context.md). That documentation also ships with `@dotdotdash/stunner-core` on npm.
 

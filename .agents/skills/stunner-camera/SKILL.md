@@ -1,6 +1,6 @@
 ---
 name: stunner-camera
-description: Connect or switch Stunner camera controls for keyboard, mouse, touch, target-based dolly and orbit, and keyframed playback. Use for camera handoffs, framing, interpolation, and camera-driven picking or UI anchors.
+description: Connect or switch Stunner camera controls for keyboard, mouse, touch, target-based dolly and orbit, and keyframed playback. Use for camera handoffs, framing, projection, and interpolation.
 ---
 
 # Connect Stunner camera controls

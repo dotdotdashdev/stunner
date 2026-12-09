@@ -2,7 +2,7 @@
 
 Use in a client component with React 19 and matching versions of `@dotdotdash/stunner-core` and `@dotdotdash/stunner-react`. Pass in a lit `RenderScene` such as the box from the core README. Keep the host mounted while replacing `scene`. For an SSR framework, load this module in its browser-only boundary.
 
-If TypeScript reports `TS2307` on Stunner's deep core imports with the `0.4.3` packages, add this mapping to the app's `tsconfig.json` (relative to that config, assuming npm's default install layout). The mapping covers the TypeScript declarations in the source-only package; Vite can resolve the imports at build time without an alias.
+If TypeScript reports `TS2307` on Stunner's deep core imports with the `0.5.0` packages, add this mapping to the app's `tsconfig.json` (relative to that config, assuming npm's default install layout). The mapping covers the TypeScript declarations in the source-only package; Vite can resolve the imports at build time without an alias.
 
 ```json
 {
