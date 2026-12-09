@@ -15,7 +15,7 @@ This repository contains the closed-source library packages:
 From your app project, install the Stunner skills and choose which coding agent to use:
 
 ```sh
-npx skills add dotdotdashdev/stunner --skill stunner-setup stunner-react stunner-load-assets stunner-cinematic stunner-gsplat stunner-diagnose
+npx skills add dotdotdashdev/stunner --skill stunner-setup stunner-react stunner-load-assets stunner-cinematic stunner-gsplat stunner-diagnose stunner-landscape stunner-sky
 ```
 
 Run `npx skills add dotdotdashdev/stunner --list` to list the repository's skills, including its GitHub workflow maintenance skills. To install only one Stunner skill, pass just its name. For a manual install, copy the skill folder with its references into your agent's project skills directory.
@@ -28,6 +28,8 @@ Run `npx skills add dotdotdashdev/stunner --list` to list the repository's skill
 | [`stunner-cinematic`](.agents/skills/stunner-cinematic/SKILL.md) | Use `stunner-cinematic` to light this product scene and tune its shadows, reflections, and depth of field. |
 | [`stunner-gsplat`](.agents/skills/stunner-gsplat/SKILL.md) | Use `stunner-gsplat` to load my SOG scan and frame it for an orbiting camera. |
 | [`stunner-diagnose`](.agents/skills/stunner-diagnose/SKILL.md) | Use `stunner-diagnose` to find why this scene looks smooth in the tick counter but stutters on screen. |
+| [`stunner-landscape`](.agents/skills/stunner-landscape/SKILL.md) | Use `stunner-landscape` to build terrain from my heightmap and place props on its slopes. |
+| [`stunner-sky`](.agents/skills/stunner-sky/SKILL.md) | Use `stunner-sky` to add my panorama as a backdrop and match it in reflections. |
 
 For API and architecture docs, start with the [engine context index](packages/stunner-core/documentation/context.md). That documentation also ships with `@dotdotdash/stunner-core` on npm.
 

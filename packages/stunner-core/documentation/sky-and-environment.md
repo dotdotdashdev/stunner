@@ -43,7 +43,7 @@ Per-scene overrides on `RenderScene`:
 Two related but distinct fields exist on `RenderScene`:
 
 - `environmentMap?: { textureId; intensity? }` — equirectangular panorama consulted by the WebGPU reflection pass when a reflected ray escapes probe / planar reflection coverage. Texture is resolved through `RenderScene.textureLibrary`.
-- `environment?: SceneEnvironment` (`textureId?`, `intensity?`, `rotationY?`, `tint?`) — image-based diffuse + specular IBL source. Populated by USD `UsdLuxDomeLight` and similar inputs. See `usd-package.md`.
+- `environment?: SceneEnvironment` (`textureId?`, `intensity?`, `rotationY?`, `tint?`) — authored environment data populated by USD `UsdLuxDomeLight` and similar inputs. The current WebGPU post graph reads `environmentMap` for panorama-based reflection fallback and does not apply lighting from `environment` directly. See `usd-package.md` for imported scene data.
 
 Either, both, or neither may be set. They are independent of the visible sky-sphere mesh below.
 
@@ -71,7 +71,7 @@ scene.meshes.push(
 `SkySphereOptions`:
 
 - `textureId: string` — id registered in `RenderScene.textureLibrary`. The image must be an equirectangular panorama where `u` maps to longitude (`u = 0` sits behind the viewer at `-Z`, sweeping CCW) and `v` maps to latitude (`v = 0` = top / `+Y`).
-- `radius?: number` — defaults to `800`. Should comfortably enclose the camera's far clip.
+- `radius?: number` — defaults to `800`. Keep the camera inside the sphere and the visible surface within its far clip along the intended camera path.
 - `widthSegments?: number` — defaults to `64`. Clamped to `>= 8`.
 - `heightSegments?: number` — defaults to `32`. Clamped to `>= 4`.
 - `intensity?: number` — emissive multiplier; defaults to `1`.
@@ -84,12 +84,12 @@ Behavior notes:
 
 - The mesh's material is `twoSided: true`, `castsShadows: false`, `receivesShadows: false`. The texture is bound to the `emissive` slot.
 - The sphere is opaque when `blendAmount >= 0.999` and `blendMode === 'alpha'`; otherwise it routes through the transparent pass.
-- Pair with `RenderScene.environmentMap` (and optionally `RenderScene.environment`) using the same `textureId` if you want the sphere's panorama to also drive reflections / IBL.
+- Pair with `RenderScene.environmentMap` using the same `textureId` if you want the sphere's panorama to also drive the reflection fallback.
 - Demo references: `stunner-demo/src/examples/usd/porsche.ts`, `stunner-demo/src/examples/usd/train.ts`, `stunner-demo/src/examples/usd/city.ts`.
 
 ## Agent guidance
 
 - Use the procedural sky alone for scenes that don't need a panorama; it is free per pixel.
 - Add `createSkySphere` when you want a specific photographic backdrop. Match its `textureId` to `RenderScene.environmentMap.textureId` so the visible sky and reflection environment agree.
-- USD `UsdLuxDomeLight` populates `RenderScene.environment` directly — do not also push a `createSkySphere` with the same texture unless you intend to draw the panorama on top of the IBL.
+- USD `UsdLuxDomeLight` populates `RenderScene.environment`. Add a sky sphere if you want to draw that panorama, or assign the resolved image to `environmentMap` if you want it used for reflection fallback.
 - Tweak `environment.horizonFogInfluence` and `groundLift` together with `fog` to keep the analytic sky and fog readable across elevation changes.
