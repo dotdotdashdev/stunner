@@ -5,11 +5,12 @@
 //   - root package.json "version"
 //   - packages/*/package.json "version"
 //   - the STUNNER_VERSION constant exported by stunner-core's src/index.ts
+//   - the STUNNER_GSPLAT_VERSION constant exported by stunner-gsplat's src/index.ts
 //   - the STUNNER_USD_VERSION constant exported by stunner-usd's src/index.ts
 //   - peerDependencies / devDependencies / dependencies entries in any
 //     workspace package.json that reference another internal
 //     @dotdotdash/* package (range prefix such as "^" is preserved)
-//   - the mirrored "version" fields in the root package-lock.json
+//   - the mirrored package versions and internal dependency ranges in package-lock.json
 //
 // Usage:
 //   node scripts/sync-version.mjs <patch|minor|major>
@@ -109,7 +110,7 @@ function replaceVersionConstant(filePath, constantName, newVersion) {
   fs.writeFileSync(filePath, source.replace(pattern, `$1'${newVersion}'$2`), 'utf8');
 }
 
-function updateLockfileVersion(lockfilePath, newVersion) {
+function updateLockfileVersion(lockfilePath, packageManifestPaths, internalNames, newVersion) {
   if (!fs.existsSync(lockfilePath)) return;
 
   const lockfile = readJson(lockfilePath);
@@ -117,6 +118,14 @@ function updateLockfileVersion(lockfilePath, newVersion) {
 
   if (lockfile.packages && lockfile.packages['']) {
     lockfile.packages[''].version = newVersion;
+  }
+
+  for (const manifestPath of packageManifestPaths) {
+    const workspaceKey = path.relative(ROOT, path.dirname(manifestPath)).split(path.sep).join('/');
+    const workspace = lockfile.packages?.[workspaceKey];
+    if (!workspace) continue;
+    workspace.version = newVersion;
+    replaceInternalDependencyVersions(workspace, internalNames, newVersion);
   }
 
   writeJson(lockfilePath, lockfile);
@@ -153,12 +162,19 @@ function main() {
   });
 
   const coreIndexPath = path.join(ROOT, 'packages', 'stunner-core', 'src', 'index.ts');
+  const gsplatIndexPath = path.join(ROOT, 'packages', 'stunner-gsplat', 'src', 'index.ts');
   const usdIndexPath = path.join(ROOT, 'packages', 'stunner-usd', 'src', 'index.ts');
 
   replaceVersionConstant(coreIndexPath, 'STUNNER_VERSION', targetVersion);
+  replaceVersionConstant(gsplatIndexPath, 'STUNNER_GSPLAT_VERSION', targetVersion);
   replaceVersionConstant(usdIndexPath, 'STUNNER_USD_VERSION', targetVersion);
 
-  updateLockfileVersion(path.join(ROOT, 'package-lock.json'), targetVersion);
+  updateLockfileVersion(
+    path.join(ROOT, 'package-lock.json'),
+    packageManifestPaths,
+    internalNames,
+    targetVersion,
+  );
 
   console.log(`Synchronized version: ${currentVersion} -> ${targetVersion}`);
   console.log('Updated:');
@@ -167,6 +183,7 @@ function main() {
     console.log(`  - ${path.relative(ROOT, manifestPath)}`);
   });
   console.log('  - packages/stunner-core/src/index.ts (STUNNER_VERSION)');
+  console.log('  - packages/stunner-gsplat/src/index.ts (STUNNER_GSPLAT_VERSION)');
   console.log('  - packages/stunner-usd/src/index.ts (STUNNER_USD_VERSION)');
   console.log('  - package-lock.json');
 }
