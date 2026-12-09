@@ -10,6 +10,37 @@ This repository contains the closed-source library packages:
 - `@dotdotdash/stunner-usd` in `packages/stunner-usd` (optional USD/USDZ loader addon)
 - `@dotdotdash/stunner-gsplat` in `packages/stunner-gsplat` (optional Gaussian-splat addon)
 
+## Quickstart
+
+### With a coding agent
+
+**Create a new project**
+
+> Create a Vite TypeScript app in `my-stunner-app`. From that directory, run `npx skills add dotdotdashdev/stunner --skill stunner-setup` and use `stunner-setup` to render a lit first scene. Start the dev server and give me the local URL.
+
+**Add Stunner to an existing project**
+
+> From this project, run `npx skills add dotdotdashdev/stunner --skill stunner-setup`. Use `stunner-setup` to add a lit Stunner canvas to my app. Keep my existing framework and bundler, dispose the renderer when the canvas is removed, and verify the build.
+
+### Set up manually
+
+For a **new project**, create a Vite TypeScript app. For an **existing project**, start in its directory and skip to step 1. [Vite setup guide](https://vite.dev/guide/)
+
+```sh
+npx create-vite@latest my-stunner-app --template vanilla-ts --no-interactive
+cd my-stunner-app
+```
+
+1. Install Stunner and the WebGPU types.
+
+   ```sh
+   npm install @dotdotdash/stunner-core
+   npm install -D @webgpu/types
+   ```
+
+2. Copy the canvas and TypeScript into your app. In the Vite starter, replace the `#app` element in `index.html` with the canvas and replace `src/main.ts` with the renderer code. Add `/// <reference types="@webgpu/types" />` above the imports. In an existing app, start the renderer when the canvas mounts and call `engine.dispose()` when it unmounts. [First-scene example](packages/stunner-core/README.md#quick-start)
+3. Run `npm run dev` in Vite or use your app’s dev command. Open the localhost or HTTPS URL in a WebGPU browser and look for a lit box.
+
 ## Agent Skills
 
 Stunner **0.5.0** introduces a library of 14 agent skills for building and debugging Stunner apps. Start with the workflow that matches your task. Each skill points to relevant engine docs and includes examples where they help.
