@@ -17,7 +17,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/dotdotdashdev/stunner.git",
+    "url": "git+https://github.com/dotdotdashdev/stunner.git",
     "directory": "packages/stunner-core"
   },
   "publishConfig": {
