@@ -8,7 +8,7 @@ that bundles straight into your Vite or webpack app — no separate build step.
 
 - **Clustered forward rendering** — 1000+ dynamic point/spot/directional lights
 - **PBR G-buffer pipeline** — metallic-roughness, normal maps, emissive, AO
-- **Post-processing stack** — TAA, DLAA, bloom, depth-of-field, SSAO, fog, color grading, tone mapping, motion blur
+- **Post-processing stack** — FXAA, SMAA, bloom, depth of field, SSAO, fog, color grading, tone mapping, motion blur
 - **Dynamic textures** — render-to-texture from an offline camera; Canvas 2D drawing into texture
 - **glTF 2.0 loader** — meshes, materials, skins, morph targets, animations
 - **Fluid simulation**, LOD, mesh subdivision/displacement, environment maps
@@ -16,7 +16,7 @@ that bundles straight into your Vite or webpack app — no separate build step.
 
 ## Requirements
 
-A browser with [WebGPU](https://caniuse.com/webgpu) support (Chrome 113+, Edge 113+, Safari 18+). Must be served from a [secure context](https://developer.mozilla.org/docs/Web/Security/Secure_Contexts) (HTTPS or localhost).
+Serve the app over HTTPS or localhost and use a browser and OS with WebGPU enabled. `RendererEngine.start()` reports initialization failures such as a missing GPU adapter. [WebGPU browser support](https://caniuse.com/webgpu) · [Secure contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Secure_Contexts)
 
 ## Install
 

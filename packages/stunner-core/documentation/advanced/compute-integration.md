@@ -28,10 +28,10 @@ The [`stunner-compute` skill](https://github.com/dotdotdashdev/stunner/tree/main
 
 The `flocking` and `hills` examples each demonstrate the multi-stage pattern:
 
-1. `pre-scene` simulation stage updates external instance data each frame.
+1. A `pre-scene` simulation stage updates external instance data. Gate the dispatch by `context.frameIndex` to run it once per frame, including when render-to-texture or another view runs the stage again.
 2. Optional secondary stages (e.g. stylization at `pre-composite`) read scene/post resources and write updated texture handles for downstream consumption.
 
-When a stage rewrites a post-process resource it should also update the resource aliases (`dof`, `motion-blur`) after custom writes so later stages and custom tooling resolve the newest handles.
+Injected stages can publish new resource handles for later injected stages. The built-in composite uses views it bound before `pre-composite`, so copy a late color effect into the original `dof` and `motion-blur` textures. See [WebGPU stage injection](pass-injection.md).
 
 ## Agent guidance
 
@@ -39,13 +39,13 @@ When a stage rewrites a post-process resource it should also update the resource
 
 ## GPU state reinit on invalidation
 
-Examples that hold GPU state (`GPUBuffer`, `GPUComputePipeline`, `GPUBindGroup`, `GPUTexture`) must handle `onRendererInvalidated` events. When `requiresSceneReinit` is `true` (device loss, context loss), all GPU objects are invalid.
+Examples that hold GPU state (`GPUBuffer`, `GPUComputePipeline`, `GPUBindGroup`, `GPUTexture`) must handle `onRendererInvalidated` events. When `requiresSceneReinit` is `true`, discard references to GPU objects from the previous device generation.
 
 Recommended pattern:
 
 - Register `onRendererInvalidated` in `engineOptions`.
 - When `event.requiresSceneReinit` is true, destroy existing GPU state and set the state reference to `null`.
-- Rely on lazy initialization in `beforeFrame` to rebuild state with the new device on the next frame.
+- On `device-lost`, have the host replace the engine. Rebuild the GPU state lazily in `beforeFrame` after the replacement engine starts.
 - CPU-side data (loaded assets, simulation state arrays) survives and does not need reloading.
 
 Both `flocking.ts` and `hills/index.ts` demonstrate this pattern.

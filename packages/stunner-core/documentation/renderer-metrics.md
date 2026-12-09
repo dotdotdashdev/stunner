@@ -1,6 +1,6 @@
 # Renderer Metrics API
 
-Agent target: read lightweight CPU frame metrics and pass timings.
+Agent target: read CPU frame and pass timings and estimate GPU queue latency.
 
 ## Source of truth
 
@@ -10,9 +10,9 @@ Agent target: read lightweight CPU frame metrics and pass timings.
 ## Captured data
 
 - `frameIndex`
-- `frameIntervalMs` — wall time between successive `requestAnimationFrame` callbacks. Tracks the panel refresh rate when JS is keeping up; **does not** detect GPU back-pressure.
-- `frameTimeMs` — CPU wall time spent inside `loop()` (record + submit). Small `frameTimeMs` with large `frameIntervalMs` means CPU is fast but rAF is throttled.
-- `gpuFrameTimeMs` — GPU wall time per submit, measured by `device.queue.onSubmittedWorkDone()` (resolves one or more frames after submit, so the value attached to a given frame lags by ~1 frame; `0` until the first probe resolves). Use this to detect the "60 fps reported, 20 fps presented" case: when `gpuFrameTimeMs > frameIntervalMs` the GPU is the bottleneck and the effective presented rate is `1000 / gpuFrameTimeMs`. Consumers compute `presentedFps = 1000 / max(frameIntervalMs, gpuFrameTimeMs)`.
+- `frameIntervalMs` — elapsed time between rendered frames. With an FPS cap, skipped `requestAnimationFrame` callbacks contribute to the next rendered frame's interval.
+- `frameTimeMs` — CPU wall time spent on the frame update, encoding, and submission. Compare it with `frameIntervalMs` to see how much of the interval CPU work occupies.
+- `gpuFrameTimeMs` — elapsed wall time from queue submission to completion, sampled asynchronously with `device.queue.onSubmittedWorkDone()`. The value reflects earlier submissions and is `0` until the first result. It includes queued work and callback latency. The HUD uses `1000 / max(frameIntervalMs, gpuFrameTimeMs)` as an estimate of the effective frame rate.
 - `passTimings[]` with `{ passName, cpuTimeMs }`
 
 ## Store API
@@ -27,6 +27,4 @@ Agent target: read lightweight CPU frame metrics and pass timings.
 - The store uses a fixed-capacity ring buffer (`maxHistory` slots) to avoid per-frame array allocations.
 - `addFrame` writes at the current head index and advances, overwriting the oldest entry when full.
 
-## Scope note
-
-- Metrics are CPU-side timing only.
+- Per-pass timings measure CPU work. Use GPU timestamp queries for GPU pass profiling.

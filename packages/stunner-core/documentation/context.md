@@ -118,7 +118,7 @@ Use this routing table before editing code:
 | `'renderTarget'` | In-scene screen, security cam, PiP — renders scene from an offline `Camera` | +1 full render pass per enabled entry |
 | `'canvas'` | 2D labels, HUD overlays, dynamic signage — CPU canvas copied to GPU when `version` changes | CPU→GPU upload once per dirty frame |
 
-**Render-to-texture** — supply `{ kind: 'renderTarget', camera: Camera, width, height, enabled?, clearColor?, format? }`. Drive the camera each frame from the app update loop. Set `enabled: false` to pause at zero cost.
+**Render-to-texture** — supply `{ kind: 'renderTarget', camera: Camera, width, height, enabled?, clearColor?, format? }`. Drive the camera each frame from the app update loop. Set `enabled: false` to skip render-to-texture updates while retaining the allocated target.
 
 **Canvas 2D** — use `TextureCanvas` (`src/texture/TextureCanvas.ts`):
 - `new TextureCanvas({ width, height, pixelScale? })` allocates the backing canvas.

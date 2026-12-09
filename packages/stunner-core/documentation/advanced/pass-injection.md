@@ -12,9 +12,9 @@ For a fullscreen effect, start with the [`stunner-custom-post` skill](https://gi
 
 ## Injection points
 
-- `pre-scene`
-- `pre-post`
-- `pre-composite`
+- `pre-scene` runs before scene geometry is drawn. Additional views can run this stage in the same frame.
+- `pre-post` runs after opaque and transparent scene rendering and before the built-in post-processing passes.
+- `pre-composite` runs after built-in post-processing and before final color grading, anti-aliasing, and presentation. Composite binds the original `dof` and `motion-blur` views before this stage. Copy into those textures to change what composite receives.
 
 ## Stage fields
 

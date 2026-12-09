@@ -34,8 +34,8 @@ For guided workflows, use [`stunner-camera`](https://github.com/dotdotdashdev/st
   - **Display getters** — `getDisplayLocation()`,
     `getDisplayRotationEuler()`, `getDisplayFovYRadians()`,
     `displayForwardDir()`, `displayRightDir()`, `displayUpDir()` —
-    advance the easing first, then return the value the
-    view / projection matrices actually use this frame. Renderer
+    return the interpolated pose used by the current view and projection
+    matrices. `RendererEngine` advances the easing once per rendered frame. Renderer
     code (lighting, fog, clustering, reflections, frame-hook
     contexts, etc.) must use these so the picture stays consistent
     with the matrices.
@@ -82,7 +82,7 @@ USD `UsdGeomCamera` populates these fields when present so DOF and motion-blur s
 
 Notes:
 
-- Always pass canvas dimensions (`canvas.width` / `canvas.height`, or your active viewport rectangle), not window dimensions.
+- Match the coordinate units to the viewport. For pointer events or DOM overlays in CSS pixels, subtract the canvas `getBoundingClientRect()` origin and use its `width` and `height`. Use `canvas.width` and `canvas.height` for coordinates in backing-buffer pixels.
 - `projectWorldToViewport` uses the camera's current display pose (same pose used for rendering matrices), so projected coordinates stay consistent with what is on screen.
 - `rayFromViewport` does not clip to viewport bounds; callers may pass out-of-range x/y to generate off-screen rays intentionally.
 
@@ -139,6 +139,6 @@ Neither `DollyController` nor `TimelineController` is wired into the demo's defa
 
 ## Agent guidance
 
-- Always dispose controllers (call `detach(element)` for `MouseController` / `TouchController` / `DollyController`) when recreating camera/canvas bindings.
+- Call `dispose()` on `KeyboardController`, `MouseController`, and `TouchController` when releasing their bindings. Call `detach(canvas)` on `DollyController` with the canvas it was attached to.
 - Pick `DollyController` over `MouseController` when the host UX wants a focal-target-tracking camera (USD inspection, framing demos); pick `MouseController` for free-look / FPS-style navigation.
-- When playing back a `TimelineController`, do not also drive the camera with an input controller in the same frame — the last writer wins and produces jitter. Pause the input controller while a timeline is playing.
+- When playing back a `TimelineController`, do not also drive the camera with an input controller in the same frame — the last writer wins and produces jitter. Update only the active controller. Stop calling `TimelineController.update()` when handing control back to input. Even when paused, `update()` applies the pose at the current playback time.

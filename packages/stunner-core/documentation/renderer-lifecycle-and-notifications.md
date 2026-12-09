@@ -45,9 +45,8 @@ Behavior:
 
 - Surface a clear error if `start()` rejects (WebGPU unavailable).
 - Handle `onRendererInvalidated` events:
-  - When `requiresSceneReinit` is `true`, any example-owned GPU state (buffers, pipelines, bind groups, textures) is invalid and must be destroyed and recreated. CPU-side scene data (meshes, materials, animations) survives and does not need reloading.
-  - Examples that hold GPU state should null their state references on critical invalidation and rely on lazy initialization (e.g., in `beforeFrame`) to rebuild with the new device.
-  - Examples that delegate all GPU allocation to the renderer engine (e.g., `pointLights`, `sponza`, `draco`, `modelsAndMaterials`) do not need explicit reinit handling.
+  - When `requiresSceneReinit` is `true`, discard GPU state created for an earlier device and initialize example-owned buffers, pipelines, bind groups, and textures with the active device.
+  - On `device-lost`, the host disposes the engine and starts a fresh one on the canvas, or shows a retry UI. Reapply CPU-side scene data (meshes, materials, animations), then allocate example-owned GPU state when a frame hook receives the new device.
   - Resize-driven invalidation is intentionally throttled; a single resize burst should not cause a cascade of reinit work.
 
 ## Notes

@@ -12,13 +12,7 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "noEmit": true,
-    "types": ["@webgpu/types"],
-    "ignoreDeprecations": "6.0",
-    "baseUrl": ".",
-    "paths": {
-      "@stunner/core": ["../stunner-core/src/index.ts"],
-      "@stunner/core/*": ["../stunner-core/src/*"]
-    }
+    "types": ["@webgpu/types"]
   },
   "include": ["src"]
 }

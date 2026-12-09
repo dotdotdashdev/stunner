@@ -38,28 +38,24 @@ Agent target: integrate `RendererHud` into a React app that owns renderer config
 
 `RendererHud` requires:
 
-- `perfTelemetry`: `{ fps, presentedFps, frameIntervalMs, frameTimeMs, gpuFrameTimeMs, cpuUsagePercent, cpuMemoryMb, gpuUsagePercent, gpuMemoryMb, canvasWidthPx, canvasHeightPx }`. `fps` is the rAF tick rate; `presentedFps` is the GPU-bounded effective rate (`1000 / max(frameIntervalMs, gpuFrameTimeMs)`) and is what the FPS cell renders alongside the tick rate. `gpuFrameTimeMs` is sourced from `device.queue.onSubmittedWorkDone()` and is `0` until the first probe resolves.
-- `cameraTelemetry`: `{ location, forward }`.
+- `perfTelemetry`: `{ fps, presentedFps, frameIntervalMs, frameTimeMs, gpuFrameTimeMs, cpuUsagePercent, cpuMemoryMb, gpuUsagePercent, gpuMemoryMb, canvasWidthPx, canvasHeightPx }`. `fps` reflects the rendered frame cadence. `presentedFps` is an estimate that also accounts for GPU queue latency (`1000 / max(frameIntervalMs, gpuFrameTimeMs)`). The FPS cell shows both. `gpuFrameTimeMs` is sourced from `device.queue.onSubmittedWorkDone()` and is `0` until the first probe resolves.
+- `cameraTelemetry`: `{ location, forward, fovDegrees, positionInterpolationSpeed, forwardInterpolationSpeed, positionInterpolationDistanceThreshold, forwardInterpolationDistanceThreshold }`.
 - `onRendererConfigChange(config)`: callback receiving live `RendererConfig` updates.
 
 Optional:
 
 - `autoImportSettingsUrl`: URL to JSON settings payload auto-loaded by the HUD.
+- `version`: optional label displayed next to the HUD title. Pass `STUNNER_VERSION` from `@dotdotdash/stunner-core` to show the installed engine version.
 
 ## Minimal integration pattern
 
 ```tsx
-import { useCallback, useState } from 'react';
-import { createRendererConfig, type RendererConfig } from '@dotdotdash/stunner-core/renderer/config/RendererConfig';
+import { STUNNER_VERSION, type RendererConfig } from '@dotdotdash/stunner-core';
 import { RendererHud } from '@dotdotdash/stunner-react';
 
-const App = () => {
-  const [rendererConfig, setRendererConfig] = useState<RendererConfig>(createRendererConfig('high'));
-
-  const handleRendererConfigChange = useCallback((nextConfig: RendererConfig) => {
-    setRendererConfig(nextConfig);
-  }, []);
-
+export function RendererPanel({ onRendererConfigChange }: {
+  onRendererConfigChange: (config: RendererConfig) => void;
+}) {
   return (
     <RendererHud
       perfTelemetry={{
@@ -75,12 +71,21 @@ const App = () => {
         canvasWidthPx: null,
         canvasHeightPx: null,
       }}
-      cameraTelemetry={{ location: [0, 0, 0], forward: [0, 0, -1] }}
-      onRendererConfigChange={handleRendererConfigChange}
+      cameraTelemetry={{
+        location: [0, 0, 0],
+        forward: [0, 0, -1],
+        fovDegrees: 60,
+        positionInterpolationSpeed: 0.333,
+        forwardInterpolationSpeed: 0.333,
+        positionInterpolationDistanceThreshold: 0,
+        forwardInterpolationDistanceThreshold: 0,
+      }}
+      onRendererConfigChange={onRendererConfigChange}
       autoImportSettingsUrl="/settings/default.json"
+      version={STUNNER_VERSION}
     />
   );
-};
+}
 ```
 
 ## Data-flow model
@@ -103,8 +108,8 @@ const App = () => {
 
 When using `autoImportSettingsUrl`, the demo integration loads a single per-example file:
 
-- `<example>.json`
-  - Example: `pointLights.json`
+- `/settings/<example>.<platform>.json`, where `<platform>` is `desktop` or `mobile`.
+- For example, `/settings/pointLights.desktop.json`.
 
 If the file is missing, the HUD keeps default settings.
 
