@@ -10,7 +10,7 @@ and returns meshes and a texture library for your `RenderScene`.
 npm install @dotdotdash/stunner-draco @dotdotdash/stunner-core @gltf-transform/core @gltf-transform/extensions draco3dgltf
 ```
 
-Peer dependencies: `@dotdotdash/stunner-core ^0.5.0`, `@gltf-transform/core ^4.5.1`,
+Peer dependencies: `@dotdotdash/stunner-core ^0.5.1`, `@gltf-transform/core ^4.5.1`,
 `@gltf-transform/extensions ^4.5.1`, `draco3dgltf ^1.5.9`.
 
 ## Usage

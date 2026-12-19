@@ -9,7 +9,7 @@ npm run dev
 
 Open the localhost URL printed by Vite. The example defaults to 10,000 particles. Use the **Particles** selector to try 50,000 or 100,000, **Pause** to freeze the simulation while Stunner keeps rendering, and **Reset** to reseed the current count.
 
-The demo uses `@dotdotdash/stunner-core` 0.5.0. If that release is still unpublished, run `npm pack --workspace @dotdotdash/stunner-core` from a matching library checkout. Copy the resulting `dotdotdash-stunner-core-0.5.0.tgz` into the example and run `npm install --no-save ./dotdotdash-stunner-core-0.5.0.tgz` in place of `npm install` above.
+The demo uses `@dotdotdash/stunner-core` 0.5.1. If that release is still unpublished, run `npm pack --workspace @dotdotdash/stunner-core` from a matching library checkout. Copy the resulting `dotdotdash-stunner-core-0.5.1.tgz` into the example and run `npm install --no-save ./dotdotdash-stunner-core-0.5.1.tgz` in place of `npm install` above.
 
 ## What to reuse
 

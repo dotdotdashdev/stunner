@@ -749,9 +749,11 @@ export const RendererHud = ({
       }>;
     };
 
-    if (pickerWindow.showSaveFilePicker) {
+    const showSaveFilePicker = pickerWindow.showSaveFilePicker;
+    if (showSaveFilePicker) {
+      let handle: Awaited<ReturnType<typeof showSaveFilePicker>> | undefined;
       try {
-        const handle = await pickerWindow.showSaveFilePicker({
+        handle = await showSaveFilePicker.call(pickerWindow, {
           suggestedName,
           excludeAcceptAllOption: true,
           types: [
@@ -763,15 +765,22 @@ export const RendererHud = ({
             },
           ],
         });
-        const writable = await handle.createWritable();
-        await writable.write(blob);
-        await writable.close();
-        return;
       } catch (error: unknown) {
         if (error instanceof DOMException && error.name === 'AbortError') {
           return;
         }
         console.warn('Native save dialog failed; falling back to browser download.', error);
+      }
+
+      if (handle) {
+        try {
+          const writable = await handle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          return;
+        } catch (error: unknown) {
+          console.warn('Native settings write failed; falling back to browser download.', error);
+        }
       }
     }
 

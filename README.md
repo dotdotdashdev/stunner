@@ -43,7 +43,7 @@ cd my-stunner-app
 
 ## Agent Skills
 
-Stunner **0.5.0** introduces a library of 14 agent skills for building and debugging Stunner apps. Start with the workflow that matches your task. Each skill points to relevant engine docs and includes examples where they help.
+Stunner **0.5.1** introduces a library of 14 agent skills for building and debugging Stunner apps. Start with the workflow that matches your task. Each skill points to relevant engine docs and includes examples where they help.
 
 From your app project, install the skills you need from this repository. For example, to start with a Stunner canvas and add a React HUD:
 

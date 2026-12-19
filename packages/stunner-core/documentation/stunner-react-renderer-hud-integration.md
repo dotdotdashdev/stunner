@@ -98,6 +98,8 @@ export function RendererPanel({ onRendererConfigChange }: {
 
 - Export is supported from the HUD UI.
   - Full export is available from the title-row export icon.
+  - Canceling the native save picker dismisses the export. If the browser cannot
+    complete a native save after selecting a file, the HUD downloads the JSON instead.
   - Per-disclosure and per-control exports are available from inline export icons and emit partial payloads under `panelSettings`.
 - Import is supported from file picker.
 - `autoImportSettingsUrl` is fetched with `cache: 'no-store'`.
